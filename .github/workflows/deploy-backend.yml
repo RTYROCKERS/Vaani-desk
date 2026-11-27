@@ -67,6 +67,8 @@ jobs:
       - name: Sync app + infra
         run: |
           set -euo pipefail
+          # rsync creates only the last path component: make the parents first
+          ssh vaani-backend 'mkdir -p /opt/vaani/src/backend /opt/vaani/src/infra/backend'
           rsync -az --delete -e ssh \
             --exclude '.venv/' --exclude '__pycache__/' --exclude '.pytest_cache/' --exclude 'tests/' \
             --exclude 'data/*.db*' --exclude 'data/audio/' --exclude 'data/backups/' --exclude '.env' \

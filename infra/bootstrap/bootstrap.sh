@@ -87,7 +87,7 @@ CONF
 systemctl enable --now unattended-upgrades >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------- /opt/vaani layout
-install -d -m 0750 -o "$DEPLOY_USER" -g "$DEPLOY_USER" /opt/vaani /opt/vaani/src
+install -d -m 0750 -o "$DEPLOY_USER" -g "$DEPLOY_USER" /opt/vaani /opt/vaani/src /opt/vaani/src/infra
 if [ "$ROLE" = backend ]; then
   # written by the backend container (uid 10001); readable by the deploy user's group
   install -d -m 0770 -o 10001 -g "$DEPLOY_USER" /opt/vaani/backups

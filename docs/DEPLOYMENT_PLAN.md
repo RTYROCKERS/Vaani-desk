@@ -241,3 +241,9 @@ are fixed in the prod compose `environment:` (plus `FORWARDED_ALLOW_IPS=172.30.1
   + VAD) so a library break fails the build; STT failures log the exception type; CI prints the `/stt` body.
   Re-run green: real Hindi TTS → STT round trip ("Token number 117, Kamara number 11", conf 0.43 — base mishears
   numbers; read-back covers it). Model sha256 values recorded in `models.lock.json`; builds are now `FETCH_STRICT=1`.
+- 2026-11-27 — **First real deploy attempt** (merge of RTYROCKERS/Vaani-desk#1 to `main`). Verified on the boxes: SSH with
+  `SECRETKEY`, host-key pinning (TOFU), ProxyJump to the AI box, and bootstrap on both boxes (Docker 29.10.1 installed,
+  2 GB swap, ufw active). Both deploys then failed at rsync: it creates only the last path component, and
+  `/opt/vaani/src/infra` did not exist. Fix: `mkdir -p` over SSH before each rsync, and bootstrap creates
+  `/opt/vaani/src/infra`. frontend-pages: build ok, but the deploy job was rejected before it got a runner. Pages
+  settings need checking (Settings → Pages → Source = GitHub Actions; `github-pages` environment must allow `main`).
