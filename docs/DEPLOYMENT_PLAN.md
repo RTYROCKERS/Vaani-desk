@@ -247,3 +247,14 @@ are fixed in the prod compose `environment:` (plus `FORWARDED_ALLOW_IPS=172.30.1
   `/opt/vaani/src/infra` did not exist. Fix: `mkdir -p` over SSH before each rsync, and bootstrap creates
   `/opt/vaani/src/infra`. frontend-pages: build ok, but the deploy job was rejected before it got a runner. Pages
   settings need checking (Settings → Pages → Source = GitHub Actions; `github-pages` environment must allow `main`).
+- 2026-11-27 — **Deployed (Session 3 complete).** After RTYROCKERS/Vaani-desk#2:
+  - `deploy-backend` green. Internet gate: Let's Encrypt HTTPS via sslip.io, `/readyz` ready, `app_env=production`,
+    `staff_pin=set`, staff API 401 without PIN, CORS for the Pages origin. Backup timer installed.
+  - `deploy-ai`: the first attempt timed out backend → AI :9000 (the security group lacked 9000 from the backend; the
+    owner added it). Re-run green: gateway `/health` from the backend box =
+    `{"status":"ok","stt":true,"tts":true,"llm":true}`; qwen2.5:3b warm-up 3.3 s.
+  - `frontend-pages`: green after the owner fixed the Pages settings and re-ran it (config.js from `API_PUBLIC_URL`).
+  - Open: the `workflow_run` chain (deploy-backend → frontend-pages) did not fire. Until Session 4 investigates, run
+    `frontend-pages` manually after backend URL changes (frontend changes on `main` publish via their own push trigger).
+    Pin the host-key fingerprints printed in the deploy logs as `BACKEND_SSH_FINGERPRINT` / `AI_SSH_FINGERPRINT`.
+
