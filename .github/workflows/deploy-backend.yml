@@ -3,7 +3,9 @@ name: deploy-backend
 # Deploys backend + Caddy to the backend EC2 box over SSH. Order for a full rollout: deploy-ai → deploy-backend →
 # frontend-pages (called as the `pages` job below after a successful deploy on main).
 # Secrets: SECRETKEY, STAFF_PIN. Variables: BACKEND_HOST, AI_PRIVATE_IP, EC2_USER, API_PUBLIC_URL
-# (optional: BACKEND_SSH_FINGERPRINT, AI_SSH_FINGERPRINT). Nothing host- or secret-specific is in the repo.
+# (optional: BACKEND_SSH_FINGERPRINT, AI_SSH_FINGERPRINT, PAGES_BASE_URL). Nothing host- or secret-specific is in
+# the repo. The Pages origin/base URL is derived from THIS repository (https://<owner>.github.io/<repo>), so a fork or
+# moved copy works unchanged; set the variable PAGES_BASE_URL only for a custom Pages domain.
 on:
   push:
     branches: [main]
@@ -27,6 +29,7 @@ jobs:
       AI_PRIVATE_IP: ${{ vars.AI_PRIVATE_IP }}
       EC2_USER: ${{ vars.EC2_USER }}
       API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
+      PAGES_BASE_URL: ${{ vars.PAGES_BASE_URL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -53,6 +56,11 @@ jobs:
           printf '%s' "$site" | grep -Eq '^[A-Za-z0-9.-]+$' || { echo "::error::API_PUBLIC_URL must be https://<hostname> (no port/path)"; exit 1; }
           echo "::add-mask::$site"
           echo "site=$site" >> "$GITHUB_OUTPUT"
+          base="${PAGES_BASE_URL:-https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}}"; base="${base%/}"
+          printf '%s' "$base" | grep -Eq '^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._-]+)*$' || { echo "::error::PAGES_BASE_URL must be https://host[/path]"; exit 1; }
+          origin="$(printf '%s' "$base" | sed -E 's#^(https://[^/]+).*#\1#')"
+          echo "Pages: $base (CORS / WebSocket origin $origin)"
+          { echo "pages_base=$base"; echo "pages_origin=$origin"; } >> "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/vaani-ssh
         with:
@@ -79,11 +87,13 @@ jobs:
         env:
           STAFF_PIN: ${{ secrets.STAFF_PIN }}
           SITE_HOST: ${{ steps.pre.outputs.site }}
+          PAGES_BASE: ${{ steps.pre.outputs.pages_base }}
+          PAGES_ORIGIN: ${{ steps.pre.outputs.pages_origin }}
         run: |
           set -euo pipefail
           { printf 'STAFF_PIN=%s\n' "$STAFF_PIN"; printf 'AI_BASE_URL=http://%s:9000\n' "$AI_PRIVATE_IP"; } \
             | ssh vaani-backend 'umask 077 && cat > /opt/vaani/backend.env.new && chmod 600 /opt/vaani/backend.env.new && mv -f /opt/vaani/backend.env.new /opt/vaani/backend.env'
-          printf 'SITE_HOST=%s\n' "$SITE_HOST" \
+          printf 'SITE_HOST=%s\nALLOWED_ORIGINS=%s\nFRONTEND_BASE_URL=%s\n' "$SITE_HOST" "$PAGES_ORIGIN" "$PAGES_BASE" \
             | ssh vaani-backend 'umask 077 && cat > /opt/vaani/deploy.env.new && mv -f /opt/vaani/deploy.env.new /opt/vaani/deploy.env'
           ssh vaani-backend 'stat -c "%n %a %U" /opt/vaani/backend.env /opt/vaani/deploy.env'
 
@@ -94,6 +104,7 @@ jobs:
         id: gate
         env:
           SITE_HOST: ${{ steps.pre.outputs.site }}
+          PAGES_ORIGIN: ${{ steps.pre.outputs.pages_origin }}
         run: |
           set -euo pipefail
           for i in $(seq 1 24); do
@@ -102,7 +113,7 @@ jobs:
               curl -fsS -m 10 "https://$SITE_HOST/api/config" | python3 -c 'import json,sys; c=json.load(sys.stdin); f=c["features"]; print("features:", f); assert c["app_env"]=="production" and c["demo_mode"] is False and f["staff_pin"]=="set", c'
               code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "https://$SITE_HOST/api/counter/queue")"
               [ "$code" = 401 ] || { echo "::error::staff API without PIN returned $code (expected 401)"; exit 1; }
-              cors="$(curl -fsS -m 10 -D - -o /dev/null -H 'Origin: https://rtyrockers.github.io' "https://$SITE_HOST/api/config" | tr -d '\r' | grep -i '^access-control-allow-origin:' || true)"
+              cors="$(curl -fsS -m 10 -D - -o /dev/null -H "Origin: $PAGES_ORIGIN" "https://$SITE_HOST/api/config" | tr -d '\r' | grep -i '^access-control-allow-origin:' || true)"
               [ -n "$cors" ] || { echo "::error::CORS header missing for the Pages origin"; exit 1; }
               exit 0
             fi

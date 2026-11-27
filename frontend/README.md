@@ -26,3 +26,12 @@ Shared: `js/config.js` (`API_BASE` / `WS_BASE`; default = same host, port 8000),
 **Local:** `docker compose up` from the repo root serves this folder with nginx on http://localhost:8080
 (`infra/local/nginx.conf`, non-root, read-only). Smoke tests: `cd frontend/tests && npm ci && npx playwright test --trace off`
 against the running stack (`BASE_URL`, `API_URL` override the defaults).
+
+**Production E2E** (never on push): `playwright.prod.config.js` + `tests/prod/e2e.prod.js` run against GitHub Pages
+and the live API from the dispatch-only `prod-verify` workflow (PIN from secrets). Locally against a production-mode
+stack: `BASE_URL=… API_URL=… STAFF_PIN=… npx playwright test -c playwright.prod.config.js --trace off`.
+
+**Audio notes (Session 4):** `js/audio.js` uses one shared `<audio>` element unlocked by the first tap (Dial, Consent,
+Enable Audio), which iOS/Safari autoplay rules require, plus `stopSpeaking()` for barge-in. The call page accepts
+mic and keypad input while the IVR is speaking and speaks Devanagari (`speak.text_hi`). `ws_client.js` waits 4 s
+before showing the paper-token banner for a dropped socket and reconnects as soon as the tab is visible again.

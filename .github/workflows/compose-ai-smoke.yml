@@ -27,7 +27,11 @@ jobs:
       - name: compose config
         run: docker compose -f docker-compose.yml -f docker-compose.ai.yml config -q
       - name: Build + start
-        run: docker compose -f docker-compose.yml -f docker-compose.ai.yml up -d --build --wait --wait-timeout 600
+        # not --wait: the one-shot ollama-pull service exits 0 when done, which --wait reports as a failure
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.ai.yml up -d --build
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://localhost:8080/index.html && curl -fsS -o /dev/null http://localhost:8000/healthz && exit 0; sleep 5; done
+          exit 1
       - name: Wait for the LLM pull + all engines live
         run: |
           set -euo pipefail

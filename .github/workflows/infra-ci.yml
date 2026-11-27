@@ -79,7 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           printf 'STAFF_PIN=dummy\nAI_BASE_URL=http://10.0.0.1:9000\n' > "$RUNNER_TEMP/backend.env"
-          printf 'SITE_HOST=example.sslip.io\n' > "$RUNNER_TEMP/deploy.env"
+          printf 'SITE_HOST=example.sslip.io\nALLOWED_ORIGINS=https://example.github.io\nFRONTEND_BASE_URL=https://example.github.io/repo\n' > "$RUNNER_TEMP/deploy.env"
           printf 'AI_BIND_IP=10.0.0.2\n' > "$RUNNER_TEMP/ai.env"
           VAANI_ENV_FILE="$RUNNER_TEMP/backend.env" docker compose -f infra/backend/docker-compose.yml --env-file "$RUNNER_TEMP/deploy.env" config -q
           docker compose -f infra/ai/docker-compose.yml --env-file "$RUNNER_TEMP/ai.env" config -q

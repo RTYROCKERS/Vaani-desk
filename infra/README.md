@@ -13,6 +13,8 @@ infra/
 │   ├── Caddyfile                    # auto-HTTPS for SITE_HOST, WS proxy, redacted access logs
 │   ├── deploy.sh                    # deploy | rollback | status (runs on the box)
 │   └── systemd/vaani-backup.{service,timer}   # SQLite backup every 6 h → /opt/vaani/backups
+├── verify/prod_verify.py            # live checks (prod-verify workflow; --local for the full local stack)
+├── ops/report.sh, ops/redact.sh     # read-only box report + log redaction (ops workflow)
 └── ai/                              # AI box (CPU, 2 vCPU / 8 GB)
     ├── docker-compose.yml           # Ollama (127.0.0.1:11434) + ai-gateway (<private IP>:9000)
     ├── deploy.sh                    # deploy (build, pull qwen2.5:3b, warm-up, health) | rollback | status
@@ -23,14 +25,17 @@ infra/
 
 All three run from GitHub Actions (Claude sessions cannot SSH: port 22 is blocked from the session container).
 Push to `main` triggers each by path; every one also has **Run workflow** (`workflow_dispatch`).
-`frontend-pages` re-runs automatically after a successful `deploy-backend` on `main`, so `config.js` always
-points at `vars.API_PUBLIC_URL`.
+`deploy-backend` calls `frontend-pages` as its last job (`workflow_call`, Session 4; the earlier `workflow_run`
+chain never fired), so `config.js` always points at `vars.API_PUBLIC_URL`. Full runbook: `docs/DEPLOYMENT.md`.
 
 | Workflow | What it does |
 |---|---|
 | `deploy-ai.yml` | preflight → SSH (key from `SECRETKEY`, known_hosts via `ssh-keyscan` + optional fingerprint pin) → AI box **through the backend box (ProxyJump)** → bootstrap → rsync `infra/ai` → `/opt/vaani/ai.env` (`AI_BIND_IP`) → `deploy.sh deploy` → gate: `curl http://<AI_PRIVATE_IP>:9000/health` **from the backend box** must report `stt`, `tts`, `llm` all true → rollback on failure |
 | `deploy-backend.yml` | preflight (STAFF_PIN present, URL format) → SSH → bootstrap → rsync `backend/` + `infra/backend` → `/opt/vaani/backend.env` (`STAFF_PIN`, `AI_BASE_URL`; umask 077, mode 600, never echoed) + `/opt/vaani/deploy.env` (`SITE_HOST`) → `deploy.sh deploy` (pre-deploy backup, tag `:previous`, build, `up --wait`, local HTTPS `/readyz`) → gate from the internet: `https://<host>/readyz` ready, `/api/config` production + `staff_pin: set`, staff API 401 without PIN, CORS for the Pages origin → AI `/health` via jump host (warning only) → rollback on failure |
 | `frontend-pages.yml` | builds `_site` with `config.js` from `vars.API_PUBLIC_URL` (`https://…` → `wss://…`), deploys Pages from `main` |
+| `prod-verify.yml` | **dispatch only**: `infra/verify/prod_verify.py` (health, features, CORS, staff auth, WSS, TTS→STT, kiosk→counter→doctor→display, LLM latency, tracker, web + 108, outage, PIN limit per IP) + Playwright E2E on Pages |
+| `ops.yml` | **dispatch only, read-only**: compose ps, restarts/OOM, stats, last N log lines, memory/swap/disk, backup timer + latest backup, TLS expiry, gateway health. Redacted output + PIN/slug leak check |
+| `compose-ai-smoke.yml` | full local stack (`docker-compose.ai.yml`) on a clean runner: real models, features live, verifier `--local`, browser smoke |
 | `infra-ci.yml` | gateway pytest; **real** gateway image build (pinned models) + Hindi TTS → STT round trip; shellcheck; prod compose `config`; `caddy validate`; no-IP / no-key grep |
 
 Masking: `BACKEND_HOST`, `AI_PRIVATE_IP`, the site host and the backend's private IP are `::add-mask::`ed;
@@ -59,7 +64,8 @@ secrets are masked by GitHub. No step runs with `set -x`.
   `X-Forwarded-For`. Containers: read-only root FS, `cap_drop: ALL`, `no-new-privileges`, memory limits,
   `restart: unless-stopped`, healthchecks (`/readyz`, Caddy admin).
 * Fixed prod settings live in the compose `environment:` (reviewable): `APP_ENV=production`, `DEMO_MODE=false`,
-  `ALLOWED_ORIGINS=https://rtyrockers.github.io`, `FRONTEND_BASE_URL=https://rtyrockers.github.io/Vaani-desk`,
+  `ALLOWED_ORIGINS` / `FRONTEND_BASE_URL` = the deploying repo's Pages origin / URL (`https://<owner>.github.io[/<repo>]`,
+  derived by deploy-backend and written to `/opt/vaani/deploy.env`; override with the variable `PAGES_BASE_URL`),
   `ENABLE_DOCS=false`, `DEMO_OTP_VISIBLE=true`, `LLM_TIMEOUT_S=8`.
 
 Backups: `vaani-backup.timer` every 6 h (`systemctl list-timers vaani-backup.timer`), plus one before every
@@ -75,7 +81,9 @@ docker compose --env-file /opt/vaani/deploy.env up -d --wait
 * `ollama/ollama:0.40.18` (digest-pinned), published only on `127.0.0.1:11434`; `qwen2.5:3b` pulled by
   `deploy.sh` (idempotent; the model id is logged), kept resident (`OLLAMA_KEEP_ALIVE=24h`), warm-up call after deploy.
 * `ai-gateway` (`gateway/`): faster-whisper `base` int8 on 2 CPU threads, Piper `hi_IN-pratham-medium`,
-  Ollama pass-through (only the configured model; `stream` forced `false`). Engines load in the background, so
+  Ollama pass-through (only the configured model; `stream` forced `false`; **`num_thread` 1 and `num_predict` ≤ 256**
+  on this box, and the generation is **cancelled when the backend disconnects** at its 8 s limit, so Whisper/Piper
+  are never starved). Engines load in the background, so
   `/health` answers at once (`"status":"degraded"` until all three are up). One STT and one TTS job at a time.
   Non-root (uid 10002), read-only FS, no capabilities. Request bodies (patient words / audio) are never logged.
 * Model artefacts are baked into the image by `scripts/fetch_models.py` from `models.lock.json`: repo, revision,

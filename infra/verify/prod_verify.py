@@ -27,7 +27,9 @@ from typing import Any
 import httpx
 import websockets
 
-PAGES_ORIGIN = "https://rtyrockers.github.io"
+# Frontend (GitHub Pages) base URL of the deploying repo; the workflow derives it from the repository name.
+PAGES_BASE = os.environ.get("PAGES_BASE_URL", "https://rtyrockers.github.io/Vaani-desk").rstrip("/")
+PAGES_ORIGIN = "/".join(PAGES_BASE.split("/")[:3])
 LOCAL_ORIGIN = "http://localhost:8080"
 FOREIGN_ORIGIN = "https://evil.example"
 OPD = "ORTHO"
@@ -312,7 +314,7 @@ class Verifier:
               f"{cb['queue_bucket']}/{cb['priority_reason']}) issue={cb['issue_latency_ms']} ms, round trip {conf_ms} ms, "
               f"llm_status at issue={cb['llm_status']}")
         r.metric("token_issue_server_ms", cb["issue_latency_ms"])
-        front = LOCAL_ORIGIN + "/track.html?s=" if self.local else PAGES_ORIGIN + "/Vaani-desk/track.html?s="
+        front = LOCAL_ORIGIN + "/track.html?s=" if self.local else PAGES_BASE + "/track.html?s="
         r.add("track_url points at the frontend tracker", cb["track_url"].startswith(front),
               "FRONTEND_BASE_URL/track.html?s=<slug>")
 

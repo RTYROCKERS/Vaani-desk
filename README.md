@@ -8,8 +8,8 @@
 ## Quick start (judges): `docker compose up` → http://localhost:8080
 
 ```bash
-git clone https://github.com/RTYROCKERS/Vaani-desk.git
-cd Vaani-desk
+git clone https://github.com/SANTOSH-patra-8528095052/VaaniDesk.git
+cd VaaniDesk
 docker compose up --build
 ```
 
@@ -26,9 +26,14 @@ Open **http://localhost:8080** — the Server Control Centre (main screen). Ever
 * Synthetic demo data only. Use **Reset Demo DB** / **Inject scenario** in the control centre to drive the flow.
 * Stop with `docker compose down` (add `-v` to wipe the demo database volume).
 
+**Full local stack with real AI (optional, still no keys):**
+`docker compose -f docker-compose.yml -f docker-compose.ai.yml up --build`. It adds Ollama (qwen2.5:3b) and the
+production ai-gateway (faster-whisper + Piper Hindi) on your machine. Needs ≈ 8 GB RAM / 8 GB disk. The badges turn
+**live** once the models have loaded. See `docs/DEPLOYMENT.md` §12.
+
 **Production (owner only):** GitHub Pages frontend + 2 × EC2 (backend + Caddy HTTPS, CPU AI box with Ollama +
-faster-whisper + Piper), deployed by GitHub Actions from secrets/variables only — see `infra/README.md` and
-`docs/DEPLOYMENT_PLAN.md`. Nothing in this repo is needed or used for the local demo above.
+faster-whisper + Piper), deployed by GitHub Actions from secrets/variables only. Runbook: **`docs/DEPLOYMENT.md`**
+(setup, redeploy, rollback, backups, troubleshooting). Also `infra/README.md` and `docs/DEPLOYMENT_PLAN.md`. Nothing in this repo is needed or used for the local demo above.
 
 ---
 

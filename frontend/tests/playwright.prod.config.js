@@ -1,5 +1,5 @@
 // Production E2E: GitHub Pages frontend + live API. Run ONLY from the dispatch-only prod-verify workflow
-// (or by the owner): BASE_URL=https://rtyrockers.github.io/Vaani-desk/ API_URL=https://<host> STAFF_PIN=… \
+// (or by the owner): BASE_URL=https://<owner>.github.io/<repo>/ API_URL=https://<host> STAFF_PIN=… \
 //   npx playwright test -c playwright.prod.config.js --trace off
 // It creates synthetic intakes/tokens on the live demo DB (names start with "Prod E2E").
 const { defineConfig, devices } = require("@playwright/test");

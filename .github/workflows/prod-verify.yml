@@ -39,7 +39,8 @@ concurrency:
 
 env:
   API_URL: ${{ vars.API_PUBLIC_URL }}
-  PAGES_URL: https://rtyrockers.github.io/Vaani-desk/
+  # derived from this repository (https://<owner>.github.io/<repo>) unless vars.PAGES_BASE_URL is set
+  PAGES_BASE_URL: ${{ vars.PAGES_BASE_URL }}
 
 jobs:
   api:
@@ -52,6 +53,8 @@ jobs:
           set -euo pipefail
           [ -n "$API_URL" ] || { echo "::error::variable API_PUBLIC_URL is not set"; exit 1; }
           h="${API_URL#https://}"; echo "::add-mask::${h%/}"
+          base="${PAGES_BASE_URL:-https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}}"
+          echo "PAGES_BASE_URL=${base%/}" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -83,7 +86,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Mask host
-        run: h="${API_URL#https://}"; echo "::add-mask::${h%/}"
+        run: |
+          h="${API_URL#https://}"; echo "::add-mask::${h%/}"
+          base="${PAGES_BASE_URL:-https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}}"
+          echo "PAGES_BASE_URL=${base%/}" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -92,7 +98,7 @@ jobs:
       - name: Playwright E2E on GitHub Pages + live API
         env:
           STAFF_PIN: ${{ secrets.STAFF_PIN }}
-          BASE_URL: ${{ env.PAGES_URL }}
+          BASE_URL: ${{ env.PAGES_BASE_URL }}/
           ALLOW_AI_DOWN: ${{ inputs.allow_ai_down }}
         run: npx playwright test -c playwright.prod.config.js --trace off
       - uses: actions/upload-artifact@v4
