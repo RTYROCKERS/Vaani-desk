@@ -1,0 +1,127 @@
+name: deploy-backend
+
+# Deploys backend + Caddy to the backend EC2 box over SSH. Order for a full rollout: deploy-ai → deploy-backend →
+# frontend-pages (which re-runs automatically after a successful backend deploy on main).
+# Secrets: SECRETKEY, STAFF_PIN. Variables: BACKEND_HOST, AI_PRIVATE_IP, EC2_USER, API_PUBLIC_URL
+# (optional: BACKEND_SSH_FINGERPRINT, AI_SSH_FINGERPRINT). Nothing host- or secret-specific is in the repo.
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", "infra/backend/**", "infra/bootstrap/**", ".github/actions/vaani-ssh/**",
+            ".github/workflows/deploy-backend.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BACKEND_HOST: ${{ vars.BACKEND_HOST }}
+      AI_PRIVATE_IP: ${{ vars.AI_PRIVATE_IP }}
+      EC2_USER: ${{ vars.EC2_USER }}
+      API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preflight (required secrets/variables, formats)
+        id: pre
+        env:
+          HAS_KEY: ${{ secrets.SECRETKEY != '' }}
+          STAFF_PIN: ${{ secrets.STAFF_PIN }}
+        run: |
+          set -euo pipefail
+          for v in BACKEND_HOST AI_PRIVATE_IP EC2_USER API_PUBLIC_URL; do
+            [ -n "${!v:-}" ] || { echo "::error::Actions variable $v is not set (Settings → Secrets and variables → Actions → Variables)"; exit 1; }
+          done
+          [ "$HAS_KEY" = true ] || { echo "::error::secret SECRETKEY is not set"; exit 1; }
+          [ -n "$STAFF_PIN" ] || { echo "::error::secret STAFF_PIN is not set — production staff screens would be locked"; exit 1; }
+          [ "${#STAFF_PIN}" -ge 4 ] || { echo "::error::STAFF_PIN must be at least 4 characters"; exit 1; }
+          case "$STAFF_PIN" in *[[:space:]]*|*\'*|*\"*|*\$*|*\\*) echo "::error::STAFF_PIN must not contain whitespace, quotes, \$ or backslash"; exit 1;; esac
+          echo "::add-mask::$BACKEND_HOST"; echo "::add-mask::$AI_PRIVATE_IP"
+          printf '%s' "$AI_PRIVATE_IP" | grep -Eq '^(10|172|192)\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$' \
+            || { echo "::error::AI_PRIVATE_IP must be a private IPv4 address"; exit 1; }
+          printf '%s' "$EC2_USER" | grep -Eq '^[a-z_][a-z0-9_-]{0,31}$' || { echo "::error::EC2_USER looks invalid"; exit 1; }
+          case "$API_PUBLIC_URL" in https://*) ;; *) echo "::error::API_PUBLIC_URL must start with https://"; exit 1;; esac
+          site="${API_PUBLIC_URL#https://}"; site="${site%/}"
+          printf '%s' "$site" | grep -Eq '^[A-Za-z0-9.-]+$' || { echo "::error::API_PUBLIC_URL must be https://<hostname> (no port/path)"; exit 1; }
+          echo "::add-mask::$site"
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/vaani-ssh
+        with:
+          ssh-key: ${{ secrets.SECRETKEY }}
+          backend-host: ${{ vars.BACKEND_HOST }}
+          user: ${{ vars.EC2_USER }}
+          backend-fingerprint: ${{ vars.BACKEND_SSH_FINGERPRINT }}
+
+      - name: Bootstrap host (idempotent — Docker, swap, ufw, unattended-upgrades)
+        run: ssh vaani-backend "sudo bash -s backend $EC2_USER" < infra/bootstrap/bootstrap.sh
+
+      - name: Sync app + infra
+        run: |
+          set -euo pipefail
+          rsync -az --delete -e ssh \
+            --exclude '.venv/' --exclude '__pycache__/' --exclude '.pytest_cache/' --exclude 'tests/' \
+            --exclude 'data/*.db*' --exclude 'data/audio/' --exclude 'data/backups/' --exclude '.env' \
+            backend/ vaani-backend:/opt/vaani/src/backend/
+          rsync -az --delete -e ssh infra/backend/ vaani-backend:/opt/vaani/src/infra/backend/
+
+      - name: Write /opt/vaani/backend.env + deploy.env (umask 077, never echoed)
+        env:
+          STAFF_PIN: ${{ secrets.STAFF_PIN }}
+          SITE_HOST: ${{ steps.pre.outputs.site }}
+        run: |
+          set -euo pipefail
+          { printf 'STAFF_PIN=%s\n' "$STAFF_PIN"; printf 'AI_BASE_URL=http://%s:9000\n' "$AI_PRIVATE_IP"; } \
+            | ssh vaani-backend 'umask 077 && cat > /opt/vaani/backend.env.new && chmod 600 /opt/vaani/backend.env.new && mv -f /opt/vaani/backend.env.new /opt/vaani/backend.env'
+          printf 'SITE_HOST=%s\n' "$SITE_HOST" \
+            | ssh vaani-backend 'umask 077 && cat > /opt/vaani/deploy.env.new && mv -f /opt/vaani/deploy.env.new /opt/vaani/deploy.env'
+          ssh vaani-backend 'stat -c "%n %a %U" /opt/vaani/backend.env /opt/vaani/deploy.env'
+
+      - name: Build + start (rolls back on failed local health)
+        run: ssh vaani-backend 'bash /opt/vaani/src/infra/backend/deploy.sh deploy'
+
+      - name: Health gate — https://<host>/readyz from the internet
+        id: gate
+        env:
+          SITE_HOST: ${{ steps.pre.outputs.site }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 24); do
+            if body="$(curl -fsS -m 10 "https://$SITE_HOST/readyz")"; then
+              echo "$body" | python3 -c 'import json,sys; b=json.load(sys.stdin); assert b["status"]=="ready" and b["db"]=="ok", b; print("readyz:", {k: b[k] for k in ("status","db","ai","effective_ai","demo_mode","version")})'
+              curl -fsS -m 10 "https://$SITE_HOST/api/config" | python3 -c 'import json,sys; c=json.load(sys.stdin); f=c["features"]; print("features:", f); assert c["app_env"]=="production" and c["demo_mode"] is False and f["staff_pin"]=="set", c'
+              code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "https://$SITE_HOST/api/counter/queue")"
+              [ "$code" = 401 ] || { echo "::error::staff API without PIN returned $code (expected 401)"; exit 1; }
+              cors="$(curl -fsS -m 10 -D - -o /dev/null -H 'Origin: https://rtyrockers.github.io' "https://$SITE_HOST/api/config" | tr -d '\r' | grep -i '^access-control-allow-origin:' || true)"
+              [ -n "$cors" ] || { echo "::error::CORS header missing for the Pages origin"; exit 1; }
+              exit 0
+            fi
+            echo "waiting for https://<host>/readyz ($i/24)"; sleep 5
+          done
+          echo "::error::https://<host>/readyz did not become ready (DNS/sslip.io, security group 80/443, or Let's Encrypt)"
+          exit 1
+
+      - name: AI box /health through the jump host (informational — backend works with fallbacks)
+        if: success()
+        run: |
+          if out="$(ssh vaani-backend "curl -fsS -m 5 http://$AI_PRIVATE_IP:9000/health")"; then
+            echo "ai-gateway: $out"
+          else
+            echo "::warning::AI box unreachable from the backend (stopped, not deployed yet, or sg-vaani-ai lacks 9000 from sg-vaani-backend). STT/TTS/LLM run on fallbacks."
+          fi
+
+      - name: Roll back on failed external gate
+        if: failure() && steps.gate.outcome == 'failure'
+        run: ssh vaani-backend 'bash /opt/vaani/src/infra/backend/deploy.sh rollback'
+
+      - name: Clean up key
+        if: always()
+        run: rm -f ~/.ssh/vaani_key

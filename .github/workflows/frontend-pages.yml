@@ -3,7 +3,13 @@ name: frontend-pages
 # Builds the static frontend and deploys it to GitHub Pages (Settings → Pages → Source = "GitHub Actions").
 # js/config.js is generated from the Actions VARIABLE API_PUBLIC_URL (never committed). Without it the
 # committed default (same host, port 8000) is kept and the site shows "SERVER OFFLINE" — nothing breaks.
+# Rollout order: deploy-ai → deploy-backend → frontend-pages. A successful deploy-backend run on main
+# re-publishes Pages automatically (workflow_run), so config.js always points at the live API_PUBLIC_URL.
 on:
+  workflow_run:
+    workflows: [deploy-backend]
+    types: [completed]
+    branches: [main]
   push:
     paths: ["frontend/**", ".github/workflows/frontend-pages.yml"]
   pull_request:
@@ -19,10 +25,14 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          # after deploy-backend, publish exactly the commit that was deployed
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || '' }}
       - name: Assemble site (without tests)
         env:
           API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}

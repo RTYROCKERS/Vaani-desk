@@ -4,3 +4,6 @@
 node_modules/
 frontend/tests/test-results/
 frontend/tests/playwright-report/
+__pycache__/
+*.pyc
+.pytest_cache/

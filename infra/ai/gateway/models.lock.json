@@ -1,0 +1,28 @@
+{
+  "_comment": "Pinned model artefacts baked into the ai-gateway image by scripts/fetch_models.py. Every file is verified by exact byte size (from the Hugging Face Hub listing, 2026-11-27) and by sha256 when one is recorded here. An empty sha256 means: verify size, print the sha256 so it can be recorded (scripts/fetch_models.py --print). Set FETCH_STRICT=1 to require sha256.",
+  "whisper": {
+    "name": "base",
+    "compute_type": "int8",
+    "repo": "Systran/faster-whisper-base",
+    "revision": "main",
+    "files": {
+      "config.json": {"size": 2309, "sha256": ""},
+      "model.bin": {"size": 145217532, "sha256": ""},
+      "tokenizer.json": {"size": 2203239, "sha256": ""},
+      "vocabulary.txt": {"size": 459861, "sha256": ""}
+    }
+  },
+  "piper": {
+    "voice": "hi_IN-pratham-medium",
+    "repo": "rhasspy/piper-voices",
+    "revision": "main",
+    "files": {
+      "hi/hi_IN/pratham/medium/hi_IN-pratham-medium.onnx": {"size": 63516050, "sha256": ""},
+      "hi/hi_IN/pratham/medium/hi_IN-pratham-medium.onnx.json": {"size": 4970, "sha256": ""}
+    }
+  },
+  "ollama": {
+    "image": "ollama/ollama:0.40.18@sha256:1cabd20e1762a7a8444bf4a7110b346d923cd77ab6c97c984434140638c913ec",
+    "model": "qwen2.5:3b"
+  }
+}

@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     stt_timeout_s: float = 20.0
     tts_timeout_s: float = 8.0
     ai_health_timeout_s: float = 2.0
+    ai_health_ttl_s: float = 30.0        # /api/config features re-probe the AI box at most this often
     max_audio_bytes: int = 5 * 1024 * 1024
 
     # Web / security

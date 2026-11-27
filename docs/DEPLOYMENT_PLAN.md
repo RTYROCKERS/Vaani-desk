@@ -62,13 +62,17 @@ in Service Quotas (can take hours/days). Set an AWS Budget alert before launchin
 
 ### Security groups
 
-`sg-vaani-backend`
-- 22/tcp — from GitHub Actions + your IP (see "Deploy access" below)
-- 80/tcp, 443/tcp — 0.0.0.0/0 (Caddy, Let's Encrypt HTTP-01)
+> **As used by the Session 3 workflows** (AI box reached through the backend as SSH jump host):
 
-`sg-vaani-ai`
-- 22/tcp — your IP only (+ GitHub Actions if AI deploys are automated)
-- 11434/tcp, 9000/tcp — **source = sg-vaani-backend** (never 0.0.0.0/0)
+`sg-vaani-backend` (backend box, Elastic IP)
+- 22/tcp — from GitHub Actions runners + your IP. GitHub-hosted runner IPs are not stable, so in practice this is
+  `0.0.0.0/0` with **key-only** auth (Ubuntu AMI default); tighten later with a self-hosted runner or SSM.
+- 80/tcp, 443/tcp (+ 443/udp for HTTP/3) — `0.0.0.0/0` (Caddy, Let's Encrypt HTTP-01)
+
+`sg-vaani-ai` (AI box)
+- 22/tcp — **source = sg-vaani-backend** (jump host) (+ your IP if you SSH directly)
+- 9000/tcp — **source = sg-vaani-backend** (ai-gateway). **Never** 0.0.0.0/0.
+- 11434 — **no rule** (Ollama listens on 127.0.0.1 only)
 
 ### Deploy access
 Create a **dedicated deploy key pair** (not your personal `.pem`):
@@ -89,17 +93,21 @@ Either a domain you own (A record → Elastic IP, e.g. `api.example.in`) or a fr
 | `BACKEND_HOST` | variable | **(in use)** backend Elastic IP |
 | `AI_PRIVATE_IP` | variable | **(in use)** AI box private IP (backend → AI traffic, and SSH via jump host) |
 | `EC2_USER` | variable | **(in use)** `ubuntu` |
-| `API_PUBLIC_URL` | variable | `https://<elastic-ip-with-dashes>.sslip.io` (default) or own domain — to add in Session 3 |
-| `STAFF_PIN` | secret | PIN for staff screens (written to backend `.env` at deploy) — to add in Session 3 |
+| `API_PUBLIC_URL` | variable | **(add)** `https://<elastic-ip-with-dashes>.sslip.io` (default) or own domain — host only, no path/port |
+| `STAFF_PIN` | secret | **(add)** PIN for staff screens (≥ 4 chars, no whitespace/quotes/`$`/`\`), written to `/opt/vaani/backend.env` at deploy |
+| `BACKEND_SSH_FINGERPRINT` | variable | optional, recommended: `SHA256:…` ed25519 host key of the backend box (the first deploy prints it as a warning) |
+| `AI_SSH_FINGERPRINT` | variable | optional, recommended: same for the AI box (scanned from the backend box) |
 
 (`EC2_SSH_KEY` / `AI_HOST` from the first draft are replaced by `SECRETKEY` + jump-host deploys.)
 
-### Backend runtime env (written to `/opt/vaani/backend.env` on the backend box in Session 3)
+### Backend runtime env (Session 3: secrets in `/opt/vaani/backend.env`, the rest in `infra/backend/docker-compose.yml`)
 
 `APP_ENV=production`, `STAFF_PIN` (secret), `AI_BASE_URL=http://<AI_PRIVATE_IP>:9000`, `DEMO_MODE=false`,
 `ALLOWED_ORIGINS=https://rtyrockers.github.io`, `FRONTEND_BASE_URL=https://rtyrockers.github.io/Vaani-desk`,
 `DATA_DIR=/data` (Docker volume), `WHISPER_MODEL=base`, `OLLAMA_MODEL=qwen2.5:3b`, `LLM_TIMEOUT_S=8`,
 `ENABLE_DOCS=false` (optional), `DEMO_OTP_VISIBLE=true` (no SMS provider). Full list: `backend/.env.example`.
+As built: `/opt/vaani/backend.env` holds only `STAFF_PIN` and `AI_BASE_URL` (mode 600); the non-secret values above
+are fixed in the prod compose `environment:` (plus `FORWARDED_ALLOW_IPS=172.30.10.0/24`). Details: `infra/README.md`.
 
 ## 5. Session roadmap
 
@@ -130,7 +138,7 @@ Either a domain you own (A record → Elastic IP, e.g. `api.example.in`) or a fr
 - **TTS**: `POST /api/tts` → WAV, or `204` + `X-TTS-Fallback: browser` → use Web Speech API `hi-IN`.
 - **Simulated outage**: `POST /api/demo/outage` → patient intake endpoints return `503 simulated_outage` and all WS
   clients get `outage_toggle`; counter backfill keeps working.
-- **ai-gateway** (Session 3 builds it on the AI box, port 9000, private only):
+- **ai-gateway** (built in Session 3: `infra/ai/gateway`, port 9000, private only):
   `GET /health`, `POST /stt` (multipart `file`, `language`, `model` → `{text, confidence}`),
   `POST /tts` (`{text, lang}` → `audio/wav`, Piper Hindi voice),
   `POST /llm/generate` (Ollama `/api/generate` passthrough, `stream:false`). Ollama `:11434` stays bound to localhost
@@ -146,6 +154,21 @@ Either a domain you own (A record → Elastic IP, e.g. `api.example.in`) or a fr
   + `frontend` (`nginx:1.28.0-alpine`, uid 101, read-only, :8080, `infra/local/nginx.conf`). All env inline with
   `${VAR:-default}`; root `.env` optional (`env_file` `required: false`). CI `compose-smoke.yml` proves it on every
   change (no .env → health → features all simulated → Playwright `frontend/tests`).
+- **Feature status in prod** (Session 3): with `DEMO_MODE=false` and `AI_BASE_URL` set, `stt`/`tts`/`llm` are
+  `live` only while the AI box's `/health` reports that engine true (cached `AI_HEALTH_TTL_S`=30 s; `/readyz` probes
+  fresh), else **`unavailable`** (fallbacks in use; frontend badge "AI box unavailable — fallback in use").
+  `/readyz.effective_ai` is `live` only when the AI box answered. `/readyz` stays 200 without the AI box.
+- **ai-gateway as built** (Session 3, `infra/ai/gateway`): `GET /health` → `{status: "ok"|"degraded", stt, tts, llm,
+  models: {stt, tts, llm}}` (HTTP 200 even when degraded); `POST /stt` languages `hi`/`en`, max 5 MB, 413/422/503
+  errors, `model` other than the loaded one is served by the loaded one; `POST /tts` `lang` must be `hi`, ≤ 500 chars,
+  WAV (Piper `hi_IN-pratham-medium`); `POST /llm/generate` only the configured model (`qwen2.5:3b`), keys limited to
+  prompt/system/format/options/keep_alive/template/raw, `stream` forced false, Ollama errors → 502/504. Error envelope
+  `{"error": {"code", "message"}}`. Bound to the AI box's private IP only.
+- **Prod logging** (Session 3): backend `RedactFilter` removes query strings + track slugs from every log line
+  (uvicorn's WS accept line included); Caddy access log redacts `uri` and deletes PIN/cookie/auth/referer headers.
+- **Prod layout** (Session 3): `/opt/vaani/{backend.env,deploy.env,ai.env,src/,backups/}`; images
+  `vaani-backend:{current,previous}`, `vaani-ai-gateway:{current,previous}` (rollback = re-tag previous);
+  compose projects `vaani` (backend box) and `vaani-ai` (AI box); backup timer `vaani-backup.timer` (6 h, keep 28).
 - **Container**: `backend/Dockerfile` → non-root uid 10001, port 8000, volume `/data`, `--proxy-headers`
   (`FORWARDED_ALLOW_IPS` defaults to `127.0.0.1`; set it to the Caddy container address/network in compose),
   single worker (in-process event bus).
@@ -183,3 +206,32 @@ Either a domain you own (A record → Elastic IP, e.g. `api.example.in`) or a fr
   Owner actions before Session 3: set **Settings → Pages → Source = GitHub Actions**; add variable `API_PUBLIC_URL`
   (`https://<elastic-ip-with-dashes>.sslip.io`) and secret `STAFF_PIN` when deploying.
   Next: Session 3 (infra & CD).
+- 2026-11-27 — **Session 3 (Infra & CD) built** on `claude/gifted-bardeen-ygytcs` (fast-forwarded from the Session 2
+  branch `claude/pensive-archimedes-w0zohd`; not merged to `main`). **Not yet deployed** — Claude cannot SSH; the
+  owner runs the workflows (see "Owner actions" below).
+  `infra/ai/`: Ollama `0.40.18` (digest-pinned, 127.0.0.1:11434) + `ai-gateway` (FastAPI, :9000 on the private IP
+  only, faster-whisper base int8, Piper `hi_IN-pratham-medium`, Ollama pass-through; fully pinned deps; models baked
+  from `models.lock.json` with size checks — **sha256 still to record** from the first `infra-ci` build log;
+  non-root, read-only, healthcheck; **16 pytest tests** with mocked engines; image built + run in the sandbox
+  without models (degraded health, 503s, non-root) — the real-model TTS→STT round trip runs in `infra-ci`).
+  `infra/backend/`: prod compose (backend + Caddy `2.10.2-alpine` digest-pinned, auto-HTTPS for `SITE_HOST`, WS proxy,
+  redacted access logs, `env_file` /opt/vaani/backend.env required, `vaani-data` volume, `/backups` bind mount,
+  fixed Caddy network + `FORWARDED_ALLOW_IPS`, hardening, healthchecks, restart policies), `deploy.sh`
+  (pre-deploy backup, `:previous` rollback, local HTTPS check), systemd backup timer. Verified locally with the real
+  backend image behind Caddy: `/readyz`, production features (`unavailable` with no AI → `live` with a stub AI),
+  PIN 401/200, CORS, WSS-equivalent WS through Caddy (PIN ok / bad PIN 403 / foreign Origin 403), backup into the
+  host dir, **no PIN or slug in Caddy or backend logs**, and the failed-health → rollback path of `deploy.sh`.
+  `infra/bootstrap/bootstrap.sh` (Docker, log rotation, 2 GB swap, ufw, unattended-upgrades; idempotent).
+  Workflows: `deploy-ai.yml`, `deploy-backend.yml` (path-filtered on `main` + dispatch, shared composite action
+  `.github/actions/vaani-ssh` with known_hosts pinning + optional fingerprint check + ProxyJump, env files written
+  with umask 077, health gates, rollback, masking), `frontend-pages.yml` now also runs after a successful
+  `deploy-backend` on `main` (publishes the deployed SHA), new `infra-ci.yml`. actionlint + shellcheck clean.
+  Backend (small, tested): truthful prod `features` (`unavailable` state, cached AI health), `/readyz.effective_ai`
+  fix, log redaction filter (found during the Caddy test: uvicorn logged `?pin=` on WS accept). **203 backend pytest
+  green.** Frontend: badge for `unavailable` only. Root zero-key `docker compose up` re-verified: features all
+  simulated + **7/7 Playwright smoke tests green**.
+  Owner actions: add secret `STAFF_PIN`, variable `API_PUBLIC_URL`; set the security groups above (AI SG: 22 + 9000
+  from `sg-vaani-backend`); confirm the Elastic IP; Settings → Pages → Source = GitHub Actions; merge to `main` (or
+  dispatch on the branch) and run `deploy-ai` → `deploy-backend` → `frontend-pages`; then pin the printed host key
+  fingerprints as `BACKEND_SSH_FINGERPRINT` / `AI_SSH_FINGERPRINT`.
+  Next: Session 4 (verify live & document).

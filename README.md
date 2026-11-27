@@ -26,6 +26,10 @@ Open **http://localhost:8080** — the Server Control Centre (main screen). Ever
 * Synthetic demo data only. Use **Reset Demo DB** / **Inject scenario** in the control centre to drive the flow.
 * Stop with `docker compose down` (add `-v` to wipe the demo database volume).
 
+**Production (owner only):** GitHub Pages frontend + 2 × EC2 (backend + Caddy HTTPS, CPU AI box with Ollama +
+faster-whisper + Piper), deployed by GitHub Actions from secrets/variables only — see `infra/README.md` and
+`docs/DEPLOYMENT_PLAN.md`. Nothing in this repo is needed or used for the local demo above.
+
 ---
 
 ## 1. Vision, Framing & Non-Negotiable Principles

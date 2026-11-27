@@ -8,7 +8,7 @@ cd backend
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 python run.py                      # 0.0.0.0:8000, DEMO_MODE=true, staff auth open (development, no STAFF_PIN)
-python -m pytest                   # 196 tests
+python -m pytest                   # 203 tests
 STAFF_PIN=1234 python run.py       # staff endpoints now need header X-Staff-Pin: 1234
 ```
 
@@ -73,7 +73,7 @@ GYN 401…, PAED 501…), reset daily.
 
 | Call | Request | Response |
 |---|---|---|
-| `GET /health` | — | `{"status":"ok","stt":bool,"tts":bool,"llm":bool}` |
+| `GET /health` | — | `{"status":"ok"\|"degraded","stt":bool,"tts":bool,"llm":bool,"models":{…}}` (implemented in `infra/ai/gateway`) |
 | `POST /stt` | multipart `file`, `language=hi`, `model` | `{"text","confidence","language","duration_s"}` |
 | `POST /tts` | JSON `{"text","lang":"hi"}` | `audio/wav` |
 | `POST /llm/generate` | JSON `{"model","prompt","format":"json","stream":false,"options"}` | Ollama `/api/generate` body (`{"response": "<json>"}`) |
@@ -84,9 +84,15 @@ Drives the "key not set — demo simulation" badges. Values never contain hosts,
 
 | Key | Values |
 |---|---|
-| `stt`, `tts`, `llm` | `live` (AI_BASE_URL set and DEMO_MODE off) · `demo_simulation` (DEMO_MODE on — the zero-config default) · `not_configured` (DEMO_MODE off, AI_BASE_URL empty → same fallbacks) |
+| `stt`, `tts`, `llm` | `live` (AI_BASE_URL set, DEMO_MODE off **and** the AI box's `/health` reports that engine up — probed at most every `AI_HEALTH_TTL_S`=30 s, `/readyz` always probes fresh) · `unavailable` (AI box configured but down / engine not loaded → template / browser fallbacks) · `demo_simulation` (DEMO_MODE on — the zero-config default; never probes) · `not_configured` (DEMO_MODE off, AI_BASE_URL empty → same fallbacks) |
 | `sms_otp` | `demo_simulation` (no SMS provider; OTP shown on screen when `DEMO_OTP_VISIBLE=true`) |
 | `staff_pin` | `set` · `not_set_open_demo` (development/test without PIN) · `not_set_locked` (production without PIN → staff APIs 503) |
 | `telephony` | `browser_simulator` (no SIP trunk; `/call` page) |
 
 Follows the runtime `POST /api/demo/mode` toggle. Covered by `tests/test_features.py`.
+
+## Logging
+
+JSON lines on stdout. A handler-level `RedactFilter` (`app/logging_setup.py`) strips query strings and
+`/track/<slug>` from **every** record, including uvicorn's own `WebSocket /ws/counter?pin=… [accepted]` line
+(`tests/test_log_redaction.py`). In production Caddy's access log is filtered the same way (`infra/backend/Caddyfile`).

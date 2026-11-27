@@ -13,7 +13,7 @@ from . import state_machine as sm
 from .config import Settings
 from .database import Database
 from .event_bus import EventBus
-from .services.ai_client import AIGateway
+from .services.ai_client import AIGateway, AIUnavailable
 from .services.tts_service import TtsCache
 
 
@@ -23,6 +23,8 @@ class Runtime:
     outage: bool = False
     announce_seq: int = 0
     announcements: deque = field(default_factory=lambda: deque(maxlen=50))
+    # Last AI-box health probe: (monotonic time, {"stt": bool, "tts": bool, "llm": bool} or None if unreachable)
+    ai_health: tuple[float, dict[str, bool] | None] | None = None
 
 
 class RateLimiter:
@@ -72,6 +74,20 @@ class Hub:
         with self.db.tx() as conn:
             sm.tick(conn, self.settings)
             yield conn
+
+    async def ai_component_health(self, max_age_s: float | None = None) -> dict[str, bool] | None:
+        """Cached GET /health of the AI box (None = unreachable). Re-probes when older than AI_HEALTH_TTL_S."""
+        ttl = self.settings.ai_health_ttl_s if max_age_s is None else max_age_s
+        cached = self.runtime.ai_health
+        if cached is not None and time.monotonic() - cached[0] < ttl:
+            return cached[1]
+        try:
+            body = await self.ai.health(self.settings.ai_health_timeout_s)
+            comp = {k: bool(body.get(k)) for k in ("stt", "tts", "llm")} if isinstance(body, dict) else None
+        except AIUnavailable:
+            comp = None
+        self.runtime.ai_health = (time.monotonic(), comp)
+        return comp
 
     def next_announcement(self, payload: dict[str, Any]) -> dict[str, Any]:
         self.runtime.announce_seq += 1

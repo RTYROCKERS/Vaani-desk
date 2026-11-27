@@ -75,3 +75,48 @@ def test_production_without_pin_reports_locked_and_fails_closed(make_client):
     c = make_client(app_env="production", staff_pin="")
     assert c.get("/api/config").json()["features"]["staff_pin"] == "not_set_locked"
     assert c.get("/api/counter/queue").status_code == 503
+
+
+class PartialAI(FakeAI):
+    """AI box up, but the LLM model is not pulled yet (gateway /health reports llm: false)."""
+
+    def __init__(self):
+        super().__init__()
+        self.health_calls = 0
+
+    async def health(self, timeout):
+        self.health_calls += 1
+        return {"status": "degraded", "stt": True, "tts": True, "llm": False}
+
+
+def test_features_unavailable_when_ai_box_down(make_client):
+    """Production truthfulness: configured but unreachable AI box must not be reported as live."""
+    c = make_client(ai=FakeAI("down"), ai_base_url="http://ai.internal:9000", demo_mode=False)
+    f = c.get("/api/config").json()["features"]
+    assert f["stt"] == f["tts"] == f["llm"] == "unavailable"
+    r = c.get("/readyz")
+    assert r.status_code == 200 and r.json()["ai"] == "unreachable"   # backend stays ready (fallbacks)
+
+
+def test_features_per_engine_from_gateway_health_and_cached(make_client):
+    ai = PartialAI()
+    c = make_client(ai=ai, ai_base_url="http://ai.internal:9000", demo_mode=False)
+    f = c.get("/api/config").json()["features"]
+    assert (f["stt"], f["tts"], f["llm"]) == ("live", "live", "unavailable")
+    calls = ai.health_calls
+    c.get("/api/config")
+    assert ai.health_calls == calls          # cached for AI_HEALTH_TTL_S
+    c.get("/readyz")
+    assert ai.health_calls == calls + 1      # readiness always probes fresh
+
+
+def test_features_demo_mode_never_probes_ai(make_client):
+    ai = PartialAI()
+    c = make_client(ai=ai, ai_base_url="http://ai.internal:9000", demo_mode=True)
+    assert c.get("/api/config").json()["features"]["llm"] == "demo_simulation"
+    assert ai.health_calls == 0
+
+
+def test_readyz_effective_ai_is_fallback_when_ai_box_down(make_client):
+    r = make_client(ai=FakeAI("down"), ai_base_url="http://ai.internal:9000", demo_mode=False).get("/readyz").json()
+    assert r["ai"] == "unreachable" and r["effective_ai"] == "fallback"

@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from .. import state_machine as sm
 from ..models import PinCheck, TtsBody
 from ..services import qr_service, question_scripts, tts_service
-from ..services.ai_client import AIUnavailable
 from .deps import check_pin, client_ip, get_hub, rate_limit
 
 router = APIRouter()
@@ -39,47 +38,51 @@ async def readyz(request: Request, strict: bool = False):
     except Exception as e:  # noqa: BLE001
         db_status, ai_detail = "error", type(e).__name__
     if hub.ai.enabled:
-        try:
-            ai_detail = await hub.ai.health(hub.settings.ai_health_timeout_s)
-            ai_status = "ok"
-        except AIUnavailable:
+        comp = await hub.ai_component_health(max_age_s=0)  # always a fresh probe; also refreshes the features cache
+        if comp is None:
             ai_status = "unreachable"
+        else:
+            ai_detail, ai_status = comp, "ok"
     ready = db_status == "ok" and (not strict or ai_status == "ok")
     body = {"status": "ready" if ready else "not_ready", "db": db_status, "ai": ai_status, "ai_detail": ai_detail,
-            "demo_mode": hub.runtime.demo_mode, "effective_ai": "live" if (hub.ai.enabled and not hub.runtime.demo_mode)
+            "demo_mode": hub.runtime.demo_mode, "effective_ai": "live" if (ai_status == "ok" and not hub.runtime.demo_mode)
             else "fallback", "version": hub.settings.app_version}
     if not ready:
         raise HTTPException(503, detail={"code": "not_ready", "message": "dependency check failed", **body})
     return body
 
 
-def feature_status(hub) -> dict[str, str]:
+def feature_status(hub, ai_health: dict[str, bool] | None = None) -> dict[str, str]:
     """What each key/endpoint-dependent feature is doing right now (UI shows a badge per feature).
 
-    live              — real service configured and in use
+    live              — AI box configured, DEMO_MODE off, and its last /health says this engine is up
+    unavailable       — AI box configured and DEMO_MODE off, but it (or this engine) is down → template /
+                        browser fallback is in use (tokens never wait)
     demo_simulation   — DEMO_MODE (or no provider exists): deterministic simulation, nothing fails
     not_configured    — DEMO_MODE is off but AI_BASE_URL is empty: falls back to the same simulation
     Values never contain URLs, hosts or secrets."""
     s = hub.settings
     if hub.runtime.demo_mode:
-        ai = "demo_simulation"
+        ai = dict.fromkeys(("stt", "tts", "llm"), "demo_simulation")
+    elif not hub.ai.enabled:
+        ai = dict.fromkeys(("stt", "tts", "llm"), "not_configured")
     else:
-        ai = "live" if hub.ai.enabled else "not_configured"
+        ai = {k: "live" if (ai_health or {}).get(k) else "unavailable" for k in ("stt", "tts", "llm")}
     if s.staff_pin:
         pin = "set"
     else:
         pin = "not_set_locked" if s.is_production else "not_set_open_demo"
-    return {"stt": ai, "tts": ai, "llm": ai, "sms_otp": "demo_simulation", "staff_pin": pin,
-            "telephony": "browser_simulator"}
+    return {**ai, "sms_otp": "demo_simulation", "staff_pin": pin, "telephony": "browser_simulator"}
 
 
 @router.get("/api/config")
-def public_config(request: Request):
+async def public_config(request: Request):
     hub = get_hub(request)
+    ai_health = await hub.ai_component_health() if (hub.ai.enabled and not hub.runtime.demo_mode) else None
     with hub.tx() as conn:
         opds = [sm.opd_public(o) for o in sm.list_opds(conn)]
     return {"demo_mode": hub.runtime.demo_mode, "outage": hub.runtime.outage, "ai_configured": hub.ai.enabled,
-            "features": feature_status(hub), "app_env": hub.settings.app_env,
+            "features": feature_status(hub, ai_health), "app_env": hub.settings.app_env,
             "staff_auth": hub.settings.staff_auth_enabled, "demo_otp_visible": hub.settings.demo_otp_visible,
             "hospital_name_hi": hub.settings.hospital_name_hi, "retention_days": hub.settings.retention_days,
             "opds": opds, "version": hub.settings.app_version,

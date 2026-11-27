@@ -70,6 +70,7 @@ export function featureBadge(name, value) {
     live: ["ok", "live"],
     demo_simulation: ["warn", "key not set — demo simulation"],
     not_configured: ["warn", "key not set — demo simulation"],
+    unavailable: ["bad", "AI box unavailable — fallback in use"],
     set: ["ok", "PIN set"],
     not_set_open_demo: ["warn", "PIN not set — open demo"],
     not_set_locked: ["bad", "PIN not set — staff screens locked"],
@@ -88,6 +89,7 @@ export function featureRows(features = {}) {
 export function simPill(features, key, what) {
   const v = features && features[key];
   if (v === "live" || !v) return null;
+  if (v === "unavailable") return h("span", { class: "badge bad", "data-testid": `sim-${key}` }, `${what}: AI box unavailable — fallback in use`);
   if (v === "browser_simulator") return h("span", { class: "badge info", "data-testid": `sim-${key}` }, `${what}: browser simulator (no SIP trunk)`);
   return h("span", { class: "badge warn", "data-testid": `sim-${key}` }, `${what}: key not set — demo simulation`);
 }
