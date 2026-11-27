@@ -8,7 +8,7 @@ cd backend
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 python run.py                      # 0.0.0.0:8000, DEMO_MODE=true, staff auth open (development, no STAFF_PIN)
-python -m pytest                   # 203 tests
+python -m pytest                   # 205 tests
 STAFF_PIN=1234 python run.py       # staff endpoints now need header X-Staff-Pin: 1234
 ```
 

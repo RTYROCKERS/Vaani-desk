@@ -7,3 +7,5 @@ frontend/tests/playwright-report/
 __pycache__/
 *.pyc
 .pytest_cache/
+frontend/tests/test-results-prod/
+frontend/tests/playwright-report-prod/

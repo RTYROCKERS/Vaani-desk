@@ -43,7 +43,11 @@ services:
       WHISPER_COMPUTE_TYPE: int8
       PIPER_VOICE: hi_IN-pratham-medium
       CPU_THREADS: "2"
-      LLM_TIMEOUT_S: "120"
+      # 2-vCPU box: the LLM gets ONE thread so Whisper/Piper stay responsive (they are on the patient's critical
+      # path; the brief is optional and falls back to a template after 8 s). Abandoned generations are cancelled.
+      LLM_NUM_THREAD: "${LLM_NUM_THREAD:-1}"
+      LLM_MAX_PREDICT: "256"
+      LLM_TIMEOUT_S: "30"
     read_only: true
     tmpfs:
       - /tmp

@@ -1,0 +1,70 @@
+name: compose-ai-smoke
+
+# Proves the FULL local stack (docker-compose.yml + docker-compose.ai.yml: backend + frontend + Ollama +
+# ai-gateway with real Whisper/Piper/qwen2.5:3b) works on a clean machine with no keys and no .env:
+# features turn "live", Hindi TTS → STT round trip through the backend, an LLM brief is produced (or falls back),
+# and the browser smoke suite still passes. Heavy (~2.5 GB downloads), so path-filtered + dispatchable.
+on:
+  push:
+    paths: ["docker-compose.ai.yml", "infra/ai/gateway/**", ".github/workflows/compose-ai-smoke.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compose-ai-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  full-stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: No .env present (keyless)
+        run: test ! -e .env
+      - name: compose config
+        run: docker compose -f docker-compose.yml -f docker-compose.ai.yml config -q
+      - name: Build + start
+        # not --wait: the one-shot ollama-pull service exits 0 when done, which --wait reports as a failure
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.ai.yml up -d --build
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://localhost:8080/index.html && curl -fsS -o /dev/null http://localhost:8000/healthz && exit 0; sleep 5; done
+          exit 1
+      - name: Wait for the LLM pull + all engines live
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 90); do
+            f="$(curl -fsS http://localhost:8000/api/config | python3 -c 'import json,sys; f=json.load(sys.stdin)["features"]; print(f["stt"], f["tts"], f["llm"])' || true)"
+            echo "[$i] stt tts llm = $f"
+            [ "$f" = "live live live" ] && exit 0
+            sleep 10
+          done
+          docker compose -f docker-compose.yml -f docker-compose.ai.yml logs --tail 80 ai-gateway ollama ollama-pull
+          exit 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install httpx==0.28.1 websockets==15.0.1
+      - name: Full flow with real AI (same checks as prod-verify, against localhost)
+        env:
+          API_URL: http://localhost:8000
+          STAFF_PIN: local-open-demo   # local demo has no PIN: staff APIs are open, auth checks are skipped
+        run: python3 infra/verify/prod_verify.py --local
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Browser smoke tests (unchanged suite)
+        working-directory: frontend/tests
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          # the zero-key suite expects simulated features: run the parts that are mode-independent
+          npx playwright test --trace off -g "kiosk text intake|track page|call IVR|outage|/web total"
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker-compose.ai.yml logs --tail 150
+      - name: Down
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.ai.yml down -v

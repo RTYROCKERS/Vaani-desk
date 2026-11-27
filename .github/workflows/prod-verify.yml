@@ -1,0 +1,154 @@
+name: prod-verify
+
+# Live end-to-end checks against PRODUCTION (Actions → prod-verify → Run workflow). Never runs on push/PR.
+# 1. api:     infra/verify/prod_verify.py — healthz/readyz, /api/config features, CORS, staff 401, WSS monitor /
+#             counter?pin / bad PIN / foreign Origin, TTS→STT round trip, kiosk → counter → doctor → display,
+#             LLM brief latency, tracker, web booking + 108, simulated outage (turned off again). Latencies in the
+#             job summary.
+# 2. browser: Playwright (frontend/tests/playwright.prod.config.js) on the GitHub Pages site with the live API.
+# 3. pin-limit (optional): 11 wrong PINs from this runner → 429; then a different runner checks the right PIN
+#             still works (rate limit is per client IP via X-Forwarded-For, not global).
+# Writes synthetic demo records (names "Prod Verify…"/"Prod E2E…"); call-next drains the ORTHO queue up to our
+# token. Run before a demo, or tick reset_db. Secrets: STAFF_PIN. Variable: API_PUBLIC_URL. Host is masked.
+on:
+  workflow_dispatch:
+    inputs:
+      reset_db:
+        description: "Reset the demo DB (unseeded) first and re-seed the sample queues at the end"
+        type: boolean
+        default: false
+      allow_ai_down:
+        description: "AI box stopped on purpose: STT/TTS/LLM fallbacks are warnings, not failures"
+        type: boolean
+        default: false
+      browser_e2e:
+        description: "Run the Playwright E2E against GitHub Pages"
+        type: boolean
+        default: true
+      pin_limit:
+        description: "Prove the 10-wrong-PIN → 429 limit (locks only this runner's IP for 5 min)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prod-verify
+  cancel-in-progress: false
+
+env:
+  API_URL: ${{ vars.API_PUBLIC_URL }}
+  # derived from this repository (https://<owner>.github.io/<repo>) unless vars.PAGES_BASE_URL is set
+  PAGES_BASE_URL: ${{ vars.PAGES_BASE_URL }}
+
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mask host
+        run: |
+          set -euo pipefail
+          [ -n "$API_URL" ] || { echo "::error::variable API_PUBLIC_URL is not set"; exit 1; }
+          h="${API_URL#https://}"; echo "::add-mask::${h%/}"
+          base="${PAGES_BASE_URL:-https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}}"
+          echo "PAGES_BASE_URL=${base%/}" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install httpx==0.28.1 websockets==15.0.1
+      - name: Live API / WSS / AI checks
+        env:
+          STAFF_PIN: ${{ secrets.STAFF_PIN }}
+        run: |
+          args=(--json prod-verify.json)
+          [ "${{ inputs.reset_db }}" = true ] && args+=(--reset-db)
+          [ "${{ inputs.allow_ai_down }}" = true ] && args+=(--allow-ai-down)
+          python3 infra/verify/prod_verify.py "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prod-verify-json
+          path: prod-verify.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  browser:
+    needs: api
+    if: always() && inputs.browser_e2e
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend/tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mask host
+        run: |
+          h="${API_URL#https://}"; echo "::add-mask::${h%/}"
+          base="${PAGES_BASE_URL:-https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}}"
+          echo "PAGES_BASE_URL=${base%/}" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Playwright E2E on GitHub Pages + live API
+        env:
+          STAFF_PIN: ${{ secrets.STAFF_PIN }}
+          BASE_URL: ${{ env.PAGES_BASE_URL }}/
+          ALLOW_AI_DOWN: ${{ inputs.allow_ai_down }}
+        run: npx playwright test -c playwright.prod.config.js --trace off
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-prod-report
+          path: frontend/tests/playwright-report-prod
+          retention-days: 7
+
+  pin-limit:
+    needs: [api, browser]
+    if: always() && inputs.pin_limit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 11 wrong PINs → 429 (this runner's IP only)
+        run: |
+          set -euo pipefail
+          h="${API_URL#https://}"; echo "::add-mask::${h%/}"
+          codes=""
+          for i in $(seq 1 11); do
+            c="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' \
+                 --data "{\"pin\":\"wrong-$i\"}" "$API_URL/api/auth/check")"
+            codes="$codes $c"
+          done
+          echo "codes:$codes"
+          [ "${codes##* }" = 429 ] || { echo "::error::expected 429 after 10 wrong PINs"; exit 1; }
+          echo "| PIN brute-force limit | PASS | 11th wrong PIN → 429 |" >> "$GITHUB_STEP_SUMMARY"
+
+  pin-after-limit:
+    needs: pin-limit
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 5
+    steps:
+      - name: Correct PIN from another runner still works (limit is per client IP)
+        env:
+          STAFF_PIN: ${{ secrets.STAFF_PIN }}
+        run: |
+          set -euo pipefail
+          h="${API_URL#https://}"; echo "::add-mask::${h%/}"
+          body="$(python3 -c 'import json,os; print(json.dumps({"pin": os.environ["STAFF_PIN"]}))')"
+          c="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' --data "$body" "$API_URL/api/auth/check")"
+          echo "correct PIN → $c"
+          if [ "$c" = 200 ]; then
+            echo "| PIN limit is per client IP | PASS | other runner: 200 |" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$c" = 429 ]; then
+            echo "::warning::429 from a second runner: either both runners share an egress IP, or Caddy's X-Forwarded-For is not trusted (FORWARDED_ALLOW_IPS) and the limit is global. Staff are locked out for 5 minutes."
+          else
+            echo "::error::correct PIN returned $c"; exit 1
+          fi

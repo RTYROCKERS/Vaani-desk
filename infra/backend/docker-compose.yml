@@ -20,8 +20,10 @@ services:
     environment:
       APP_ENV: production                    # staff screens fail closed without STAFF_PIN
       DEMO_MODE: "false"                     # use the AI box; template fallbacks if it is down
-      ALLOWED_ORIGINS: https://rtyrockers.github.io
-      FRONTEND_BASE_URL: https://rtyrockers.github.io/Vaani-desk
+      # Pages origin + base URL of the repo that deploys (written to /opt/vaani/deploy.env by deploy-backend;
+      # e.g. https://<owner>.github.io and https://<owner>.github.io/<repo>)
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS must be set via /opt/vaani/deploy.env}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:?FRONTEND_BASE_URL must be set via /opt/vaani/deploy.env}
       DATA_DIR: /data
       FORWARDED_ALLOW_IPS: 172.30.10.0/24    # trust X-Forwarded-* only from the Caddy network below
       ENABLE_DOCS: "false"

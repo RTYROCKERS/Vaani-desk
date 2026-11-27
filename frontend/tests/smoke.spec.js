@@ -134,3 +134,27 @@ test("simulated outage shows the paper-token banner and intake is refused", asyn
   }
   await expect(page.getByTestId("offline-banner")).toBeHidden();
 });
+
+test("call IVR: mic and keypad work while the IVR is still speaking (barge-in)", async ({ page }) => {
+  // No TTS key → browser speech, which in headless Chromium "speaks" for ~15 s per prompt: the old page ignored
+  // every tap until the prompt ended, which looked like a dead keypad / mic.
+  await page.addInitScript(() => { // a "voice" that talks for 10 s per prompt, like a real hi-IN voice
+    let cur = null;
+    window.speechSynthesis.getVoices = () => [];
+    window.speechSynthesis.speak = (u) => { cur = u; u._t = setTimeout(() => { cur = null; u.onend && u.onend(); }, 10000); };
+    window.speechSynthesis.cancel = () => { if (cur) { clearTimeout(cur._t); const u = cur; cur = null; u.onend && u.onend(); } };
+  });
+  await page.goto("/call.html");
+  await page.getByTestId("btn-dial").click();
+  await expect(page.getByTestId("btn-mic")).toBeEnabled({ timeout: 2000 }); // usable during the greeting
+  await page.getByTestId("btn-mic").click();
+  if (await page.getByTestId("btn-mic").evaluate((b) => b.classList.contains("rec"))) {
+    await page.waitForTimeout(700);
+    await page.getByTestId("btn-mic").click(); // stop recording (when a mic exists)
+  }
+  await expect(page.getByTestId("call-state")).toContainText("Press 1 / 2 / 0", { timeout: 10000 });
+  const t0 = Date.now();
+  await page.getByTestId("key-1").click(); // while the confirm prompt is still being spoken
+  await expect(page.getByTestId("call-screen")).toContainText(/Booked CALL-\d+/, { timeout: 4000 });
+  expect(Date.now() - t0).toBeLessThan(4000);
+});

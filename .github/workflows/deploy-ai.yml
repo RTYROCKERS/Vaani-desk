@@ -20,6 +20,9 @@ jobs:
   deploy:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # Secrets may live in the "production" environment: add required reviewers there to gate every run that can
+    # reach the EC2 boxes (Settings → Environments → production). Repo-level secrets keep working too.
+    environment: production
     env:
       BACKEND_HOST: ${{ vars.BACKEND_HOST }}
       AI_PRIVATE_IP: ${{ vars.AI_PRIVATE_IP }}

@@ -1,0 +1,101 @@
+name: ops
+
+# READ-ONLY production report (Actions → ops → Run workflow). Nothing is restarted or changed.
+# Per box: compose ps, restarts/OOM, docker stats, last N log lines, memory/swap/disk, backup timer + latest backup,
+# TLS certificate expiry, ai-gateway /health + loaded model. Output is redacted (query strings, track slugs, PIN
+# values, IPs, site host) before it is printed, and a leak check counts PIN / slug / ?pin= occurrences in the RAW
+# text (raw text is never printed or uploaded). Secrets: SECRETKEY, STAFF_PIN (only for the leak check).
+on:
+  workflow_dispatch:
+    inputs:
+      lines:
+        description: "Log lines per service"
+        type: number
+        default: 200
+      box:
+        description: "Which box"
+        type: choice
+        options: [both, backend, ai]
+        default: both
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Secrets may live in the "production" environment: add required reviewers there to gate every run that can
+    # reach the EC2 boxes (Settings → Environments → production). Repo-level secrets keep working too.
+    environment: production
+    env:
+      BACKEND_HOST: ${{ vars.BACKEND_HOST }}
+      AI_PRIVATE_IP: ${{ vars.AI_PRIVATE_IP }}
+      API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Mask hosts
+        id: pre
+        run: |
+          set -euo pipefail
+          for v in BACKEND_HOST AI_PRIVATE_IP API_PUBLIC_URL; do [ -n "${!v:-}" ] || { echo "::error::variable $v not set"; exit 1; }; done
+          echo "::add-mask::$BACKEND_HOST"; echo "::add-mask::$AI_PRIVATE_IP"
+          site="${API_PUBLIC_URL#https://}"; site="${site%/}"; echo "::add-mask::$site"
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/vaani-ssh
+        with:
+          ssh-key: ${{ secrets.SECRETKEY }}
+          backend-host: ${{ vars.BACKEND_HOST }}
+          user: ${{ vars.EC2_USER }}
+          ai-private-ip: ${{ inputs.box != 'backend' && vars.AI_PRIVATE_IP || '' }}
+          backend-fingerprint: ${{ vars.BACKEND_SSH_FINGERPRINT }}
+          ai-fingerprint: ${{ vars.AI_SSH_FINGERPRINT }}
+
+      - name: Collect + redact + leak check
+        env:
+          STAFF_PIN: ${{ secrets.STAFF_PIN }}
+          SITE: ${{ steps.pre.outputs.site }}
+          LINES: ${{ inputs.lines }}
+          BOX: ${{ inputs.box }}
+        run: |
+          set -uo pipefail
+          umask 077
+          raw="$(mktemp)"; fail=0
+          collect() {  # $1 = ssh alias, $2 = role
+            echo "################ $2 box ################"
+            if ! ssh "$1" "bash -s $2 $LINES" < infra/ops/report.sh > "$raw" 2>&1; then
+              echo "::warning::$2 box: report exited non-zero (box stopped or unreachable?)"
+            fi
+            # leak check on the RAW text (counts only)
+            pin_hits=0; [ -n "${STAFF_PIN:-}" ] && pin_hits="$(grep -cF -- "$STAFF_PIN" "$raw" || true)"
+            q_hits="$(grep -cE '\?(pin|s)=' "$raw" || true)"
+            slug_hits="$(grep -cE '/track/[A-Za-z0-9_-]{8,}' "$raw" || true)"
+            echo "LEAK CHECK ($2): lines containing the PIN=$pin_hits, '?pin=/?s=' query strings=$q_hits, /track/<slug>=$slug_hits"
+            {
+              echo "### $2 box"
+              echo "- lines containing the STAFF_PIN: **$pin_hits**"
+              echo "- lines with \`?pin=\` / \`?s=\` query strings: **$q_hits**"
+              echo "- lines with \`/track/<slug>\`: **$slug_hits**"
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$pin_hits" != 0 ] || [ "$q_hits" != 0 ] || [ "$slug_hits" != 0 ]; then
+              echo "::error::$2 box logs contain a PIN, query string or track slug (shown redacted below) — fix the log redaction"
+              fail=1
+            fi
+            bash infra/ops/redact.sh "$SITE" < "$raw"
+            : > "$raw"
+          }
+          echo "## ops report" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$BOX" != ai ]; then collect vaani-backend backend; fi
+          if [ "$BOX" != backend ]; then collect vaani-ai ai; fi
+          rm -f "$raw"
+          exit "$fail"
+
+      - name: Clean up key
+        if: always()
+        run: rm -f ~/.ssh/vaani_key

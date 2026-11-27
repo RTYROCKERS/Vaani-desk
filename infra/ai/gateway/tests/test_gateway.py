@@ -207,3 +207,60 @@ def test_background_loading_serves_health_immediately():
             time.sleep(0.02)
         assert c.get("/health").json() | {"models": None} == {"status": "ok", "stt": True, "tts": True,
                                                                 "llm": True, "models": None}
+
+
+def test_llm_cpu_caps_override_threads_and_tokens(make):
+    c, eng = make(llm_num_thread=1, llm_max_predict=256)
+    c.post("/llm/generate", json={"prompt": "p", "options": {"temperature": 0, "num_predict": 900, "num_thread": 8}})
+    assert eng.llm.bodies[-1]["options"] == {"temperature": 0, "num_predict": 256, "num_thread": 1}
+    c.post("/llm/generate", json={"prompt": "p"})
+    assert eng.llm.bodies[-1]["options"] == {"num_predict": 256, "num_thread": 1}
+    c.post("/llm/generate", json={"prompt": "p", "options": {"num_predict": 50}})
+    assert eng.llm.bodies[-1]["options"]["num_predict"] == 50
+
+
+def test_llm_generation_cancelled_when_client_disconnects():
+    """The backend's 8 s timeout closes the connection; the gateway must cancel the Ollama call, not keep the CPU busy."""
+    import asyncio
+
+    from app.main import Engines, Settings, create_app
+
+    class SlowLlm(FakeLlm):
+        cancelled = False
+
+        async def generate(self, body):
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                SlowLlm.cancelled = True
+                raise
+            return {}
+
+    app = create_app(Settings(), Engines(stt=FakeStt(), tts=FakeTts(), llm=SlowLlm()), load_in_background=False)
+    body = b'{"prompt": "p"}'
+
+    async def run():
+        sent = []
+        msgs = [{"type": "http.request", "body": body, "more_body": False}]
+
+        gone_at = asyncio.get_running_loop().time() + 0.6  # client goes away 0.6 s after sending the body
+
+        async def receive():  # like uvicorn: returns at once once disconnected (Starlette polls it pre-cancelled)
+            if msgs:
+                return msgs.pop(0)
+            left = gone_at - asyncio.get_running_loop().time()
+            if left > 0:
+                await asyncio.sleep(left)
+            return {"type": "http.disconnect"}
+
+        async def send(m):
+            sent.append(m)
+        scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+                 "scheme": "http", "path": "/llm/generate", "raw_path": b"/llm/generate", "query_string": b"",
+                 "root_path": "", "headers": [(b"content-type", b"application/json")], "client": ("t", 1),
+                 "server": ("s", 80)}
+        await asyncio.wait_for(app(scope, receive, send), 5)
+        return sent
+    sent = asyncio.run(run())
+    assert SlowLlm.cancelled is True
+    assert any(m.get("status") == 499 for m in sent if m["type"] == "http.response.start")

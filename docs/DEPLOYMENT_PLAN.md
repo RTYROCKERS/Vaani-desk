@@ -116,7 +116,7 @@ are fixed in the prod compose `environment:` (plus `FORWARDED_ALLOW_IPS=172.30.1
 | **1 — Backend core** | FastAPI app per README §4–8: config, SQLite WAL, rules engine (dual-pass), question scripts, state machine (interleave, recall cap, referral loop guard, dedupe, anti-tout), event bus + `/ws/{role}`, all REST APIs, demo endpoints, `/healthz` + `/readyz`, CORS from env, staff PIN, AI adapters with DEMO/fallback, retention worker, pytest suite, backend `Dockerfile`, CI test workflow. | `pytest` green, `docker build` ok, app boots with zero keys. |
 | **2 — Static frontend** | All 9 screens as static HTML/vanilla JS under `frontend/`, `config.js` with `API_BASE`/`WS_BASE`, `/track` via `track.html?s=<slug>` + `404.html` redirect, PWA manifest, `<100 KB` `/web`, outage banner, Pages workflow (`actions/deploy-pages`), local dev against backend. | Works against local backend; Pages workflow builds. |
 | **3 — Infra & CD** | `infra/ai/` (Ollama + ai-gateway compose, GPU/CPU variants), `infra/backend/` (app + Caddy compose), bootstrap scripts, `deploy-backend.yml` and `deploy-ai.yml` (path-filtered, SSH via secret, health-check gate, masked secrets), frontend deploy wired to `API_PUBLIC_URL`. Owner provisions EC2 before this session. | Both boxes deployed by Actions; `https://<host>/healthz` 200. |
-| **4 — Verify & document** | Live checks: Pages URL, health, CORS, WSS, DB, STT/LLM round-trip, Playwright E2E against prod, log review, fixes, `DEPLOYMENT.md` (architecture, URLs, secrets, redeploy, troubleshooting, env updates), backup/runbook. | All checks verified and recorded. |
+| **4 — Verify & document** ✅ (see Progress Log) | Live checks: Pages URL, health, CORS, WSS, DB, STT/LLM round-trip, Playwright E2E against prod, log review, fixes, `DEPLOYMENT.md` (architecture, URLs, secrets, redeploy, troubleshooting, env updates), backup/runbook. | All checks verified and recorded. |
 
 ## 6. Decisions
 1. ~~GitHub Pages on private repo~~ → repo goes **public**; Pages is free. (Hence: no IPs/secrets in the repo.)
@@ -172,6 +172,18 @@ are fixed in the prod compose `environment:` (plus `FORWARDED_ALLOW_IPS=172.30.1
 - **Container**: `backend/Dockerfile` → non-root uid 10001, port 8000, volume `/data`, `--proxy-headers`
   (`FORWARDED_ALLOW_IPS` defaults to `127.0.0.1`; set it to the Caddy container address/network in compose),
   single worker (in-process event bus).
+
+- **Session 4 additions**:
+  - Call prompts: every `speak` object from `/api/call/*` carries `text_hi` (Devanagari, spoken) next to
+    `text_hinglish` (shown); `/api/config` adds `call_opening_hi`. Frontends speak `text_hi || text_hinglish`.
+  - ai-gateway `/llm/generate`: `LLM_NUM_THREAD` / `LLM_MAX_PREDICT` caps are applied to `options`; a client disconnect
+    cancels the Ollama call (HTTP 499 `client_closed`). Prod: 1 thread, 256 tokens, `LLM_TIMEOUT_S=30`.
+  - Pages origin is **derived from the deploying repository** (`https://<owner>.github.io/<repo>`, override
+    `vars.PAGES_BASE_URL`) and written to `/opt/vaani/deploy.env` as `ALLOWED_ORIGINS` + `FRONTEND_BASE_URL`;
+    the prod compose requires both.
+  - `deploy-backend` → `frontend-pages` via `workflow_call` (job `pages`); `workflow_run` removed.
+  - Dispatch-only `prod-verify.yml` and `ops.yml`; `docker-compose.ai.yml` (full local stack) + `compose-ai-smoke.yml`.
+  - Frontend WS: 4 s grace before the offline banner on a dropped socket (simulated outage stays immediate).
 
 ## 7. Progress Log
 - 2026-11-27 — Introduction session: audit, architecture, EC2 sizing, roadmap written.
@@ -247,3 +259,55 @@ are fixed in the prod compose `environment:` (plus `FORWARDED_ALLOW_IPS=172.30.1
   `/opt/vaani/src/infra` did not exist. Fix: `mkdir -p` over SSH before each rsync, and bootstrap creates
   `/opt/vaani/src/infra`. frontend-pages: build ok, but the deploy job was rejected before it got a runner. Pages
   settings need checking (Settings → Pages → Source = GitHub Actions; `github-pages` environment must allow `main`).
+- 2026-11-27 — **Deployed (Session 3 complete).** After RTYROCKERS/Vaani-desk#2:
+  - `deploy-backend` green. Internet gate: Let's Encrypt HTTPS via sslip.io, `/readyz` ready, `app_env=production`,
+    `staff_pin=set`, staff API 401 without PIN, CORS for the Pages origin. Backup timer installed.
+  - `deploy-ai`: the first attempt timed out backend → AI :9000 (the security group lacked 9000 from the backend; the
+    owner added it). Re-run green: gateway `/health` from the backend box =
+    `{"status":"ok","stt":true,"tts":true,"llm":true}`; qwen2.5:3b warm-up 3.3 s.
+  - `frontend-pages`: green after the owner fixed the Pages settings and re-ran it (config.js from `API_PUBLIC_URL`).
+  - Open: the `workflow_run` chain (deploy-backend → frontend-pages) did not fire. Until Session 4 investigates, run
+    `frontend-pages` manually after backend URL changes (frontend changes on `main` publish via their own push trigger).
+    Pin the host-key fingerprints printed in the deploy logs as `BACKEND_SSH_FINGERPRINT` / `AI_SSH_FINGERPRINT`.
+- 2026-11-27 — **Session 4 (Verify & document)** on `claude/vigilant-einstein-2y85a4` (fast-forwarded from
+  `claude/gifted-bardeen-ygytcs`, whose Sessions 1–3 were merged to `main` by RTYROCKERS/Vaani-desk#1 and #2; only the
+  docs commit "record first successful 2×EC2 deploy" was not on `main`).
+  **CI state at start:** latest `main` runs of deploy-ai, deploy-backend, frontend-pages, infra-ci, backend-ci,
+  compose-smoke all **green**. The open `workflow_run` issue is confirmed: no frontend-pages run was ever created by
+  deploy-backend. The cause can't be determined from the logs. Replaced with a direct `workflow_call` job.
+  **Owner-reported problems, diagnosed and fixed (tested):**
+  - *"Audio doesn't work in many modes" / slow STT*: the backend abandons the LLM brief after 8 s, but the gateway
+    waited up to **120 s** and Ollama kept generating on both vCPUs, starving Whisper and Piper on the 2-vCPU box
+    (TTS > 8 s → browser fallback, STT slow). Fix: cancel on client disconnect (pure-ASGI access log so
+    `is_disconnected()` works), LLM 1 thread / ≤ 256 tokens. Also: iOS/Safari autoplay (shared audio element unlocked
+    on the first tap); kiosk stops its prompt before recording; split-frame iframes get `allow="microphone; autoplay"`;
+    **call prompts were romanised Hindi sent to Hindi voices** → now Devanagari `text_hi`.
+  - *"Call keypad and mic don't work"*: reproduced in Chromium. Key presses while the IVR spoke were silently
+    dropped (`busy`), and the mic stayed disabled until both greetings finished (≈ 15–30 s with slow TTS or browser
+    speech). Fix: barge-in for mic and keys, hints instead of silence, timeouts no longer reported as "Server offline".
+    New Playwright test with a 10 s fake voice **fails on the old page, passes on the new one**.
+  - *"Server keeps going offline"*: any dropped socket (phone lock, Wi-Fi blip, deploy restart) showed the full
+    paper-token banner at once, with reconnect backoff up to 10 s. A simulated outage left switched on shows the same
+    banner. Fix: 4 s grace + immediate reconnect on visibility/online. Real restarts/OOM kills can now be checked with
+    the ops workflow (not yet run, see below).
+  **Built:** `infra/verify/prod_verify.py` (34 checks + latencies; `--local`, `--allow-ai-down`, `--reset-db`;
+  negative-PIN probes last so a run never locks itself out), `prod-verify.yml` (dispatch only; api + Playwright
+  `playwright.prod.config.js` + PIN-limit jobs on two runners), `ops.yml` + `infra/ops/{report,redact}.sh`
+  (read-only; redacted; leak check counts PIN / `?pin=` / `/track/<slug>` in the raw text and fails if any),
+  `docker-compose.ai.yml` + `compose-ai-smoke.yml`, `docs/DEPLOYMENT.md` (runbook). Repo-agnostic Pages origin
+  (for the move to the team repo).
+  **Verified here:** backend **205** pytest, gateway **18** pytest, zero-key compose Playwright **8/8**, prod
+  E2E **5/5** and verifier **34/34** against a local production-mode stack (APP_ENV=production, PIN, Pages-style
+  `/Vaani-desk/` subpath, stub AI) and **31/31 with the AI down** (`--allow-ai-down`: fallbacks reported as WARN),
+  `--local` 29/29, redaction filter on sample lines, actionlint + shellcheck, prod compose interpolation. On GitHub:
+  backend-ci, infra-ci, compose-smoke, frontend-pages green for the branch. compose-ai-smoke's first run built the
+  real gateway, loaded all engines and pulled qwen2.5:3b (1.9 GB), then failed only because `up --wait` treats the
+  one-shot pull container's exit as an error. Fixed; **re-run green**: full local stack with real Whisper + Piper +
+  qwen2.5:3b, features live, verifier `--local` and browser smoke pass on a clean runner. Deploy jobs that reach the
+  boxes (deploy-ai/backend, ops, prod-verify) now declare `environment: production` so the owner can add required
+  reviewers. The team stays on RTYROCKERS/Vaani-desk.
+  **NOT verified (stated plainly):** no live check reached production in this session. This sandbox can't reach
+  `*.github.io` or the API host (egress proxy), Claude can't SSH, and `prod-verify` / `ops` can only be dispatched
+  once the workflow files are on the default branch. So `/healthz`, `/readyz`, live features, CORS, WSS with the
+  real PIN, real STT/TTS/LLM latencies on the CPU box, cert expiry, backup timer and production log leak checks are
+  **pending the owner's first prod-verify + ops runs after merge**. Record their summaries here.

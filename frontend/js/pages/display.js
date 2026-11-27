@@ -2,7 +2,7 @@
 import { api } from "../api.js";
 import { connectWS, mountStatusBar } from "../ws_client.js";
 import { $, h, clear, debounce } from "../ui.js";
-import { chime, speak, audioCtx } from "../audio.js";
+import { chime, speak, audioCtx, unlockAudio } from "../audio.js";
 
 mountStatusBar("Lobby display", { home: false });
 let audioOn = false, lastSeq = 0, playing = false, inited = false;
@@ -65,7 +65,7 @@ async function catchUp() {
 }
 
 $("#btn-enable").onclick = () => {
-  audioCtx(); audioOn = true; $("#enable").hidden = true;
+  audioCtx(); unlockAudio(); audioOn = true; $("#enable").hidden = true;
   try { speechSynthesis.getVoices(); } catch { /* no speech API */ }
   chime();
 };

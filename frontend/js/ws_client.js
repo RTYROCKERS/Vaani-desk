@@ -3,7 +3,12 @@ import { WS_BASE, getPin } from "./api.js";
 
 const STAFF_ROLES = new Set(["counter", "doctor", "admin"]);
 const BANNER_TEXT = "SERVER OFFLINE — USE PAPER TOKEN BOOK (MANUAL FALLBACK)";
-const state = { online: false, outage: false };
+const state = { online: false, outage: false, reconnecting: false };
+// A dropped socket (phone screen lock, Wi-Fi blip, proxy reload, redeploy) usually reconnects within seconds:
+// only show the full-screen paper-token banner when the server has been unreachable for OFFLINE_GRACE_MS.
+// A *simulated* outage (outage_toggle) still shows it immediately.
+const OFFLINE_GRACE_MS = 4000;
+let graceTimer = null;
 const listeners = new Set();
 
 function bar() { return document.getElementById("statusbar"); }
@@ -31,10 +36,11 @@ function render() {
   if (sb) {
     const dot = sb.querySelector(".dot"), label = sb.querySelector(".label");
     dot.className = "dot " + (state.online && !state.outage ? "on" : "off");
-    label.textContent = state.outage ? "Simulated outage" : state.online ? "Server Online" : "Server Offline";
+    label.textContent = state.outage ? "Simulated outage" : state.online ? "Server Online"
+      : state.reconnecting ? "Reconnecting…" : "Server Offline";
   }
   const b = document.getElementById("offline-banner");
-  if (b) b.hidden = state.online && !state.outage;
+  if (b) b.hidden = !state.outage && (state.online || state.reconnecting);
   listeners.forEach((fn) => fn({ ...state }));
 }
 
@@ -55,7 +61,7 @@ export function connectWS(role, { onEvent, onOpen, onClose } = {}) {
     if (STAFF_ROLES.has(role) && pin) url += `?pin=${encodeURIComponent(pin)}`;
     try { ws = new WebSocket(url); } catch { schedule(); return; }
     ws.onopen = () => {
-      retry = 0; state.online = true; render();
+      retry = 0; clearTimeout(graceTimer); state.online = true; state.reconnecting = false; render();
       ping = setInterval(() => { try { ws.send("ping"); } catch { /* reconnect handles it */ } }, 30000);
       onOpen && onOpen();
     };
@@ -67,7 +73,12 @@ export function connectWS(role, { onEvent, onOpen, onClose } = {}) {
       onEvent && onEvent(evt);
     };
     ws.onclose = (e) => {
-      clearInterval(ping); state.online = false; render();
+      clearInterval(ping);
+      if (state.online) { // just lost it: grace period before declaring the server offline
+        state.online = false; state.reconnecting = true; clearTimeout(graceTimer);
+        graceTimer = setTimeout(() => { state.reconnecting = false; render(); }, OFFLINE_GRACE_MS);
+      }
+      render();
       onClose && onClose(e);
       if (e.code === 4401) window.dispatchEvent(new CustomEvent("opd:auth-required"));
       schedule();
@@ -77,11 +88,23 @@ export function connectWS(role, { onEvent, onOpen, onClose } = {}) {
   const schedule = () => {
     if (closed) return;
     const delay = Math.min(10000, 1000 * 2 ** retry++) + Math.random() * 400;
+    clearTimeout(timer);
     timer = setTimeout(open, delay);
   };
+  // Back in the foreground / network back: reconnect now instead of waiting out the backoff.
+  const kick = () => {
+    if (closed || document.visibilityState === "hidden") return;
+    if (!ws || ws.readyState === WebSocket.CLOSED) { retry = 0; clearTimeout(timer); open(); }
+  };
+  document.addEventListener("visibilitychange", kick);
+  window.addEventListener("online", kick);
   open();
   return {
-    close() { closed = true; clearTimeout(timer); clearInterval(ping); if (ws) ws.close(); },
+    close() {
+      closed = true; clearTimeout(timer); clearInterval(ping);
+      document.removeEventListener("visibilitychange", kick); window.removeEventListener("online", kick);
+      if (ws) ws.close();
+    },
     reconnect() { if (ws) ws.close(); },
   };
 }

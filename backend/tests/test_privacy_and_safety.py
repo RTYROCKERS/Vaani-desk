@@ -268,3 +268,35 @@ def test_audio_upload_validation(client):
 def test_intake_id_helper_and_queue(client):
     res = kiosk(client, "bukhar")
     assert intake_id(client, res["ref_code"]) > 0
+
+
+# --------------------------------------------------------------------------- spoken call prompts are Devanagari
+
+def _devanagari(text: str) -> bool:
+    return any("ऀ" <= ch <= "ॿ" for ch in text)
+
+
+def test_call_prompts_carry_devanagari_for_tts(client):
+    """Piper hi_IN / browser hi-IN read Devanagari; every call prompt must ship a text_hi next to text_hinglish."""
+    cfg = client.get("/api/config").json()
+    assert _devanagari(cfg["call_opening_hi"]) and "108" in cfg["call_opening_hi"]
+    files = {"file": ("a.wav", wav_bytes(), "audio/wav")}
+    r = client.post("/api/call/audio", files=files, data={"caller_number": "9876501005", "age": "45"}).json()
+    assert _devanagari(r["speak"]["text_hi"]) and "1" in r["speak"]["text_hi"] and "उम्र 45 साल" in r["speak"]["text_hi"]
+    d1 = client.post("/api/call/dtmf", json={"intake_id": r["intake_id"], "call_token": r["call_token"], "digit": "2"}).json()
+    assert d1["record_again"] and _devanagari(d1["speak"]["text_hi"])
+    d0 = client.post("/api/call/dtmf", json={"intake_id": r["intake_id"], "call_token": r["call_token"], "digit": "0"}).json()
+    assert d0["status"] == "ESCALATED" and _devanagari(d0["speak"]["text_hi"])
+    r = client.post("/api/call/audio", files=files, data={"caller_number": "9876501006"}).json()
+    d = client.post("/api/call/dtmf", json={"intake_id": r["intake_id"], "call_token": r["call_token"], "digit": "1"}).json()
+    num = d["ref_code"].split("-")[1]
+    assert d["speak"]["text_hi"].count(f"नंबर {num}") == 2
+
+
+def test_call_emergency_prompt_has_devanagari(client):
+    hub = client.app.state.hub
+    from app import flows
+    r = client.portal.call(lambda: flows.call_audio(hub, wav_bytes(), intake_id=None, call_token=None,
+                                                    caller_number="9876501007", age=60,
+                                                    hint="saans nahi aa rahi, seene mein dard", force_hint=True))
+    assert r["emergency"] and _devanagari(r["speak"]["text_hi"]) and "108" in r["speak"]["text_hi"]

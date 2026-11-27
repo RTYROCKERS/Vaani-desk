@@ -194,6 +194,11 @@ PROMPTS: dict[str, str] = {
     "call_emergency": "Yeh emergency ho sakti hai. Kripya phone rakh kar turant 108 dial karein ya nazdeeki Emergency jaayein.",
     "call_retry": "Maaf kijiye. Kripya beep ke baad apni takleef dobara batayein.",
     "call_escalated": "Dhanyavaad. Hamare staff aapko jaldi call back karenge. Emergency ho toh 108 dial karein.",
+    # Devanagari versions for speech (Piper hi_IN and browser hi-IN voices read Devanagari, not romanised Hindi)
+    "call_opening_hi": "नमस्ते, {hospital} ओ पी डी सेवा में स्वागत है। अगर यह इमरजेंसी है तो कृपया अभी 108 डायल करें।",
+    "call_emergency_hi": "यह इमरजेंसी हो सकती है। कृपया फ़ोन रखकर तुरंत 108 डायल करें या नज़दीकी इमरजेंसी जाएँ।",
+    "call_retry_hi": "माफ़ कीजिए। कृपया बीप के बाद अपनी तकलीफ़ दोबारा बताइए।",
+    "call_escalated_hi": "धन्यवाद। हमारे स्टाफ़ आपको जल्दी कॉल बैक करेंगे। इमरजेंसी हो तो 108 डायल करें।",
     "web_108": "Emergency Detected — Dial 108 / Go to Nearest Hospital Emergency Now",
 }
 
@@ -201,6 +206,13 @@ PROMPTS: dict[str, str] = {
 def call_confirm_prompt(readback_text: str) -> str:
     return (f"{readback_text} Sahi hone par 1 dabayein. Galat hone par 2 dabayein. "
             "Staff callback ke liye 0 dabayein.")
+
+
+def call_confirm_prompt_hi(transcript: str, age: int | None) -> str:
+    said = f"आपने कहा: {transcript}।" if transcript else "माफ़ कीजिए, आवाज़ साफ़ नहीं आई।"
+    if age:
+        said += f" उम्र {age} साल।"
+    return f"{said} सही होने पर 1 दबाइए। गलत होने पर 2 दबाइए। स्टाफ़ कॉल बैक के लिए 0 दबाइए।"
 
 
 def kiosk_done(ref_number: str) -> dict[str, str]:
@@ -214,3 +226,9 @@ def call_booked(ref_code: str, cutoff: str) -> str:
     num = ref_code.split("-")[-1]
     line = f"Aapka reference number {num} hai."
     return f"{line} {line} Kripya {cutoff} se pehle counter par check-in karein."
+
+
+def call_booked_hi(ref_code: str, cutoff: str) -> str:
+    num = ref_code.split("-")[-1]
+    line = f"आपका रेफ़रेंस नंबर {num} है।"
+    return f"{line} {line} कृपया {cutoff} से पहले काउंटर पर चेक-इन कीजिए।"
