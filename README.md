@@ -8,8 +8,8 @@
 ## Quick start (judges): `docker compose up` → http://localhost:8080
 
 ```bash
-git clone https://github.com/SANTOSH-patra-8528095052/VaaniDesk.git
-cd VaaniDesk
+git clone https://github.com/RTYROCKERS/Vaani-desk.git
+cd Vaani-desk
 docker compose up --build
 ```
 
