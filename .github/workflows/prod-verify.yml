@@ -45,6 +45,7 @@ env:
 jobs:
   api:
     runs-on: ubuntu-24.04
+    environment: production
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -79,6 +80,7 @@ jobs:
     needs: api
     if: always() && inputs.browser_e2e
     runs-on: ubuntu-24.04
+    environment: production
     timeout-minutes: 20
     defaults:
       run:
@@ -131,6 +133,7 @@ jobs:
   pin-after-limit:
     needs: pin-limit
     runs-on: ubuntu-24.04
+    environment: production
     timeout-minutes: 5
     steps:
       - name: Correct PIN from another runner still works (limit is per client IP)

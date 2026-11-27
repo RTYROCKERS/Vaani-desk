@@ -9,7 +9,7 @@ Contents: [1 Architecture](#1-architecture) · [2 URLs](#2-urls) · [3 Secrets &
 [4 First-time setup](#4-first-time-setup) · [5 Redeploy](#5-redeploy-ai--backend--pages) · [6 Rollback](#6-rollback) ·
 [7 Changing settings](#7-changing-settings) · [8 Backups & restore](#8-backups--restore) ·
 [9 Verify & observe](#9-verify--observe) · [10 Troubleshooting](#10-troubleshooting) · [11 Cost](#11-cost) ·
-[12 Run everything locally](#12-run-everything-locally)
+[12 Run everything locally](#12-run-everything-locally) · [13 Team repo & access](#13-team-repo--access)
 
 ---
 
@@ -204,3 +204,32 @@ The full stack needs ≈ 8 GB RAM and ≈ 8 GB disk. The first build downloads �
 and the first start pulls the ≈ 1.9 GB LLM (`ollama-pull` service). Badges turn "live" when all engines are loaded.
 On a 2-core machine set `LLM_NUM_THREAD=1` in a root `.env`. Stop with the same command plus `down` (add `-v` to delete
 the demo DB and the downloaded LLM). `compose-ai-smoke.yml` proves this mode on a clean GitHub runner.
+
+## 13. Team repo & access
+
+The deployment is **repo-agnostic**: deploy-backend derives the Pages origin from the repository it runs in
+(`https://<owner>.github.io/<repo>`), so the same code works from a fork or a moved copy.
+
+**Moving to a new repository** (the new repo's *owner* must do the starred steps; collaborators can't):
+1. Push the full history: `git push <new-remote> <branch>`, then merge it to `main` via a PR.
+2. ★ Settings → Secrets and variables → Actions: re-create `SECRETKEY`, `STAFF_PIN` (secrets) and `BACKEND_HOST`,
+   `AI_PRIVATE_IP`, `EC2_USER`, `API_PUBLIC_URL`, `BACKEND_SSH_FINGERPRINT`, `AI_SSH_FINGERPRINT` (variables).
+   GitHub never shows secret values again, so copy them from your own safe store, never from a PDF or chat.
+   Recommended: put the secrets in **Settings → Environments → `production`** with *Required reviewers* = the lead.
+   Then no deploy/ops/prod-verify run can touch the EC2 boxes without approval.
+3. ★ Settings → Pages → Source = GitHub Actions.
+4. Run deploy-ai → deploy-backend from the new repo. The backend then allows the **new** Pages origin only, so the
+   old Pages site stops working against the API. That's expected.
+5. Run prod-verify, then disable the deploy workflows in the old repo (Actions → workflow → ⋯ → Disable) so two repos
+   never deploy to the same boxes.
+
+**Team access, least privilege:**
+* Teammates don't need SSH or AWS console access to develop: run locally (§12), open PRs, and CI tests everything.
+  Deploys and ops reports run through Actions, which use the secrets without revealing them.
+* If someone needs SSH, they generate their own key (`ssh-keygen -t ed25519`), and the lead appends the public key
+  to `~/.ssh/authorized_keys` on the box. Never share the `.pem`. Remove the key when they leave.
+* If someone needs the AWS console, create an IAM user for them (for example with EC2 start/stop rights only). Never share
+  root credentials.
+* Write access to a repo with deploy secrets means being able to run a workflow that uses them. The
+  `production` environment with required reviewers is what stops that from happening silently.
+* Rollback anchor: the old repository (or a tag such as `pre-move-2026-11-27`) keeps the exact deployed code.
