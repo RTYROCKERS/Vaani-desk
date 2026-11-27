@@ -86,7 +86,8 @@ async def public_config(request: Request):
             "staff_auth": hub.settings.staff_auth_enabled, "demo_otp_visible": hub.settings.demo_otp_visible,
             "hospital_name_hi": hub.settings.hospital_name_hi, "retention_days": hub.settings.retention_days,
             "opds": opds, "version": hub.settings.app_version,
-            "call_opening": question_scripts.PROMPTS["call_opening"].format(hospital=hub.settings.hospital_name_hi)}
+            "call_opening": question_scripts.PROMPTS["call_opening"].format(hospital=hub.settings.hospital_name_hi),
+            "call_opening_hi": question_scripts.PROMPTS["call_opening_hi"].format(hospital=hub.settings.hospital_name_hi)}
 
 
 @router.get("/api/opds")

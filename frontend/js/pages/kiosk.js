@@ -2,7 +2,7 @@
 import { api, loadConfig } from "../api.js";
 import { connectWS, mountStatusBar } from "../ws_client.js";
 import { $, $$, h, clear, toast, errText, simPill } from "../ui.js";
-import { speak, micSupported, startRecording, demoWav, beep } from "../audio.js";
+import { speak, stopSpeaking, unlockAudio, micSupported, startRecording, demoWav, beep } from "../audio.js";
 
 mountStatusBar("Kiosk · सहायता डेस्क");
 connectWS("kiosk");
@@ -36,12 +36,13 @@ async function boot() {
 
 // ------------------------------------------------------------------ consent
 $("#btn-consent").onclick = () => {
+  unlockAudio(); // inside the tap, so later prompts may play (iOS/Safari autoplay rules)
   reset(); st.consent = true;
   speak("आपकी आवाज़ और जानकारी सिर्फ इलाज के लिए रखी जाएगी, 30 दिन में डिलीट हो जाएगी। अपनी तकलीफ बताइए।");
   enterSpeak();
 };
 $("#btn-noconsent").onclick = () => {
-  reset(); st.consent = false; show("s-noconsent");
+  unlockAudio(); reset(); st.consent = false; show("s-noconsent");
   speak("कोई बात नहीं। कृपया सीधे काउंटर 1 पर जाएं।");
 };
 $("#btn-tap-only").onclick = () => { st.consent = false; enterSpeak(); };
@@ -66,11 +67,15 @@ ptt.addEventListener("pointerdown", async (e) => {
   if (!micSupported()) { await transcribe(demoWav()); return; }
   if (st.recorder) { stopAndSend(); return; } // tap-to-stop mode
   downAt = performance.now();
+  stopSpeaking(); // never record the kiosk's own prompt
   try {
     beep();
     st.recorder = await startRecording();
     ptt.classList.add("rec"); $("#ptt-label").textContent = "सुन रहे हैं… छोड़ें";
-  } catch { toast("Microphone not available — type the complaint instead", "bad"); }
+  } catch (err) {
+    toast(err && err.name === "NotAllowedError" ? "Microphone permission denied — allow it in the browser, or type the complaint"
+      : "Microphone not available — type the complaint instead", "bad");
+  }
 });
 ptt.addEventListener("pointerup", () => { if (st.recorder && performance.now() - downAt > 600) stopAndSend(); });
 ptt.addEventListener("pointerleave", () => { if (st.recorder && performance.now() - downAt > 600) stopAndSend(); });

@@ -43,6 +43,9 @@ class Settings:
     ollama_url: str = os.environ.get("OLLAMA_URL", "http://ollama:11434")
     ollama_model: str = os.environ.get("OLLAMA_MODEL", "qwen2.5:3b")
     llm_timeout_s: float = float(os.environ.get("LLM_TIMEOUT_S", "120"))
+    # CPU box: cap Ollama's threads so Whisper/Piper keep a core (0 = leave the caller's options alone)
+    llm_num_thread: int = int(os.environ.get("LLM_NUM_THREAD", "0"))
+    llm_max_predict: int = int(os.environ.get("LLM_MAX_PREDICT", "0"))
     max_audio_bytes: int = int(os.environ.get("MAX_AUDIO_BYTES", str(5 * 1024 * 1024)))
     max_tts_chars: int = int(os.environ.get("MAX_TTS_CHARS", "500"))
     llm_health_ttl_s: float = 10.0
@@ -65,6 +68,28 @@ def default_engines(s: Settings) -> Engines:
 class TtsBody(BaseModel):
     text: str = Field(..., min_length=1, max_length=2000)
     lang: str = "hi"
+
+
+class AccessLog:
+    """ASGI middleware: one JSON log line per request (method, path, status, ms); /health is not logged."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("path") == "/health":
+            return await self.app(scope, receive, send)
+        t0, status = time.perf_counter(), {"code": 0}
+
+        async def send_wrapper(message):
+            if message["type"] == "http.response.start":
+                status["code"] = message["status"]
+            await send(message)
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            log.info("request", extra={"method": scope.get("method"), "path": scope.get("path"),
+                                       "status": status["code"], "ms": round((time.perf_counter() - t0) * 1000)})
 
 
 def _err(status: int, code: str, message: str) -> JSONResponse:
@@ -117,14 +142,9 @@ def create_app(settings: Settings | None = None, engines: Engines | None = None,
     async def engine_error(request: Request, exc: EngineError):
         return _err(exc.status, exc.code, exc.message)
 
-    @app.middleware("http")
-    async def access_log(request: Request, call_next):
-        t0 = time.perf_counter()
-        response = await call_next(request)
-        if request.url.path != "/health":
-            log.info("request", extra={"method": request.method, "path": request.url.path,
-                                       "status": response.status_code, "ms": round((time.perf_counter() - t0) * 1000)})
-        return response
+    # Pure ASGI access log (not @app.middleware("http"): BaseHTTPMiddleware wraps `receive`, which breaks
+    # request.is_disconnected() — needed to cancel abandoned LLM generations). Path only, never bodies.
+    app.add_middleware(AccessLog)
 
     async def llm_ready() -> bool:
         now = time.monotonic()
@@ -184,6 +204,27 @@ def create_app(settings: Settings | None = None, engines: Engines | None = None,
         allowed = {"prompt", "system", "format", "options", "keep_alive", "template", "raw"}
         out = {k: v for k, v in body.items() if k in allowed}
         out.update(model=model, stream=False)
-        return await eng.llm.generate(out)
+        opts = dict(out["options"]) if isinstance(out.get("options"), dict) else {}
+        if s.llm_num_thread > 0:
+            opts["num_thread"] = s.llm_num_thread
+        if s.llm_max_predict > 0:
+            try:
+                req = int(opts.get("num_predict", s.llm_max_predict))
+            except (TypeError, ValueError):
+                req = s.llm_max_predict
+            opts["num_predict"] = s.llm_max_predict if req <= 0 else min(req, s.llm_max_predict)
+        if opts or "options" in out:
+            out["options"] = opts
+        # The backend gives up after LLM_TIMEOUT_S (8 s) and closes the connection. Without this, Ollama kept
+        # generating for up to the gateway timeout on both vCPUs, starving Whisper and Piper (slow STT, silent TTS).
+        task = asyncio.create_task(eng.llm.generate(out))
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=0.5)
+            if done:
+                return task.result()
+            if await request.is_disconnected():
+                task.cancel()
+                log.info("llm request abandoned by the client: generation cancelled")
+                return _err(499, "client_closed", "client closed the request")
 
     return app

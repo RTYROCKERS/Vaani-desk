@@ -2,6 +2,7 @@
 import { api } from "./api.js";
 
 let ctx = null;
+let stopCurrent = null; // resolver of the prompt now playing (see stopSpeaking)
 export function audioCtx() {
   if (!ctx) { const AC = window.AudioContext || window.webkitAudioContext; ctx = AC ? new AC() : null; }
   if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
@@ -57,19 +58,46 @@ export function speakBrowser(text, lang = "hi-IN") {
     if (voice) u.voice = voice;
     let done = false;
     const finish = () => { if (!done) { done = true; resolve(); } };
+    stopCurrent = finish;
     u.onend = finish; u.onerror = finish;
     setTimeout(finish, fallbackMs + 4000);
     try { speechSynthesis.speak(u); } catch { finish(); }
   });
 }
 
+// One shared <audio> element, unlocked inside a user gesture (unlockAudio). iOS/Safari — and Chrome once the
+// gesture is "used up" by a slow TTS fetch — refuse play() on a fresh Audio() created later, which made the
+// prompts silent. stopSpeaking() lets a key press / mic tap interrupt a prompt (IVR barge-in).
+let player = null;
+const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+function sharedPlayer() { if (!player) { player = new Audio(); player.preload = "auto"; } return player; }
+
+/** Call from a click/tap handler (Dial, consent, Enable Audio) before any awaited speech. */
+export function unlockAudio() {
+  audioCtx();
+  const a = sharedPlayer();
+  try { a.src = SILENT_WAV; const p = a.play(); if (p) p.catch(() => {}); } catch { /* ignore */ }
+  try { if ("speechSynthesis" in window) speechSynthesis.getVoices(); } catch { /* ignore */ }
+}
+
+/** Stop whatever prompt is playing (server WAV or browser speech); the pending speak() resolves at once. */
+export function stopSpeaking() {
+  try { if (player) player.pause(); } catch { /* ignore */ }
+  try { if ("speechSynthesis" in window) speechSynthesis.cancel(); } catch { /* ignore */ }
+  if (stopCurrent) { const f = stopCurrent; stopCurrent = null; f(); }
+}
+
 export function playBlob(blob) {
+  if (stopCurrent) { const prev = stopCurrent; stopCurrent = null; prev(); } // a newer prompt replaces the old one
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
-    const a = new Audio(url);
-    const done = () => { URL.revokeObjectURL(url); resolve(); };
-    a.onended = done; a.onerror = done;
-    a.play().catch(done);
+    const a = sharedPlayer();
+    let done = false;
+    const finish = () => { if (done) return; done = true; a.onended = a.onerror = null; URL.revokeObjectURL(url); resolve(); };
+    stopCurrent = finish;
+    a.onended = finish; a.onerror = finish;
+    a.src = url;
+    a.play().catch(finish);
   });
 }
 

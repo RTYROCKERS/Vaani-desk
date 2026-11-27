@@ -1,7 +1,7 @@
 name: deploy-backend
 
 # Deploys backend + Caddy to the backend EC2 box over SSH. Order for a full rollout: deploy-ai → deploy-backend →
-# frontend-pages (which re-runs automatically after a successful backend deploy on main).
+# frontend-pages (called as the `pages` job below after a successful deploy on main).
 # Secrets: SECRETKEY, STAFF_PIN. Variables: BACKEND_HOST, AI_PRIVATE_IP, EC2_USER, API_PUBLIC_URL
 # (optional: BACKEND_SSH_FINGERPRINT, AI_SSH_FINGERPRINT). Nothing host- or secret-specific is in the repo.
 on:
@@ -127,3 +127,13 @@ jobs:
       - name: Clean up key
         if: always()
         run: rm -f ~/.ssh/vaani_key
+
+  pages:
+    # Re-publish GitHub Pages with config.js from vars.API_PUBLIC_URL (reusable frontend-pages workflow).
+    needs: deploy
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/frontend-pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

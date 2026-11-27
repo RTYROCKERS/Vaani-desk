@@ -74,7 +74,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: shellcheck infra/bootstrap/bootstrap.sh infra/backend/deploy.sh infra/ai/deploy.sh
+        run: shellcheck infra/bootstrap/bootstrap.sh infra/backend/deploy.sh infra/ai/deploy.sh infra/ops/report.sh infra/ops/redact.sh
       - name: Prod compose files resolve (dummy, non-secret values)
         run: |
           set -euo pipefail
