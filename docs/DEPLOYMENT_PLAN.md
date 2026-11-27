@@ -235,3 +235,7 @@ are fixed in the prod compose `environment:` (plus `FORWARDED_ALLOW_IPS=172.30.1
   dispatch on the branch) and run `deploy-ai` → `deploy-backend` → `frontend-pages`; then pin the printed host key
   fingerprints as `BACKEND_SSH_FINGERPRINT` / `AI_SSH_FINGERPRINT`.
   Next: Session 4 (verify live & document).
+  Follow-up (same session): first `infra-ci` run on GitHub showed the pinned models download and both engines load
+  (Piper produced a 140 KB Hindi WAV) but `/stt` → 422: **PyAV 19 removed `av.open(metadata_errors=…)`**, which
+  faster-whisper 1.2.1 passes. Pinned `av==18.1.1`; the image build now runs `scripts/selfcheck.py` (decode + resample
+  + VAD) so a library break fails the build; STT failures log the exception type; CI prints the `/stt` body.

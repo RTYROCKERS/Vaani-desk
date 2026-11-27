@@ -60,7 +60,8 @@ jobs:
           curl -fsS -o tts.wav -H 'content-type: application/json' \
             -d '{"text":"टोकन नंबर एक सौ सात, कमरा नंबर ग्यारह।","lang":"hi"}' http://127.0.0.1:9000/tts
           head -c 4 tts.wav | grep -q RIFF; ls -l tts.wav
-          curl -fsS -F file=@tts.wav -F language=hi -F model=base http://127.0.0.1:9000/stt | tee stt.json
+          code="$(curl -sS -o stt.json -w '%{http_code}' -F file=@tts.wav -F language=hi -F model=base http://127.0.0.1:9000/stt)"
+          echo "stt -> $code: $(cat stt.json)"; test "$code" = 200
           python3 -c 'import json; b=json.load(open("stt.json")); assert set(b)=={"text","confidence","language","duration_s"} and b["text"] and b["duration_s"]>0, b'
           code="$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{"prompt":"hi"}' http://127.0.0.1:9000/llm/generate)"
           echo "llm without Ollama -> $code"; test "$code" = 502

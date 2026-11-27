@@ -12,6 +12,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt && pip check
+# Build-time compatibility check: faster-whisper must decode a WAV (+ VAD) with the pinned PyAV/onnxruntime.
+COPY scripts/selfcheck.py ./
+RUN python selfcheck.py
 
 # Pinned model artefacts (size + sha256 verified, see models.lock.json). Separate layer: cached across code changes.
 # SKIP_MODELS=1 is only for offline CI/sandbox builds (engines then report not ready); never for deploys.

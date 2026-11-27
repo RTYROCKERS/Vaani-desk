@@ -1,8 +1,9 @@
 # Fully pinned (direct + transitive) — resolved in python:3.12-slim, 'pip check' clean.
 # Direct: faster-whisper, piper-tts, fastapi, uvicorn, python-multipart, httpx, pydantic.
+# av is held at 18.1.1: av 19 breaks faster_whisper.audio.decode_audio (checked at image build).
 annotated-types==0.8.0
 anyio==4.16.0
-av==19.0.2
+av==18.1.1  # 19.x dropped av.open(metadata_errors=…) which faster-whisper 1.2.1 passes
 certifi==2026.11.20
 click==8.5.1
 ctranslate2==4.9.1

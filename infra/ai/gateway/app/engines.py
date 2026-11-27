@@ -76,7 +76,8 @@ class WhisperStt:
             segments, info = self._model.transcribe(io.BytesIO(audio), language=language, beam_size=1,
                                                     vad_filter=True, condition_on_previous_text=False)
             segs = list(segments)
-        except Exception as e:  # noqa: BLE001 — undecodable audio etc.
+        except Exception as e:  # noqa: BLE001 — undecodable audio etc. (message never contains audio/text)
+            log.warning("stt failed: %s: %s", type(e).__name__, str(e)[:200])
             raise EngineError("bad_audio", f"could not decode/transcribe audio ({type(e).__name__})", 422) from e
         return {"text": " ".join(s.text.strip() for s in segs).strip(),
                 "confidence": confidence_from_segments(segs),
