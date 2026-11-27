@@ -1,0 +1,81 @@
+name: vaani-ssh
+description: >
+  SSH setup for the Vaani EC2 boxes: private key from a secret (0600, never printed), known_hosts pinning via
+  ssh-keyscan with an optional SHA256 fingerprint check, ~/.ssh/config aliases `vaani-backend` and `vaani-ai`
+  (AI box reached through the backend box as jump host). Hosts/IPs are masked in the log.
+inputs:
+  ssh-key: {description: "Private key (secrets.SECRETKEY)", required: true}
+  backend-host: {description: "Backend public IP / hostname (vars.BACKEND_HOST)", required: true}
+  user: {description: "SSH user (vars.EC2_USER)", required: true}
+  ai-private-ip: {description: "AI box private IP (vars.AI_PRIVATE_IP); empty = backend only", required: false, default: ""}
+  backend-fingerprint: {description: "Optional expected SHA256:… host key fingerprint of the backend box", required: false, default: ""}
+  ai-fingerprint: {description: "Optional expected SHA256:… host key fingerprint of the AI box", required: false, default: ""}
+runs:
+  using: composite
+  steps:
+    - name: Configure SSH (key, known_hosts pinning, jump host)
+      shell: bash
+      env:
+        SSH_KEY: ${{ inputs.ssh-key }}
+        BACKEND_HOST: ${{ inputs.backend-host }}
+        EC2_USER: ${{ inputs.user }}
+        AI_PRIVATE_IP: ${{ inputs.ai-private-ip }}
+        BACKEND_FP: ${{ inputs.backend-fingerprint }}
+        AI_FP: ${{ inputs.ai-fingerprint }}
+      run: |
+        set -euo pipefail
+        echo "::add-mask::$BACKEND_HOST"
+        [ -n "$AI_PRIVATE_IP" ] && echo "::add-mask::$AI_PRIVATE_IP"
+        [ -n "$SSH_KEY" ] || { echo "::error::secret SECRETKEY is empty"; exit 1; }
+        install -d -m 700 ~/.ssh
+        ( umask 077; printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/vaani_key )
+        ssh-keygen -y -f ~/.ssh/vaani_key >/dev/null || { echo "::error::SECRETKEY is not a valid unencrypted private key"; exit 1; }
+
+        check_fp() {  # $1 = known_hosts fragment, $2 = expected fingerprint (optional), $3 = label
+          [ -s "$1" ] || { echo "::error::ssh-keyscan returned nothing for the $3 box (port 22 blocked by the security group, or box stopped?)"; exit 1; }
+          got="$(ssh-keygen -lf "$1" -E sha256 | awk '{print $2}' | sort -u)"
+          if [ -n "$2" ]; then
+            printf '%s\n' "$got" | grep -qxF "$2" || { echo "::error::$3 host key fingerprint mismatch (got: $got) — possible MITM or rebuilt box; update the *_SSH_FINGERPRINT variable if expected"; exit 1; }
+            echo "$3 host key matches the pinned fingerprint"
+          else
+            echo "::warning::$3 host key accepted on first use: $got — pin it by adding this value as the Actions variable ${3^^}_SSH_FINGERPRINT"
+          fi
+        }
+
+        ssh-keyscan -T 15 -t ed25519 "$BACKEND_HOST" 2>/dev/null > /tmp/kh_backend || true
+        check_fp /tmp/kh_backend "$BACKEND_FP" backend
+        cat /tmp/kh_backend >> ~/.ssh/known_hosts
+
+        {
+          echo "Host vaani-backend"
+          echo "  HostName $BACKEND_HOST"
+          echo "  User $EC2_USER"
+          echo "  IdentityFile ~/.ssh/vaani_key"
+          echo "  IdentitiesOnly yes"
+          echo "  StrictHostKeyChecking yes"
+          echo "  ServerAliveInterval 30"
+          echo "  ConnectTimeout 20"
+          echo "  LogLevel ERROR"
+        } > ~/.ssh/config
+
+        if [ -n "$AI_PRIVATE_IP" ]; then
+          # Scan the AI box from the (already pinned) backend box: it is only reachable on the private network.
+          ssh vaani-backend "ssh-keyscan -T 15 -t ed25519 $AI_PRIVATE_IP 2>/dev/null" > /tmp/kh_ai || true
+          check_fp /tmp/kh_ai "$AI_FP" ai
+          cat /tmp/kh_ai >> ~/.ssh/known_hosts
+          {
+            echo "Host vaani-ai"
+            echo "  HostName $AI_PRIVATE_IP"
+            echo "  User $EC2_USER"
+            echo "  ProxyJump vaani-backend"
+            echo "  IdentityFile ~/.ssh/vaani_key"
+            echo "  IdentitiesOnly yes"
+            echo "  StrictHostKeyChecking yes"
+            echo "  ServerAliveInterval 30"
+            echo "  ConnectTimeout 20"
+            echo "  LogLevel ERROR"
+          } >> ~/.ssh/config
+        fi
+        chmod 600 ~/.ssh/config ~/.ssh/known_hosts
+        ssh vaani-backend true && echo "SSH to backend OK"
+        if [ -n "$AI_PRIVATE_IP" ]; then ssh vaani-ai true && echo "SSH to AI box (via jump host) OK"; fi

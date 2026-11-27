@@ -1,0 +1,48 @@
+# Caddy for the backend box: automatic HTTPS (Let's Encrypt, HTTP-01 on :80) for SITE_HOST
+# (from API_PUBLIC_URL, e.g. <elastic-ip-with-dashes>.sslip.io — written to /opt/vaani/deploy.env, never committed).
+# Reverse proxy incl. WebSockets (/ws/*) to the single uvicorn worker.
+# PRIVACY: access logs never contain query strings (WS ?pin=, tracker slugs), track slugs in paths, the
+# X-Staff-Pin header, cookies or referrers.
+{
+	admin localhost:2019
+	log default {
+		output stdout
+		format json
+		exclude admin.api                # container healthchecks hit the admin API every 15 s
+	}
+	# No proxy/LB in front of Caddy: incoming X-Forwarded-* headers are not trusted (Caddy's default).
+}
+
+{$SITE_HOST:localhost} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# A slow/absent uvicorn must not hang clients forever; WebSockets are long-lived streams.
+	reverse_proxy backend:8000 {
+		transport http {
+			dial_timeout 3s
+		}
+		stream_close_delay 5m
+	}
+
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				# path-only URI: strips any ?query and redacts /api/track/<slug>
+				request>uri regexp "^(/api/track/)[^/?]+|\?.*$" "${1}<redacted>"
+				request>headers>X-Staff-Pin delete
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				request>headers>Referer delete
+				request>headers>Sec-Websocket-Key delete
+				resp_headers delete
+			}
+		}
+	}
+}

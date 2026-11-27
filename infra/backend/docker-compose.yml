@@ -1,0 +1,92 @@
+# PRODUCTION compose for the backend box (Caddy :80/:443 → FastAPI :8000). Deployed by
+# .github/workflows/deploy-backend.yml to /opt/vaani/src/infra/backend. NOT used by the local demo
+# (the root docker-compose.yml stays zero-key).
+#
+# Secrets / IP-bearing values come ONLY from /opt/vaani/backend.env (mode 600, written over SSH from GitHub
+# Actions secrets/variables; required — compose refuses to start without it):
+#     STAFF_PIN=…            AI_BASE_URL=http://<AI_PRIVATE_IP>:9000
+# SITE_HOST (host part of API_PUBLIC_URL) is interpolated from /opt/vaani/deploy.env via --env-file.
+# Everything below in `environment:` is non-secret and reviewable here (it overrides the env file).
+name: vaani
+
+services:
+  backend:
+    build: ../../backend
+    image: vaani-backend:current
+    restart: unless-stopped
+    env_file:
+      - path: ${VAANI_ENV_FILE:-/opt/vaani/backend.env}
+        required: true
+    environment:
+      APP_ENV: production                    # staff screens fail closed without STAFF_PIN
+      DEMO_MODE: "false"                     # use the AI box; template fallbacks if it is down
+      ALLOWED_ORIGINS: https://rtyrockers.github.io
+      FRONTEND_BASE_URL: https://rtyrockers.github.io/Vaani-desk
+      DATA_DIR: /data
+      FORWARDED_ALLOW_IPS: 172.30.10.0/24    # trust X-Forwarded-* only from the Caddy network below
+      ENABLE_DOCS: "false"
+      DEMO_OTP_VISIBLE: "true"               # no SMS provider: OTP shown on screen (labelled simulation)
+      WHISPER_MODEL: base
+      OLLAMA_MODEL: qwen2.5:3b
+      LLM_TIMEOUT_S: "8"
+      LOG_JSON: "true"
+    expose:
+      - "8000"                               # NOT published on the host: only Caddy reaches it
+    volumes:
+      - vaani-data:/data
+      - ${VAANI_BACKUP_DIR:-/opt/vaani/backups}:/backups
+    networks:
+      edge:
+        ipv4_address: 172.30.10.10
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=4).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+
+  caddy:
+    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_HOST: ${SITE_HOST:?SITE_HOST must be set (host part of API_PUBLIC_URL) via /opt/vaani/deploy.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data                     # certificates — keep across deploys (Let's Encrypt rate limits)
+      - caddy-config:/config
+    networks:
+      edge:
+        ipv4_address: 172.30.10.2
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+
+volumes:
+  vaani-data:
+  caddy-data:
+  caddy-config:

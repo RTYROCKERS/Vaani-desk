@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OPD Superintendent Dashboard</title>
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/staff.css">
+<script src="js/config.js"></script>
+</head>
+<body>
+<main class="wrap stack">
+  <div class="row"><h1 class="grow">Superintendent dashboard</h1><span class="small muted" id="updated"></span></div>
+  <section class="kpis" id="kpis" data-testid="kpis"></section>
+  <section class="panel"><h2>Live queue depth per OPD</h2><div id="depth" data-testid="depth"></div>
+    <p class="small muted" id="wait-note"></p></section>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+    <section class="panel"><h2>Channel split</h2><div id="channels"></div></section>
+    <section class="panel"><h2>Red-flag casualty alerts</h2><div id="redflags"></div></section>
+    <section class="panel" data-testid="override"><h2>Clerk override rate</h2><div id="override"></div></section>
+    <section class="panel" data-testid="retention"><h2>Data retention monitor</h2><div id="retention"></div>
+      <button class="btn warn" id="btn-purge" data-testid="btn-purge">Run purge job now</button></section>
+  </div>
+</main>
+<script type="module" src="js/pages/admin.js"></script>
+</body>
+</html>

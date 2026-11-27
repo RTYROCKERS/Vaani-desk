@@ -1,0 +1,56 @@
+# Zero-key local / judge run:   docker compose up --build   →   http://localhost:8080
+# Needs NO .env file and NO keys. Every value below has a safe default; an optional root .env
+# (see .env.example) can override them. AI features run as labelled demo simulations.
+name: opd-hub
+
+services:
+  backend:
+    build: ./backend
+    image: opd-hub-backend:local
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_ENV: ${APP_ENV:-development}          # development = open demo when STAFF_PIN is empty; production fails closed
+      DEMO_MODE: ${DEMO_MODE:-true}
+      AI_BASE_URL: ${AI_BASE_URL:-}             # empty => no AI box, deterministic fallbacks
+      STAFF_PIN: ${STAFF_PIN:-}                 # empty => staff screens open (development only)
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8080}
+      DEMO_OTP_VISIBLE: ${DEMO_OTP_VISIBLE:-true}
+      DATA_DIR: /data
+    volumes:
+      - opd-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 12
+
+  frontend:
+    image: nginx:1.28.0-alpine
+    restart: unless-stopped
+    user: "101:101"                             # the image's unprivileged nginx user
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "${FRONTEND_PORT:-8080}:8080"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./infra/local/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/index.html"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  opd-data:

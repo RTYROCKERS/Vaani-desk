@@ -1,0 +1,46 @@
+{
+  "_comment": "Pinned model artefacts baked into the ai-gateway image by scripts/fetch_models.py. Every file is verified by exact byte size (Hugging Face Hub listing) and sha256 (recorded from the infra-ci build of 2026-11-27). The Dockerfile builds with FETCH_STRICT=1, so any upstream change to these files fails the build instead of silently changing the model.",
+  "whisper": {
+    "name": "base",
+    "compute_type": "int8",
+    "repo": "Systran/faster-whisper-base",
+    "revision": "main",
+    "files": {
+      "config.json": {
+        "size": 2309,
+        "sha256": "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a"
+      },
+      "model.bin": {
+        "size": 145217532,
+        "sha256": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9"
+      },
+      "tokenizer.json": {
+        "size": 2203239,
+        "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"
+      },
+      "vocabulary.txt": {
+        "size": 459861,
+        "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+      }
+    }
+  },
+  "piper": {
+    "voice": "hi_IN-pratham-medium",
+    "repo": "rhasspy/piper-voices",
+    "revision": "main",
+    "files": {
+      "hi/hi_IN/pratham/medium/hi_IN-pratham-medium.onnx": {
+        "size": 63516050,
+        "sha256": "169964b0871667f6793416d4b35e97357a68ba1ad01df8580c28048989ee7693"
+      },
+      "hi/hi_IN/pratham/medium/hi_IN-pratham-medium.onnx.json": {
+        "size": 4970,
+        "sha256": "b68edd2cd7950dd436314013b7cd12e9699e5a3f6fe5af5af94294cf6aa7b9fd"
+      }
+    }
+  },
+  "ollama": {
+    "image": "ollama/ollama:0.40.18@sha256:1cabd20e1762a7a8444bf4a7110b346d923cd77ab6c97c984434140638c913ec",
+    "model": "qwen2.5:3b"
+  }
+}

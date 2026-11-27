@@ -1,0 +1,11 @@
+{
+  "name": "opd-hub-frontend-smoke",
+  "private": true,
+  "description": "Playwright smoke tests against the zero-key docker compose stack",
+  "scripts": {
+    "test": "playwright test --trace off"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}

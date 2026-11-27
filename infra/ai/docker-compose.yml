@@ -1,0 +1,61 @@
+# AI box (CPU-only, 2 vCPU / 8 GB): Ollama (localhost only) + ai-gateway (:9000, the only exposed port).
+# Deployed by .github/workflows/deploy-ai.yml to /opt/vaani/src/infra/ai. Needs NO secrets.
+# AI_BIND_IP (the box's PRIVATE IP) comes from /opt/vaani/ai.env, written at deploy time — never committed.
+# Docker-published ports bypass ufw, so the gateway binds to the private interface only and the AWS security
+# group (9000/tcp from sg-vaani-backend) is the real gate. Ollama is never published beyond 127.0.0.1.
+name: vaani-ai
+
+services:
+  ollama:
+    image: ollama/ollama:0.40.18@sha256:1cabd20e1762a7a8444bf4a7110b346d923cd77ab6c97c984434140638c913ec
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"            # host-local debugging only
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434           # inside the compose network (the gateway); host side is 127.0.0.1
+      OLLAMA_KEEP_ALIVE: 24h               # keep qwen2.5:3b resident (avoid 10 s+ cold loads)
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_NOPRUNE: "1"
+    volumes:
+      - ollama-models:/root/.ollama
+    mem_limit: 5g
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  ai-gateway:
+    build: ./gateway
+    image: vaani-ai-gateway:current
+    restart: unless-stopped
+    depends_on:
+      ollama:
+        condition: service_healthy
+    ports:
+      - "${AI_BIND_IP:?AI_BIND_IP (private IP) must be set via /opt/vaani/ai.env}:9000:9000"
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: qwen2.5:3b
+      WHISPER_MODEL: base
+      WHISPER_COMPUTE_TYPE: int8
+      PIPER_VOICE: hi_IN-pratham-medium
+      CPU_THREADS: "2"
+      LLM_TIMEOUT_S: "120"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=4).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+
+volumes:
+  ollama-models:

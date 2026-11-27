@@ -1,0 +1,250 @@
+"""SQLite (WAL) connection helper, schema migration and OPD seed data."""
+from __future__ import annotations
+
+import sqlite3
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+PRAGMAS = (
+    "PRAGMA journal_mode = WAL;",
+    "PRAGMA synchronous = NORMAL;",
+    "PRAGMA foreign_keys = ON;",
+    "PRAGMA busy_timeout = 5000;",
+)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS opd_config (
+    code                TEXT PRIMARY KEY,
+    name_en             TEXT NOT NULL,
+    name_hi             TEXT NOT NULL,
+    room_number         TEXT NOT NULL,
+    wayfinding_hi       TEXT NOT NULL,
+    line_color          TEXT NOT NULL DEFAULT '',
+    walkin_ratio        INTEGER NOT NULL DEFAULT 2,
+    booked_ratio        INTEGER NOT NULL DEFAULT 1,
+    is_open             INTEGER NOT NULL DEFAULT 1,
+    doctor_status       TEXT NOT NULL DEFAULT 'IN_OPD',
+    next_token_seq      INTEGER NOT NULL DEFAULT 101,
+    token_seq_base      INTEGER NOT NULL DEFAULT 101,
+    -- interleaving state (persisted so restarts keep fairness)
+    last_was_priority   INTEGER NOT NULL DEFAULT 0,
+    cycle_pos           INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS patients (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone               TEXT,
+    name                TEXT NOT NULL,
+    age                 INTEGER,
+    gender              TEXT,
+    abha_id             TEXT,
+    created_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_patients_phone ON patients(phone);
+
+CREATE TABLE IF NOT EXISTS intakes (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    ref_code            TEXT UNIQUE,
+    source              TEXT NOT NULL,
+    status              TEXT NOT NULL,
+    patient_id          INTEGER REFERENCES patients(id),
+    phone               TEXT,
+    patient_name        TEXT,
+    patient_age         INTEGER,
+    gender              TEXT,
+    raw_transcript      TEXT NOT NULL,
+    normalized_text     TEXT NOT NULL,
+    answers_json        TEXT NOT NULL DEFAULT '{}',
+    stt_confidence      REAL,
+    stt_latency_ms      INTEGER,
+    audio_path          TEXT,
+    audio_expires_at    TEXT,
+    is_red_flag         INTEGER NOT NULL DEFAULT 0,
+    red_flag_source     TEXT,
+    red_flag_triggers   TEXT DEFAULT '[]',
+    emergency_acked_at  TEXT,
+    suggested_opd       TEXT REFERENCES opd_config(code),
+    final_opd           TEXT REFERENCES opd_config(code),
+    opd_overridden      INTEGER NOT NULL DEFAULT 0,
+    needs_review        INTEGER NOT NULL DEFAULT 0,
+    llm_status          TEXT NOT NULL DEFAULT 'PENDING',
+    llm_summary_json    TEXT,
+    llm_latency_ms      INTEGER,
+    retry_count         INTEGER NOT NULL DEFAULT 0,
+    consent_given       INTEGER NOT NULL DEFAULT 1,
+    duplicate_warning   INTEGER NOT NULL DEFAULT 0,
+    clerk_note          TEXT,
+    session_secret      TEXT,
+    track_slug          TEXT UNIQUE,
+    service_date        TEXT NOT NULL,
+    created_at          TEXT NOT NULL,
+    confirmed_at        TEXT,
+    checkin_cutoff_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_intakes_status ON intakes(status);
+CREATE INDEX IF NOT EXISTS idx_intakes_phone_day ON intakes(phone, service_date);
+
+CREATE TABLE IF NOT EXISTS tokens (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_number        INTEGER NOT NULL,
+    track_slug          TEXT UNIQUE NOT NULL,
+    intake_id           INTEGER NOT NULL REFERENCES intakes(id),
+    patient_id          INTEGER REFERENCES patients(id),
+    opd_code            TEXT NOT NULL REFERENCES opd_config(code),
+    room_number         TEXT NOT NULL,
+    queue_bucket        TEXT NOT NULL DEFAULT 'WALKIN',
+    priority_reason     TEXT,
+    queue_position      REAL NOT NULL,
+    status              TEXT NOT NULL DEFAULT 'WAITING',
+    recall_count        INTEGER NOT NULL DEFAULT 0,
+    referral_depth      INTEGER NOT NULL DEFAULT 0,
+    parent_token_id     INTEGER REFERENCES tokens(id),
+    referral_note       TEXT,
+    next_stop_markers   TEXT NOT NULL DEFAULT '[]',
+    is_next_day_priority INTEGER NOT NULL DEFAULT 0,
+    service_date        TEXT NOT NULL,
+    checked_in_at       TEXT NOT NULL,
+    called_at           TEXT,
+    completed_at        TEXT,
+    expires_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tokens_opd_status ON tokens(opd_code, status);
+CREATE INDEX IF NOT EXISTS idx_tokens_parent ON tokens(parent_token_id);
+
+CREATE TABLE IF NOT EXISTS web_otps (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone               TEXT NOT NULL,
+    otp_hash            TEXT NOT NULL,
+    verified            INTEGER NOT NULL DEFAULT 0,
+    attempts            INTEGER NOT NULL DEFAULT 0,
+    expires_at          TEXT NOT NULL,
+    created_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_otps_phone ON web_otps(phone);
+
+CREATE TABLE IF NOT EXISTS audio_clips (
+    ref                 TEXT PRIMARY KEY,
+    path                TEXT NOT NULL,
+    transcript          TEXT,
+    confidence          REAL,
+    latency_ms          INTEGER,
+    size_bytes          INTEGER NOT NULL DEFAULT 0,
+    intake_id           INTEGER REFERENCES intakes(id),
+    created_at          TEXT NOT NULL,
+    expires_at          TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS system_events (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel             TEXT NOT NULL,
+    stage               TEXT NOT NULL,
+    severity            TEXT NOT NULL DEFAULT 'INFO',
+    message             TEXT NOT NULL,
+    latency_ms          INTEGER,
+    meta_json           TEXT DEFAULT '{}',
+    created_at          TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS meta (
+    key                 TEXT PRIMARY KEY,
+    value               TEXT NOT NULL
+);
+"""
+
+# code, name_en, name_hi, room, wayfinding_hi, line colour, token base
+OPD_SEED = [
+    ("MED", "General Medicine", "सामान्य चिकित्सा", "11", "Neeli Line (Blue Line) pakad kar jayein", "blue", 101),
+    ("ORTHO", "Orthopaedics", "हड्डी रोग", "12", "Hari Line (Green Line) pakad kar jayein", "green", 201),
+    ("ENT", "ENT", "कान, नाक, गला", "14", "Peeli Line (Yellow Line) pakad kar jayein", "yellow", 301),
+    ("GYN", "Gynaecology", "स्त्री रोग", "15", "Gulabi Line (Pink Line) pakad kar jayein", "pink", 401),
+    ("PAED", "Paediatrics", "बाल रोग", "16", "Narangi Line (Orange Line) pakad kar jayein", "orange", 501),
+]
+OPD_CODES = tuple(o[0] for o in OPD_SEED)
+
+ALL_TABLES = ("system_events", "audio_clips", "web_otps", "tokens", "intakes", "patients", "opd_config", "meta")
+
+
+class Database:
+    """Opens short-lived connections; writes are serialised with a process-wide lock."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.write_lock = threading.RLock()
+
+    def connect(self) -> sqlite3.Connection:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self.path, timeout=5.0, isolation_level=None, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        for p in PRAGMAS:
+            conn.execute(p)
+        return conn
+
+    @contextmanager
+    def read(self) -> Iterator[sqlite3.Connection]:
+        conn = self.connect()
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    @contextmanager
+    def tx(self) -> Iterator[sqlite3.Connection]:
+        """Serialised write transaction (BEGIN IMMEDIATE ... COMMIT / ROLLBACK)."""
+        with self.write_lock:
+            conn = self.connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                yield conn
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
+
+    def init(self) -> None:
+        with self.write_lock:
+            conn = self.connect()
+            try:
+                conn.executescript(SCHEMA)
+                seed_opds(conn)
+            finally:
+                conn.close()
+
+    def reset(self) -> None:
+        with self.write_lock:
+            conn = self.connect()
+            try:
+                conn.execute("PRAGMA foreign_keys = OFF;")
+                for t in ALL_TABLES:
+                    conn.execute(f"DROP TABLE IF EXISTS {t}")
+                conn.execute("PRAGMA foreign_keys = ON;")
+                conn.executescript(SCHEMA)
+                seed_opds(conn)
+            finally:
+                conn.close()
+
+    def journal_mode(self) -> str:
+        with self.read() as conn:
+            return conn.execute("PRAGMA journal_mode").fetchone()[0]
+
+
+def seed_opds(conn: sqlite3.Connection) -> None:
+    for code, en, hi, room, way, color, base in OPD_SEED:
+        conn.execute(
+            """INSERT OR IGNORE INTO opd_config
+               (code, name_en, name_hi, room_number, wayfinding_hi, line_color, next_token_seq, token_seq_base)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (code, en, hi, room, way, color, base, base),
+        )
+
+
+def get_meta(conn: sqlite3.Connection, key: str, default: str | None = None) -> str | None:
+    row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute("INSERT INTO meta(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))

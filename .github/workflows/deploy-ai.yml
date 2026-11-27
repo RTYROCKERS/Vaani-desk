@@ -1,0 +1,93 @@
+name: deploy-ai
+
+# Deploys Ollama + ai-gateway to the CPU-only AI box, reached THROUGH the backend box (SSH jump host; the AI box
+# needs no public SSH). Run this first, then deploy-backend, then frontend-pages.
+# Secrets: SECRETKEY. Variables: BACKEND_HOST, AI_PRIVATE_IP, EC2_USER (optional: *_SSH_FINGERPRINT).
+on:
+  push:
+    branches: [main]
+    paths: ["infra/ai/**", "infra/bootstrap/**", ".github/actions/vaani-ssh/**", ".github/workflows/deploy-ai.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-ai
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      BACKEND_HOST: ${{ vars.BACKEND_HOST }}
+      AI_PRIVATE_IP: ${{ vars.AI_PRIVATE_IP }}
+      EC2_USER: ${{ vars.EC2_USER }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preflight
+        env:
+          HAS_KEY: ${{ secrets.SECRETKEY != '' }}
+        run: |
+          set -euo pipefail
+          for v in BACKEND_HOST AI_PRIVATE_IP EC2_USER; do
+            [ -n "${!v:-}" ] || { echo "::error::Actions variable $v is not set"; exit 1; }
+          done
+          [ "$HAS_KEY" = true ] || { echo "::error::secret SECRETKEY is not set"; exit 1; }
+          echo "::add-mask::$BACKEND_HOST"; echo "::add-mask::$AI_PRIVATE_IP"
+          printf '%s' "$AI_PRIVATE_IP" | grep -Eq '^(10|172|192)\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$' \
+            || { echo "::error::AI_PRIVATE_IP must be a private IPv4 address"; exit 1; }
+          printf '%s' "$EC2_USER" | grep -Eq '^[a-z_][a-z0-9_-]{0,31}$' || { echo "::error::EC2_USER looks invalid"; exit 1; }
+
+      - uses: ./.github/actions/vaani-ssh
+        with:
+          ssh-key: ${{ secrets.SECRETKEY }}
+          backend-host: ${{ vars.BACKEND_HOST }}
+          user: ${{ vars.EC2_USER }}
+          ai-private-ip: ${{ vars.AI_PRIVATE_IP }}
+          backend-fingerprint: ${{ vars.BACKEND_SSH_FINGERPRINT }}
+          ai-fingerprint: ${{ vars.AI_SSH_FINGERPRINT }}
+
+      - name: Bootstrap AI host (idempotent; ufw allows :9000 only from the backend's private IP)
+        run: |
+          set -euo pipefail
+          bpriv="$(ssh vaani-backend "ip -4 route get $AI_PRIVATE_IP | sed -n 's/.* src \([0-9.]*\).*/\1/p'")"
+          echo "::add-mask::$bpriv"
+          [ -n "$bpriv" ] || { echo "::error::could not determine the backend box's private IP"; exit 1; }
+          ssh vaani-ai "sudo bash -s ai $EC2_USER $bpriv" < infra/bootstrap/bootstrap.sh
+
+      - name: Sync infra/ai
+        run: rsync -az --delete -e ssh --exclude 'tests/' --exclude '__pycache__/' --exclude '.pytest_cache/' infra/ai/ vaani-ai:/opt/vaani/src/infra/ai/
+
+      - name: Write /opt/vaani/ai.env (bind address = private IP; umask 077)
+        run: |
+          printf 'AI_BIND_IP=%s\n' "$AI_PRIVATE_IP" \
+            | ssh vaani-ai 'umask 077 && cat > /opt/vaani/ai.env.new && mv -f /opt/vaani/ai.env.new /opt/vaani/ai.env'
+
+      - name: Build + start + pull model (rolls back on failed health)
+        run: ssh vaani-ai 'bash /opt/vaani/src/infra/ai/deploy.sh deploy'
+
+      - name: Health gate — AI /health from the backend box (proves SG backend → AI :9000)
+        id: gate
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 24); do
+            if out="$(ssh vaani-backend "curl -fsS -m 5 http://$AI_PRIVATE_IP:9000/health")"; then
+              echo "ai-gateway: $out"
+              echo "$out" | python3 -c 'import json,sys; b=json.load(sys.stdin); assert b["stt"] and b["tts"] and b["llm"], b'
+              exit 0
+            fi
+            echo "waiting for ai-gateway ($i/24)"; sleep 5
+          done
+          echo "::error::backend box cannot reach the ai-gateway on :9000 (security group sg-vaani-ai must allow 9000/tcp from sg-vaani-backend)"
+          exit 1
+
+      - name: Roll back on failed gate
+        if: failure() && steps.gate.outcome == 'failure'
+        run: ssh vaani-ai 'bash /opt/vaani/src/infra/ai/deploy.sh rollback'
+
+      - name: Clean up key
+        if: always()
+        run: rm -f ~/.ssh/vaani_key

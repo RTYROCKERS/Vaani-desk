@@ -1,0 +1,11 @@
+[Unit]
+Description=Vaani backend: online SQLite backup (scripts/backup_db.py) to /opt/vaani/backups
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/vaani/src/infra/backend
+# keep 28 backups = 7 days at 4 per day; the container writes to the host dir /opt/vaani/backups (bind mount)
+ExecStart=/usr/bin/docker compose --env-file /opt/vaani/deploy.env exec -T backend python scripts/backup_db.py --out /backups --keep 28
+Nice=10

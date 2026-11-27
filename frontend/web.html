@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OPD Booking for Family</title>
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css">
+<script src="js/config.js"></script>
+<style>.wb h1{font-size:1.35rem}.wb .panel{margin-top:12px}.qr{width:200px;height:200px;display:block;margin:8px auto}</style>
+</head>
+<body>
+<main class="narrow wb">
+  <h1>OPD booking for a family member</h1>
+  <p class="small muted">Text only · no medical history is shown here · emergencies: dial <a href="tel:108">108</a>.</p>
+
+  <form id="f-phone" class="panel stack" data-testid="web-phone-form">
+    <div class="field"><label for="phone">Mobile number</label>
+      <input id="phone" type="tel" inputmode="tel" maxlength="14" required autocomplete="tel" data-testid="web-phone" placeholder="98765 43210"></div>
+    <button class="btn primary big" data-testid="web-otp-btn">Send OTP</button>
+  </form>
+
+  <form id="f-book" class="panel stack" hidden data-testid="web-book-form">
+    <div id="otp-banner" class="alert warn" hidden data-testid="otp-banner"></div>
+    <div class="field"><label for="otp">4-digit OTP</label><input id="otp" inputmode="numeric" pattern="\d{4}" maxlength="4" required data-testid="web-otp"></div>
+    <div class="field"><label for="name">Patient name</label><input id="name" type="text" maxlength="80" required data-testid="web-name"></div>
+    <div class="row">
+      <div class="grow"><label for="age">Age</label><input id="age" type="number" min="0" max="120" required data-testid="web-age"></div>
+      <div class="grow"><label for="gender">Gender</label><select id="gender"><option value="">—</option><option value="F">Female</option><option value="M">Male</option><option value="O">Other</option></select></div>
+    </div>
+    <div class="field"><label for="complaint">What is the problem? (Hindi / Hinglish / English)</label>
+      <textarea id="complaint" maxlength="1000" required data-testid="web-complaint" placeholder="e.g. Maa ko 3 din se ghutne mein dard"></textarea></div>
+    <div class="field"><label for="duration">Since when?</label>
+      <select id="duration"><option value="">—</option><option value="today">Since today</option><option value="2_3_days">2–3 days</option><option value="week_plus">More than a week</option></select></div>
+    <p class="small muted" id="cutoff-note">One online booking per phone number per OPD per day. Check in at the registration counter on the same day — unchecked bookings lapse at the cutoff time shown after booking.</p>
+    <div id="book-err" class="alert bad" hidden data-testid="web-error"></div>
+    <button class="btn primary big" data-testid="web-submit">Book</button>
+  </form>
+
+  <section id="ok" class="panel stack center" hidden data-testid="web-success">
+    <h2>Booked ✔</h2>
+    <div class="bignum" id="ok-ref" data-testid="web-ref" style="font-size:3rem"></div>
+    <p id="ok-opd"></p>
+    <p class="alert info" id="ok-cutoff"></p>
+    <img id="ok-qr" class="qr" alt="QR code for the queue tracker">
+    <p><a id="ok-track" class="btn primary" data-testid="web-track-link">Open queue tracker</a></p>
+    <button class="btn" id="again">Book for someone else</button>
+  </section>
+</main>
+<div id="block" class="emergency-screen" hidden data-testid="web-108">
+  <h1>Emergency Detected</h1>
+  <p>Dial 108 / Go to Nearest Hospital Emergency Now. No OPD booking was made.</p>
+  <a class="btn big" href="tel:108" data-testid="tel-108">📞 Call 108</a>
+  <button class="btn" id="block-close">Close</button>
+</div>
+<script type="module" src="js/pages/web.js"></script>
+</body>
+</html>

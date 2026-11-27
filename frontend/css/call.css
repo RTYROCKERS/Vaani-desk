@@ -1,0 +1,26 @@
+.call-body { background: #1b2530; }
+.phone { max-width: 380px; margin: 16px auto; background: #0e151c; color: #e9f1f7; border-radius: 34px; padding: 18px 18px 22px;
+  box-shadow: 0 20px 50px rgba(0,0,0,.5); border: 3px solid #2d3b48; }
+.ph-top { text-align: center; padding: 8px 0 10px; }
+.ph-name { font-size: 1.3rem; font-weight: 800; } .ph-num { color: #9fb2c1; font-size: .85rem; }
+.ph-timer { font-size: 2rem; font-variant-numeric: tabular-nums; margin-top: 6px; }
+.ph-state { color: #7fd3ff; font-weight: 700; min-height: 1.4em; }
+.ph-sim { min-height: 1em; }
+.ph-screen { background: #16212b; border-radius: 14px; padding: 10px 12px; min-height: 110px; max-height: 220px; overflow: auto;
+  font-size: .95rem; }
+.ph-screen p { margin: 0 0 6px; } .ph-screen .ivr { color: #bfe6ff; } .ph-screen .me { color: #ffe9a8; text-align: right; }
+.ph-screen .sys { color: #9fb2c1; font-size: .85rem; }
+.ph-setup { margin: 10px 0; } .ph-setup label { color: #cfdbe4; font-size: .85rem; }
+.ph-setup input { background: #16212b; color: #fff; border-color: #33475a; }
+.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
+.key { height: 62px; border-radius: 50%; border: 0; background: #22303c; color: #fff; font-size: 1.6rem; font-weight: 700; cursor: pointer; }
+.key small { display: block; font-size: .6rem; color: #9fb2c1; font-weight: 600; }
+.key.expect { background: #1f5f3a; box-shadow: 0 0 0 3px #36c46f; }
+.key:active { background: #3a5266; }
+.ph-actions { display: flex; justify-content: space-around; }
+.ph-btn { width: 68px; height: 68px; border-radius: 50%; border: 0; font-size: 1.8rem; cursor: pointer; }
+.ph-btn:disabled { opacity: .35; cursor: not-allowed; }
+.ph-btn.dial { background: #1fae54; } .ph-btn.hang { background: #d3141b; } .ph-btn.mic { background: #2d6fb7; }
+.ph-btn.mic.rec { background: #ff4d4f; animation: flash 1s infinite; }
+.ph-note { color: #9fb2c1; text-align: center; margin: 10px 0 0; }
+.ph-note a { color: #9fd5ff; }

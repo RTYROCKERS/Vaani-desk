@@ -1,0 +1,20 @@
+body.kiosk { font-size: 19px; background: #eaf1f8; }
+.k-main { max-width: 760px; }
+.k-step h1 { font-size: clamp(1.6rem, 5vw, 2.3rem); }
+.k-lead { font-size: 1.25rem; }
+.k-icon { font-size: 4rem; line-height: 1; }
+.k-left { text-align: left; }
+.k-sim { justify-content: center; margin-bottom: 8px; }
+.k-step .btn.huge { width: 100%; flex-direction: column; }
+.k-step .btn.huge small { font-size: .9rem; font-weight: 600; opacity: .85; }
+.ptt { width: 220px; height: 220px; border-radius: 50%; border: 8px solid #0b5cad; background: #fff; font-size: 4.5rem;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 8px auto; cursor: pointer;
+  touch-action: none; user-select: none; -webkit-user-select: none; }
+.ptt span { font-size: 1.05rem; font-weight: 700; color: #0b5cad; }
+.ptt.rec { background: #ffe1e1; border-color: #d3141b; animation: flash 1s infinite; }
+.ptt:disabled { opacity: .5; }
+.k-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.k-opt { flex-direction: column; min-height: 120px; font-size: 1.15rem; }
+.k-opt .ic { font-size: 2.6rem; }
+.k-opt small { font-weight: 500; color: var(--muted); }
+.k-ref { color: #0b5cad; }

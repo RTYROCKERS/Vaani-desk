@@ -1,0 +1,90 @@
+"""Environment-driven configuration. Every value has a safe default so the app boots with zero secrets."""
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=None, extra="ignore", case_sensitive=False)
+
+    app_env: str = Field("development", description="development | test | production")
+    app_version: str = "0.1.0"
+    log_level: str = "INFO"
+    log_json: bool = True
+
+    # Storage
+    data_dir: Path = BACKEND_DIR / "data"
+    db_path: Path | None = None          # defaults to <data_dir>/hospital.db
+    audio_dir: Path | None = None        # defaults to <data_dir>/audio
+    retention_days: int = 30
+    orphan_audio_hours: int = 24
+    retention_interval_s: int = 300      # 0 disables the background worker (tests)
+
+    # Hospital / service day
+    timezone: str = "Asia/Kolkata"
+    service_day_end: str = "23:59"
+    checkin_window_hours: float = 3.0    # pre-booked lapse after this many hours (capped at day end)
+    hospital_name_hi: str = "SRN Aspatal"
+
+    # AI box (private). Empty AI_BASE_URL => no AI, deterministic fallbacks only.
+    demo_mode: bool = True
+    ai_base_url: str = ""
+    whisper_model: str = "base"
+    ollama_model: str = "qwen2.5:3b"
+    llm_timeout_s: float = 8.0
+    stt_timeout_s: float = 20.0
+    tts_timeout_s: float = 8.0
+    ai_health_timeout_s: float = 2.0
+    ai_health_ttl_s: float = 30.0        # /api/config features re-probe the AI box at most this often
+    max_audio_bytes: int = 5 * 1024 * 1024
+
+    # Web / security
+    allowed_origins: str = "http://localhost:8080,http://127.0.0.1:8080,http://localhost:8000"
+    frontend_base_url: str = "http://localhost:8080"
+    staff_pin: str = ""                  # required in production; empty => staff auth disabled outside production
+    demo_otp_visible: bool = True        # show simulated OTP in API response (no SMS provider)
+    enable_docs: bool = True
+    stt_low_confidence: float = 0.72
+
+    @field_validator("app_env")
+    @classmethod
+    def _env(cls, v: str) -> str:
+        v = v.lower().strip()
+        if v not in {"development", "test", "production"}:
+            raise ValueError("APP_ENV must be development, test or production")
+        return v
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env == "production"
+
+    @property
+    def resolved_db_path(self) -> Path:
+        return self.db_path or (self.data_dir / "hospital.db")
+
+    @property
+    def resolved_audio_dir(self) -> Path:
+        return self.audio_dir or (self.data_dir / "audio")
+
+    @property
+    def origins(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.allowed_origins.split(",") if o.strip()]
+
+    @property
+    def ai_enabled(self) -> bool:
+        return bool(self.ai_base_url.strip())
+
+    @property
+    def staff_auth_enabled(self) -> bool:
+        return bool(self.staff_pin) or self.is_production
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

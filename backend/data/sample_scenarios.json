@@ -1,0 +1,70 @@
+{
+  "note": "Synthetic demo scenarios only. Injected through the real rules / state-machine / LLM pipeline (STT step is scripted).",
+  "scenarios": [
+    {
+      "id": "web_chest_pain",
+      "title": "Web Hinglish chest pain → RAW_RULES red flag → 108 block",
+      "channel": "WEB",
+      "expect": {"result": "108_BLOCK"},
+      "steps": [
+        {"action": "web_otp", "phone": "auto"},
+        {"action": "web_submit", "patient_name": "Demo Relative Booking", "patient_age": 58, "gender": "M",
+         "complaint": "Papa ko chest me bhaari pan, saans phool rahi hai", "answers": {"category": "chhati"}}
+      ]
+    },
+    {
+      "id": "kiosk_knee_pain",
+      "title": "Kiosk elderly knee pain → Draft to counter (Senior 60+)",
+      "channel": "KIOSK",
+      "expect": {"status": "DRAFT", "suggested_opd": "ORTHO"},
+      "steps": [
+        {"action": "kiosk_transcribe", "transcript": "Mere ghutne mein teen din se dard hai, seedhi chadhne mein dikkat hoti hai"},
+        {"action": "kiosk_submit", "patient_name": "Ramkali Devi", "patient_age": 62, "gender": "F",
+         "answers": {"category": "haddi", "duration": "2_3_days", "safety": "no", "ortho_injury": "gradual"}}
+      ]
+    },
+    {
+      "id": "call_escalation",
+      "title": "Noisy phone call → press 2 twice → manual escalation (callback list)",
+      "channel": "PHONE",
+      "expect": {"status": "ESCALATED"},
+      "steps": [
+        {"action": "call_audio", "caller": "auto", "age": 70, "transcript": "haan ji... woh... pair mein... samajh nahi aa raha"},
+        {"action": "call_dtmf", "digit": "2"},
+        {"action": "call_audio", "age": 70, "transcript": "ji... dawai... kal se... awaaz kat rahi hai"},
+        {"action": "call_dtmf", "digit": "2"}
+      ]
+    },
+    {
+      "id": "kiosk_devanagari_stroke",
+      "title": "Kiosk Devanagari stroke signs → red screen + counter casualty alert",
+      "channel": "KIOSK",
+      "expect": {"status": "EMERGENCY"},
+      "steps": [
+        {"action": "kiosk_transcribe", "transcript": "पापा अचानक बेहोश हो गए, चेहरा टेढ़ा हो गया है"},
+        {"action": "kiosk_submit", "patient_name": "Demo Stroke Patient", "patient_age": 66, "gender": "M", "answers": {}}
+      ]
+    },
+    {
+      "id": "web_child_fever",
+      "title": "Web booking for a child with fever → PRE_BOOKED (Paediatrics)",
+      "channel": "WEB",
+      "expect": {"result": "PRE_BOOKED"},
+      "steps": [
+        {"action": "web_otp", "phone": "auto"},
+        {"action": "web_submit", "patient_name": "Demo Child", "patient_age": 4, "gender": "F",
+         "complaint": "Bacche ko 2 din se bukhar aur khansi hai", "answers": {"category": "baccha", "duration": "2_3_days"}}
+      ]
+    },
+    {
+      "id": "call_booking",
+      "title": "Phone call → read-back → press 1 → PRE_BOOKED (ENT)",
+      "channel": "PHONE",
+      "expect": {"status": "PRE_BOOKED"},
+      "steps": [
+        {"action": "call_audio", "caller": "auto", "age": 45, "transcript": "Umar 45 saal, kaan mein dard aur sunai kam deta hai"},
+        {"action": "call_dtmf", "digit": "1"}
+      ]
+    }
+  ]
+}
