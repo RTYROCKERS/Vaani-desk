@@ -302,7 +302,10 @@ are fixed in the prod compose `environment:` (plus `FORWARDED_ALLOW_IPS=172.30.1
   `--local` 29/29, redaction filter on sample lines, actionlint + shellcheck, prod compose interpolation. On GitHub:
   backend-ci, infra-ci, compose-smoke, frontend-pages green for the branch. compose-ai-smoke's first run built the
   real gateway, loaded all engines and pulled qwen2.5:3b (1.9 GB), then failed only because `up --wait` treats the
-  one-shot pull container's exit as an error (fixed; re-run pending).
+  one-shot pull container's exit as an error. Fixed; **re-run green**: full local stack with real Whisper + Piper +
+  qwen2.5:3b, features live, verifier `--local` and browser smoke pass on a clean runner. Deploy jobs that reach the
+  boxes (deploy-ai/backend, ops, prod-verify) now declare `environment: production` so the owner can add required
+  reviewers. The team stays on RTYROCKERS/Vaani-desk.
   **NOT verified (stated plainly):** no live check reached production in this session. This sandbox can't reach
   `*.github.io` or the API host (egress proxy), Claude can't SSH, and `prod-verify` / `ops` can only be dispatched
   once the workflow files are on the default branch. So `/healthz`, `/readyz`, live features, CORS, WSS with the
