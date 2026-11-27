@@ -1,0 +1,62 @@
+name: backend-ci
+
+on:
+  push:
+    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
+  pull_request:
+    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip==24.3.1
+          pip install -r requirements-dev.txt
+          pip check
+      - name: Run pytest
+        run: python -m pytest -q
+      - name: Boot smoke test (zero config)
+        run: |
+          DATA_DIR="$RUNNER_TEMP/data" timeout 30 python -m uvicorn app.main:create_app --factory --port 8000 &
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8000/readyz && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8000/healthz
+
+  docker:
+    runs-on: ubuntu-24.04
+    needs: test
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t opd-backend:ci backend
+      - name: Run container and check health
+        run: |
+          docker run -d --name opd -p 8000:8000 opd-backend:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/readyz && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8000/healthz
+          test "$(docker exec opd id -u)" != "0"
+          docker logs opd | tail -20
+          docker rm -f opd

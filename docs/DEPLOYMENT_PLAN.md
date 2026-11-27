@@ -35,7 +35,16 @@ for the LLM (8 s timeout → template fallback), and it still boots with the AI 
 
 ## 3. EC2 configuration (owner provisions these in the AWS console)
 
-Region: **ap-south-1 (Mumbai)**. Both instances in the **same VPC and same Availability Zone**.
+> **As provisioned (verified 2026-11-27, supersedes the sizing table below):** region **us-east-1**, default VPC.
+> Backend box: t3.small-class, 2 GB RAM, 19 GB disk, Elastic IP, Ubuntu, user `ubuntu`.
+> AI box: **CPU-only**, 2 vCPU, 8 GB RAM, 48 GB disk, non-elastic public IP; backend reaches it on its **private IP**.
+> AI defaults for this box: `WHISPER_MODEL=base` (int8; `small` optional), `OLLAMA_MODEL=qwen2.5:3b` — LLM briefs
+> will usually hit the 8 s timeout → template fallback (expected, tokens never wait).
+> Neither box has swap → Session 3 bootstrap adds a **2 GB swapfile** on both.
+> Same AWS key pair on both boxes; its private key is the GitHub secret `SECRETKEY`. Deploys to the AI box go
+> **through the backend box as SSH jump host**. No IPs are ever committed (public repo) — they live in Actions variables.
+
+Original planning notes (region ap-south-1 was the initial suggestion):
 
 | | Backend box | AI box — GPU (recommended for live demo) | AI box — CPU (cheaper) |
 |---|---|---|---|
@@ -76,13 +85,21 @@ Either a domain you own (A record → Elastic IP, e.g. `api.example.in`) or a fr
 
 | Name | Kind | Value |
 |---|---|---|
-| `EC2_SSH_KEY` | secret | private deploy key (ed25519) |
-| `BACKEND_HOST` | variable | backend Elastic IP or hostname |
-| `AI_HOST` | variable | AI box public IP (for deploy only) |
-| `AI_PRIVATE_IP` | variable | AI box private IP (backend → AI traffic) |
-| `EC2_USER` | variable | `ubuntu` |
-| `API_PUBLIC_URL` | variable | `https://<backend hostname>` |
-| `STAFF_PIN` | secret | PIN for staff screens (written to backend `.env` at deploy) |
+| `SECRETKEY` | secret | **(in use)** AWS key-pair private key (.pem), same pair on both boxes |
+| `BACKEND_HOST` | variable | **(in use)** backend Elastic IP |
+| `AI_PRIVATE_IP` | variable | **(in use)** AI box private IP (backend → AI traffic, and SSH via jump host) |
+| `EC2_USER` | variable | **(in use)** `ubuntu` |
+| `API_PUBLIC_URL` | variable | `https://<elastic-ip-with-dashes>.sslip.io` (default) or own domain — to add in Session 3 |
+| `STAFF_PIN` | secret | PIN for staff screens (written to backend `.env` at deploy) — to add in Session 3 |
+
+(`EC2_SSH_KEY` / `AI_HOST` from the first draft are replaced by `SECRETKEY` + jump-host deploys.)
+
+### Backend runtime env (written to `/opt/vaani/backend.env` on the backend box in Session 3)
+
+`APP_ENV=production`, `STAFF_PIN` (secret), `AI_BASE_URL=http://<AI_PRIVATE_IP>:9000`, `DEMO_MODE=false`,
+`ALLOWED_ORIGINS=https://rtyrockers.github.io`, `FRONTEND_BASE_URL=https://rtyrockers.github.io/Vaani-desk`,
+`DATA_DIR=/data` (Docker volume), `WHISPER_MODEL=base`, `OLLAMA_MODEL=qwen2.5:3b`, `LLM_TIMEOUT_S=8`,
+`ENABLE_DOCS=false` (optional), `DEMO_OTP_VISIBLE=true` (no SMS provider). Full list: `backend/.env.example`.
 
 ## 5. Session roadmap
 
@@ -93,10 +110,46 @@ Either a domain you own (A record → Elastic IP, e.g. `api.example.in`) or a fr
 | **3 — Infra & CD** | `infra/ai/` (Ollama + ai-gateway compose, GPU/CPU variants), `infra/backend/` (app + Caddy compose), bootstrap scripts, `deploy-backend.yml` and `deploy-ai.yml` (path-filtered, SSH via secret, health-check gate, masked secrets), frontend deploy wired to `API_PUBLIC_URL`. Owner provisions EC2 before this session. | Both boxes deployed by Actions; `https://<host>/healthz` 200. |
 | **4 — Verify & document** | Live checks: Pages URL, health, CORS, WSS, DB, STT/LLM round-trip, Playwright E2E against prod, log review, fixes, `DEPLOYMENT.md` (architecture, URLs, secrets, redeploy, troubleshooting, env updates), backup/runbook. | All checks verified and recorded. |
 
-## 6. Decisions still open
-1. GitHub Pages on private repo: upgrade plan, make public, or separate public frontend repo.
-2. AI box: GPU (`g4dn.xlarge`) or CPU (`c7i.2xlarge`).
-3. Hostname: own domain or sslip.io/DuckDNS.
+## 6. Decisions
+1. ~~GitHub Pages on private repo~~ → repo goes **public**; Pages is free. (Hence: no IPs/secrets in the repo.)
+2. ~~AI box GPU or CPU~~ → **CPU-only** box as provisioned (see §3).
+3. Hostname: default **`<elastic-ip-with-dashes>.sslip.io`** (kept in `API_PUBLIC_URL`) unless the owner supplies a domain.
+
+## 6a. Contracts fixed in Session 1 (later sessions must honour them)
+
+- **Backend API**: see `backend/README.md` (README §8 + extras). Errors: `{"error":{"code","message","request_id"}}`.
+- **Staff auth**: header `X-Staff-Pin` on counter/doctor/admin/demo REST; `?pin=` on `/ws/counter|doctor|admin`.
+  Frontend consequences (Session 2): `/api/counter/audio/{id}` must be fetched with the header and played from a
+  blob URL (an `<audio src>` cannot send headers); store the PIN in `sessionStorage` only.
+  Infra consequence (Session 3): **Caddy access logs must not record query strings** (WS PIN, track slugs) —
+  log `uri` path only or disable access logs.
+- **WebSockets**: `/ws/{role}` for monitor, counter, doctor, display, track, kiosk, call, web, admin. `Origin` must be in
+  `ALLOWED_ORIGINS`. First message `hello` (carries outage/demo flags + presence). Clients re-fetch REST on
+  `queue_update`; `display_announce` carries `seq`, `text_hi`, `text_hinglish`, `repeat:2`, `gap_ms:4000`.
+- **Tracker**: frontend URL `FRONTEND_BASE_URL/track.html?s=<slug>`; API `GET /api/track/{slug}` (follows referrals).
+- **TTS**: `POST /api/tts` → WAV, or `204` + `X-TTS-Fallback: browser` → use Web Speech API `hi-IN`.
+- **Simulated outage**: `POST /api/demo/outage` → patient intake endpoints return `503 simulated_outage` and all WS
+  clients get `outage_toggle`; counter backfill keeps working.
+- **ai-gateway** (Session 3 builds it on the AI box, port 9000, private only):
+  `GET /health`, `POST /stt` (multipart `file`, `language`, `model` → `{text, confidence}`),
+  `POST /tts` (`{text, lang}` → `audio/wav`, Piper Hindi voice),
+  `POST /llm/generate` (Ollama `/api/generate` passthrough, `stream:false`). Ollama `:11434` stays bound to localhost
+  on the AI box; only `:9000` is exposed to `sg` of the backend.
+- **Container**: `backend/Dockerfile` → non-root uid 10001, port 8000, volume `/data`, `--proxy-headers`
+  (`FORWARDED_ALLOW_IPS` defaults to `127.0.0.1`; set it to the Caddy container address/network in compose),
+  single worker (in-process event bus).
 
 ## 7. Progress Log
 - 2026-11-27 — Introduction session: audit, architecture, EC2 sizing, roadmap written.
+- 2026-11-27 — **Session 1 (Backend core) done.** `main` created from `claude/opd-hub-deployment-plan-35g4i0`.
+  Built `backend/` (FastAPI + SQLite WAL): env config, schema + seed, raw-text-first dual-pass red-flag engine
+  (Hinglish + Devanagari, proximity rules), 5-OPD router, closed question scripts, state machine (priority 1:1 +
+  2:1 walk-in:booked interleave, recall cap 2 / +3 positions, referral depth 2 + loop guard, closed-OPD next-day
+  priority, day rollover/expiry, same-day dedupe, 1 web booking/phone/OPD/day, OTP), event bus + `/ws/{role}`,
+  every §8 endpoint + demo endpoints + 6 injectable scenarios, `/healthz` + `/readyz`, CORS from env, staff PIN
+  (fail-closed in production, brute-force limit), STT/TTS/LLM HTTP adapters with DEMO_MODE + 8 s template fallback
+  and LLM grounding, retention worker, JSON logs + error envelope, backup/seed scripts.
+  **189 pytest tests green on Python 3.11, 3.12 and 3.13**; `docker build` + container `/readyz` verified
+  locally (non-root). CI: `.github/workflows/backend-ci.yml` (path-filtered, pinned deps, pytest on 3.11 + 3.12,
+  zero-config boot smoke test, docker build + health check).
+  Next: Session 2 (static frontend).
