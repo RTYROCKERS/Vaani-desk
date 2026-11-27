@@ -5,6 +5,29 @@
 
 ---
 
+## Quick start (judges): `docker compose up` → http://localhost:8080
+
+```bash
+git clone https://github.com/RTYROCKERS/Vaani-desk.git
+cd Vaani-desk
+docker compose up --build
+```
+
+Open **http://localhost:8080** — the Server Control Centre (main screen). Every other screen is linked from it
+(`/kiosk.html`, `/call.html`, `/web.html`, `/counter.html`, `/doctor.html`, `/display.html`, `/track.html?s=…`,
+`/admin.html`). The API runs on http://localhost:8000.
+
+* **No `.env` file and no keys are needed** — none are committed. Speech-to-text, text-to-speech, the LLM brief
+  and SMS OTP run as deterministic simulations, each shown with a **"key not set — demo simulation"** badge in the
+  control centre's *Feature status* panel (`GET /api/config` → `features`).
+* Staff screens are open (no PIN) in this local demo because `APP_ENV=development` and `STAFF_PIN` is empty.
+  Set `STAFF_PIN` (optionally in a root `.env`, see `.env.example`) to require a staff login; `APP_ENV=production`
+  without a PIN fails closed.
+* Synthetic demo data only. Use **Reset Demo DB** / **Inject scenario** in the control centre to drive the flow.
+* Stop with `docker compose down` (add `-v` to wipe the demo database volume).
+
+---
+
 ## 1. Vision, Framing & Non-Negotiable Principles
 
 Indian government and district hospital OPDs (such as **SRN Hospital, Prayagraj**) handle 1,000–3,000 patients daily across crowded, 80+ dB halls with patchy power, low-literacy elderly patients, shared family mobile phones, and overburdened clerks.

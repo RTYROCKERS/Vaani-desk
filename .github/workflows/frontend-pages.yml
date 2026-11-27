@@ -1,0 +1,66 @@
+name: frontend-pages
+
+# Builds the static frontend and deploys it to GitHub Pages (Settings → Pages → Source = "GitHub Actions").
+# js/config.js is generated from the Actions VARIABLE API_PUBLIC_URL (never committed). Without it the
+# committed default (same host, port 8000) is kept and the site shows "SERVER OFFLINE" — nothing breaks.
+on:
+  push:
+    paths: ["frontend/**", ".github/workflows/frontend-pages.yml"]
+  pull_request:
+    paths: ["frontend/**", ".github/workflows/frontend-pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble site (without tests)
+        env:
+          API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p _site
+          tar -C frontend --exclude=./tests --exclude=node_modules -cf - . | tar -C _site -xf -
+          touch _site/.nojekyll
+          if [ -n "${API_PUBLIC_URL:-}" ]; then
+            case "$API_PUBLIC_URL" in https://*) ;; *) echo "::error::API_PUBLIC_URL must start with https:// (Pages is HTTPS; mixed content is blocked)"; exit 1;; esac
+            if printf '%s' "$API_PUBLIC_URL" | grep -q '[^A-Za-z0-9.:/_-]'; then echo "::error::API_PUBLIC_URL contains unexpected characters"; exit 1; fi
+            api="${API_PUBLIC_URL%/}"
+            ws="wss://${api#https://}"
+            printf '/* Generated at deploy time from the Actions variable API_PUBLIC_URL. */\nwindow.OPD_CONFIG = { API_BASE: "%s", WS_BASE: "%s" };\n' "$api" "$ws" > _site/js/config.js
+            echo "config.js generated from vars.API_PUBLIC_URL"
+          else
+            echo "::warning::vars.API_PUBLIC_URL is not set — keeping the same-host:8000 default config.js"
+          fi
+      - name: Check /web page weight (< 100 KB uncompressed)
+        run: |
+          total=$(cat _site/web.html _site/css/app.css _site/js/config.js _site/js/api.js _site/js/ui.js _site/js/ws_client.js _site/js/pages/web.js _site/icons/icon.svg | wc -c)
+          echo "/web static bytes: $total"
+          test "$total" -lt 102400
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

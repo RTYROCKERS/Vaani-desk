@@ -1,0 +1,6 @@
+.env
+.env.*
+!.env.example
+node_modules/
+frontend/tests/test-results/
+frontend/tests/playwright-report/

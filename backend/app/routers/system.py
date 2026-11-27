@@ -53,12 +53,33 @@ async def readyz(request: Request, strict: bool = False):
     return body
 
 
+def feature_status(hub) -> dict[str, str]:
+    """What each key/endpoint-dependent feature is doing right now (UI shows a badge per feature).
+
+    live              — real service configured and in use
+    demo_simulation   — DEMO_MODE (or no provider exists): deterministic simulation, nothing fails
+    not_configured    — DEMO_MODE is off but AI_BASE_URL is empty: falls back to the same simulation
+    Values never contain URLs, hosts or secrets."""
+    s = hub.settings
+    if hub.runtime.demo_mode:
+        ai = "demo_simulation"
+    else:
+        ai = "live" if hub.ai.enabled else "not_configured"
+    if s.staff_pin:
+        pin = "set"
+    else:
+        pin = "not_set_locked" if s.is_production else "not_set_open_demo"
+    return {"stt": ai, "tts": ai, "llm": ai, "sms_otp": "demo_simulation", "staff_pin": pin,
+            "telephony": "browser_simulator"}
+
+
 @router.get("/api/config")
 def public_config(request: Request):
     hub = get_hub(request)
     with hub.tx() as conn:
         opds = [sm.opd_public(o) for o in sm.list_opds(conn)]
     return {"demo_mode": hub.runtime.demo_mode, "outage": hub.runtime.outage, "ai_configured": hub.ai.enabled,
+            "features": feature_status(hub), "app_env": hub.settings.app_env,
             "staff_auth": hub.settings.staff_auth_enabled, "demo_otp_visible": hub.settings.demo_otp_visible,
             "hospital_name_hi": hub.settings.hospital_name_hi, "retention_days": hub.settings.retention_days,
             "opds": opds, "version": hub.settings.app_version,

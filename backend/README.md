@@ -8,7 +8,7 @@ cd backend
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 python run.py                      # 0.0.0.0:8000, DEMO_MODE=true, staff auth open (development, no STAFF_PIN)
-python -m pytest                   # 189 tests
+python -m pytest                   # 196 tests
 STAFF_PIN=1234 python run.py       # staff endpoints now need header X-Staff-Pin: 1234
 ```
 
@@ -56,7 +56,7 @@ display, track, config, scripts, TTS, health. WebSocket `Origin` must be in `ALL
 ## Endpoints
 
 Everything in README §8, plus: `GET /healthz` (liveness), `GET /readyz[?strict=1]` (DB; AI reported, required only
-with `strict`), `GET /api/config`, `GET /api/opds`, `GET /api/scripts`, `POST /api/auth/check`, `POST /api/tts`
+with `strict`), `GET /api/config` (incl. `features`, below), `GET /api/opds`, `GET /api/scripts`, `POST /api/auth/check`, `POST /api/tts`
 (WAV or `204 X-TTS-Fallback: browser`), `GET /api/qr?path=/kiosk.html`, `GET /api/events/recent`,
 `GET /api/display/announcements?after=<seq>`, `GET /api/demo/scenarios`, `POST /api/admin/retention/run`.
 HTML routes from the spec are served by the static frontend instead (Session 2). Errors are always
@@ -77,3 +77,16 @@ GYN 401…, PAED 501…), reset daily.
 | `POST /stt` | multipart `file`, `language=hi`, `model` | `{"text","confidence","language","duration_s"}` |
 | `POST /tts` | JSON `{"text","lang":"hi"}` | `audio/wav` |
 | `POST /llm/generate` | JSON `{"model","prompt","format":"json","stream":false,"options"}` | Ollama `/api/generate` body (`{"response": "<json>"}`) |
+
+## `GET /api/config` → `features`
+
+Drives the "key not set — demo simulation" badges. Values never contain hosts, URLs or secrets.
+
+| Key | Values |
+|---|---|
+| `stt`, `tts`, `llm` | `live` (AI_BASE_URL set and DEMO_MODE off) · `demo_simulation` (DEMO_MODE on — the zero-config default) · `not_configured` (DEMO_MODE off, AI_BASE_URL empty → same fallbacks) |
+| `sms_otp` | `demo_simulation` (no SMS provider; OTP shown on screen when `DEMO_OTP_VISIBLE=true`) |
+| `staff_pin` | `set` · `not_set_open_demo` (development/test without PIN) · `not_set_locked` (production without PIN → staff APIs 503) |
+| `telephony` | `browser_simulator` (no SIP trunk; `/call` page) |
+
+Follows the runtime `POST /api/demo/mode` toggle. Covered by `tests/test_features.py`.

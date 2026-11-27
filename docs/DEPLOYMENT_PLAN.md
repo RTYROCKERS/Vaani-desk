@@ -135,6 +135,17 @@ Either a domain you own (A record → Elastic IP, e.g. `api.example.in`) or a fr
   `POST /tts` (`{text, lang}` → `audio/wav`, Piper Hindi voice),
   `POST /llm/generate` (Ollama `/api/generate` passthrough, `stream:false`). Ollama `:11434` stays bound to localhost
   on the AI box; only `:9000` is exposed to `sg` of the backend.
+- **Feature status** (Session 2): `GET /api/config` → `features` = `{stt, tts, llm, sms_otp, staff_pin, telephony}`
+  (values in `backend/README.md`). Frontends render it as badges; zero-config ⇒ all `demo_simulation` /
+  `not_set_open_demo` / `browser_simulator`. `APP_ENV` stays `development` by default (open demo without PIN);
+  production without `STAFF_PIN` reports `not_set_locked` and fails closed.
+- **Frontend config** (Session 2): `frontend/js/config.js` defaults to same host, port 8000; the Pages workflow
+  overwrites it from `vars.API_PUBLIC_URL` (`https://…` → `wss://…` for WS). Pages source must be **GitHub Actions**
+  (Settings → Pages). Tracker links are `FRONTEND_BASE_URL/track.html?s=<slug>`; `404.html` redirects `/track/<slug>`.
+- **Zero-key compose** (Session 2): root `docker-compose.yml` = `backend` (build ./backend, :8000, volume `opd-data`)
+  + `frontend` (`nginx:1.28.0-alpine`, uid 101, read-only, :8080, `infra/local/nginx.conf`). All env inline with
+  `${VAR:-default}`; root `.env` optional (`env_file` `required: false`). CI `compose-smoke.yml` proves it on every
+  change (no .env → health → features all simulated → Playwright `frontend/tests`).
 - **Container**: `backend/Dockerfile` → non-root uid 10001, port 8000, volume `/data`, `--proxy-headers`
   (`FORWARDED_ALLOW_IPS` defaults to `127.0.0.1`; set it to the Caddy container address/network in compose),
   single worker (in-process event bus).
@@ -153,3 +164,22 @@ Either a domain you own (A record → Elastic IP, e.g. `api.example.in`) or a fr
   locally (non-root). CI: `.github/workflows/backend-ci.yml` (path-filtered, pinned deps, pytest on 3.11 + 3.12,
   zero-config boot smoke test, docker build + health check).
   Next: Session 2 (static frontend).
+- 2026-11-27 — **Session 2 (Static frontend + zero-key Docker Compose) done** on `claude/pensive-archimedes-w0zohd`
+  (built on the Session 1 branch `claude/eloquent-ramanujan-8mo3ol`, fast-forwarded; neither merged to `main` yet).
+  Backend: `GET /api/config` gained `features` + `app_env` (`tests/test_features.py`, 7 tests; **196 pytest green**).
+  No other backend behaviour changed. Frontend (`frontend/`): all 9 screens as static HTML + vanilla ES modules +
+  self-hosted CSS (control centre with live pipeline SVG / stations + presence / QR join / split-frame iframes /
+  ticker / demo toolbar / Feature-status panel; PWA kiosk with consent, push-to-talk, closed questions, read-back,
+  red emergency screen; phone IVR with DTMF + 8 kHz WAV; <100 KB web booking (~28 KB uncompressed, ~14 KB on the
+  wire) with demo-OTP banner + 108 blocker; counter with PIN gate, casualty strip, 3 tabs, flagged-only blob-URL
+  audio, slip, lookup, backfill; doctor; display with serialized FIFO TTS; zero-PII tracker; admin), shared
+  `config.js` / `api.js` / `ws_client.js` (offline + outage banner) / `ui.js` / `audio.js`, `404.html` redirect,
+  manifest + service worker. Root `docker-compose.yml` + `infra/local/nginx.conf` + `.env.example` (no secrets);
+  README "Quick start". CI: `frontend-pages.yml` (path-filtered, config.js from `vars.API_PUBLIC_URL`, page-weight
+  check, `upload-pages-artifact` + `deploy-pages` on `main`) and `compose-smoke.yml` (no .env → `compose up --wait` →
+  curl main screen + features → **7 Playwright smoke tests**, all green locally against the compose stack; also
+  verified PIN mode, call IVR flow with demo audio, Pages-style `/Vaani-desk/` subpath, zero console errors on all 9
+  screens). Local note: the sandbox needed its proxy CA to build the backend image — not needed on GitHub runners.
+  Owner actions before Session 3: set **Settings → Pages → Source = GitHub Actions**; add variable `API_PUBLIC_URL`
+  (`https://<elastic-ip-with-dashes>.sslip.io`) and secret `STAFF_PIN` when deploying.
+  Next: Session 3 (infra & CD).
