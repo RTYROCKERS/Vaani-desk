@@ -211,7 +211,7 @@ are fixed in the prod compose `environment:` (plus `FORWARDED_ALLOW_IPS=172.30.1
   owner runs the workflows (see "Owner actions" below).
   `infra/ai/`: Ollama `0.40.18` (digest-pinned, 127.0.0.1:11434) + `ai-gateway` (FastAPI, :9000 on the private IP
   only, faster-whisper base int8, Piper `hi_IN-pratham-medium`, Ollama pass-through; fully pinned deps; models baked
-  from `models.lock.json` with size checks — **sha256 still to record** from the first `infra-ci` build log;
+  from `models.lock.json` with size + sha256 checks (strict);
   non-root, read-only, healthcheck; **16 pytest tests** with mocked engines; image built + run in the sandbox
   without models (degraded health, 503s, non-root) — the real-model TTS→STT round trip runs in `infra-ci`).
   `infra/backend/`: prod compose (backend + Caddy `2.10.2-alpine` digest-pinned, auto-HTTPS for `SITE_HOST`, WS proxy,
@@ -239,3 +239,5 @@ are fixed in the prod compose `environment:` (plus `FORWARDED_ALLOW_IPS=172.30.1
   (Piper produced a 140 KB Hindi WAV) but `/stt` → 422: **PyAV 19 removed `av.open(metadata_errors=…)`**, which
   faster-whisper 1.2.1 passes. Pinned `av==18.1.1`; the image build now runs `scripts/selfcheck.py` (decode + resample
   + VAD) so a library break fails the build; STT failures log the exception type; CI prints the `/stt` body.
+  Re-run green: real Hindi TTS → STT round trip ("Token number 117, Kamara number 11", conf 0.43 — base mishears
+  numbers; read-back covers it). Model sha256 values recorded in `models.lock.json`; builds are now `FETCH_STRICT=1`.

@@ -18,7 +18,7 @@ RUN python selfcheck.py
 
 # Pinned model artefacts (size + sha256 verified, see models.lock.json). Separate layer: cached across code changes.
 # SKIP_MODELS=1 is only for offline CI/sandbox builds (engines then report not ready); never for deploys.
-ARG FETCH_STRICT=0
+ARG FETCH_STRICT=1
 ARG SKIP_MODELS=0
 COPY models.lock.json scripts/fetch_models.py ./
 RUN mkdir -p /models && if [ "$SKIP_MODELS" = "1" ]; then echo "SKIP_MODELS=1: no models baked"; \

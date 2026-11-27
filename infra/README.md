@@ -78,10 +78,14 @@ docker compose --env-file /opt/vaani/deploy.env up -d --wait
   Ollama pass-through (only the configured model; `stream` forced `false`). Engines load in the background, so
   `/health` answers at once (`"status":"degraded"` until all three are up). One STT and one TTS job at a time.
   Non-root (uid 10002), read-only FS, no capabilities. Request bodies (patient words / audio) are never logged.
-* Model artefacts are baked into the image by `scripts/fetch_models.py` from `models.lock.json`: repo, revision and
-  **exact byte size** per file (from the Hub listing); sha256 is verified when recorded. Hashes not yet recorded are
-  printed as `UNPINNED … sha256=…` in the build log (`infra-ci` → *Model checksums*) — copy them into the lock file
-  and build with `FETCH_STRICT=1` to make them mandatory.
+* Model artefacts are baked into the image by `scripts/fetch_models.py` from `models.lock.json`: repo, revision,
+  **exact byte size and sha256** per file (hashes recorded from the first `infra-ci` build). The build runs with
+  `FETCH_STRICT=1`, so any upstream change fails the build. `scripts/selfcheck.py` (decode + resample + VAD) runs at
+  build time to catch library API breaks (it caught PyAV 19).
+* Verified in `infra-ci` (GitHub runner, real models): Piper "टोकन नंबर एक सौ सात, कमरा नंबर ग्यारह" → Whisper
+  base "Token number 117, Kamara number 11", confidence 0.43, ~0.5 s. Note that `base` mishears numbers. The backend
+  treats confidence < 0.72 as low and asks for a read-back. `WHISPER_MODEL=small` is the accuracy upgrade
+  (add its files to the lock).
 * Python deps fully pinned (`gateway/requirements.txt`, resolved in `python:3.12-slim`, `pip check` clean).
 * Port 9000 is published **only on the private IP** (`AI_BIND_IP`). Docker-published ports bypass ufw, so the AWS
   security group (`9000/tcp` from `sg-vaani-backend`) is the real gate; ufw additionally allows 9000 only from the
