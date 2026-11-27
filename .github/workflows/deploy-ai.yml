@@ -59,7 +59,11 @@ jobs:
           ssh vaani-ai "sudo bash -s ai $EC2_USER $bpriv" < infra/bootstrap/bootstrap.sh
 
       - name: Sync infra/ai
-        run: rsync -az --delete -e ssh --exclude 'tests/' --exclude '__pycache__/' --exclude '.pytest_cache/' infra/ai/ vaani-ai:/opt/vaani/src/infra/ai/
+        run: |
+          set -euo pipefail
+          # rsync creates only the last path component: make the parents first
+          ssh vaani-ai 'mkdir -p /opt/vaani/src/infra/ai'
+          rsync -az --delete -e ssh --exclude 'tests/' --exclude '__pycache__/' --exclude '.pytest_cache/' infra/ai/ vaani-ai:/opt/vaani/src/infra/ai/
 
       - name: Write /opt/vaani/ai.env (bind address = private IP; umask 077)
         run: |
