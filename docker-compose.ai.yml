@@ -53,6 +53,8 @@ services:
       OLLAMA_MODEL: qwen2.5:3b
       WHISPER_MODEL: base
       WHISPER_COMPUTE_TYPE: int8
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_STT_MODEL: ${GROQ_STT_MODEL:-whisper-large-v3}
       PIPER_VOICE: hi_IN-pratham-medium
       CPU_THREADS: ${AI_CPU_THREADS:-4}
       LLM_NUM_THREAD: ${LLM_NUM_THREAD:-0}  # 0 = Ollama decides (all cores); set 1 on a 2-core machine

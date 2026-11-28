@@ -68,6 +68,8 @@ def feature_status(hub, ai_health: dict[str, bool] | None = None) -> dict[str, s
         ai = dict.fromkeys(("stt", "tts", "llm"), "not_configured")
     else:
         ai = {k: "live" if (ai_health or {}).get(k) else "unavailable" for k in ("stt", "tts", "llm")}
+    if not hub.runtime.demo_mode and (hub.gemini_stt.enabled or hub.sarvam_stt.enabled or hub.groq_stt.enabled):
+        ai["stt"] = "live"
     if s.staff_pin:
         pin = "set"
     else:

@@ -264,3 +264,41 @@ def test_llm_generation_cancelled_when_client_disconnects():
     sent = asyncio.run(run())
     assert SlowLlm.cancelled is True
     assert any(m.get("status") == 499 for m in sent if m["type"] == "http.response.start")
+
+
+def test_groq_whisper_stt_engine_and_health(monkeypatch):
+    import httpx
+    from app.engines import GroqWhisperStt
+    from app.main import default_engines
+
+    eng = default_engines(Settings(groq_api_key="gsk_gw_test"))
+    assert isinstance(eng.stt, GroqWhisperStt)
+    assert eng.stt.name == "whisper-large-v3"
+
+    def handler(req: httpx.Request):
+        assert req.headers.get("authorization") == "Bearer gsk_gw_test"
+        assert str(req.url) == "https://api.groq.com/openai/v1/audio/transcriptions"
+        return httpx.Response(200, json={
+            "text": "pet mein dard hai",
+            "language": "hi",
+            "duration": 1.2,
+            "segments": [{"start": 0.0, "end": 1.2, "avg_logprob": -0.12}],
+        })
+
+    real_client = httpx.Client
+
+    def fake_client(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", fake_client)
+
+    with TestClient(create_app(Settings(groq_api_key="gsk_gw_test"), Engines(stt=eng.stt, tts=FakeTts(), llm=FakeLlm()),
+                               load_in_background=False)) as c:
+        h = c.get("/health").json()
+        assert h["stt"] is True
+        assert h["models"]["stt"] == "groq/whisper-large-v3"
+        r = c.post("/stt", files={"file": ("a.wav", tiny_wav(), "audio/wav")}, data={"language": "hi"})
+        assert r.status_code == 200
+        assert r.json()["text"] == "pet mein dard hai"
+        assert r.json()["language"] == "hi"

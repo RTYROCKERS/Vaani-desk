@@ -135,6 +135,19 @@ export async function startRecording() {
   };
 }
 
+/** Decode any recorded blob and render it to 16 kHz mono via OfflineAudioContext → 16-bit PCM WAV. */
+export async function toWav16k(blob) {
+  const buf = await blob.arrayBuffer();
+  const c = audioCtx();
+  const decoded = await c.decodeAudioData(buf.slice(0));
+  const rate = 16000;
+  const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * rate)), rate);
+  const src = off.createBufferSource(); src.buffer = decoded;
+  src.connect(off.destination); src.start();
+  const rendered = await off.startRendering();
+  return encodeWav(rendered.getChannelData(0), rate);
+}
+
 /** Decode any recorded blob and render it to 8 kHz mono via OfflineAudioContext → 16-bit PCM WAV. */
 export async function toWav8k(blob) {
   const buf = await blob.arrayBuffer();

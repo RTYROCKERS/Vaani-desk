@@ -17,6 +17,16 @@ services:
       APP_ENV: ${APP_ENV:-development}          # development = open demo when STAFF_PIN is empty; production fails closed
       DEMO_MODE: ${DEMO_MODE:-true}
       AI_BASE_URL: ${AI_BASE_URL:-}             # empty => no AI box, deterministic fallbacks
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}       # optional: Google Gemini API key (free tier, Indic + English STT)
+      GEMINI_STT_MODEL: ${GEMINI_STT_MODEL:-gemini-3.8-flash}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}       # optional: Sarvam AI STT (22 Indian languages + English)
+      SARVAM_STT_MODEL: ${SARVAM_STT_MODEL:-saaras:v4}
+      SARVAM_STT_LANGUAGE: ${SARVAM_STT_LANGUAGE:-unknown}
+      SARVAM_STT_MODE: ${SARVAM_STT_MODE:-transcribe}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}           # optional: Groq Whisper API key for cloud STT
+      GROQ_STT_MODEL: ${GROQ_STT_MODEL:-whisper-large-v3}
+      GROQ_STT_LANGUAGE: ${GROQ_STT_LANGUAGE:-}
+      GROQ_STT_PROMPT: ${GROQ_STT_PROMPT:-}
       STAFF_PIN: ${STAFF_PIN:-}                 # empty => staff screens open (development only)
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:8080,http://127.0.0.1:8080}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8000}

@@ -2,8 +2,12 @@
 import { api, loadConfig } from "../api.js";
 import { connectWS, mountStatusBar } from "../ws_client.js";
 import { $, $$, h, clear, toast, errText, simPill } from "../ui.js";
+<<<<<<< Updated upstream
 import { svgIcon } from "../icons.js";
 import { speak, stopSpeaking, unlockAudio, micSupported, startRecording, demoWav, beep } from "../audio.js";
+=======
+import { speak, stopSpeaking, unlockAudio, micSupported, startRecording, toWav16k, demoWav, beep } from "../audio.js";
+>>>>>>> Stashed changes
 
 mountStatusBar("Kiosk · सहायता डेस्क");
 connectWS("kiosk");
@@ -109,7 +113,9 @@ async function stopAndSend() {
   const rec = st.recorder; st.recorder = null;
   ptt.classList.remove("rec"); $("#ptt-label").textContent = "भेज रहे हैं…";
   const blob = await rec.stop();
-  await transcribe(blob);
+  let upload = blob;
+  try { upload = await toWav16k(blob); } catch { /* fall back to original container */ }
+  await transcribe(upload);
   $("#ptt-label").textContent = "दोबारा बोलें";
 }
 

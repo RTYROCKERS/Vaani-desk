@@ -66,6 +66,12 @@ def create_app(settings: Settings | None = None, ai: Any | None = None) -> FastA
                 t.cancel()
             if hasattr(hub.ai, "close"):
                 await hub.ai.close()
+            if hasattr(hub.groq_stt, "close"):
+                await hub.groq_stt.close()
+            if hasattr(hub.sarvam_stt, "close"):
+                await hub.sarvam_stt.close()
+            if hasattr(hub.gemini_stt, "close"):
+                await hub.gemini_stt.close()
             log.info("shutdown")
 
     docs = settings.enable_docs

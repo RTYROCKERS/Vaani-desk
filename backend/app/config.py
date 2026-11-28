@@ -37,6 +37,22 @@ class Settings(BaseSettings):
     ai_base_url: str = ""
     whisper_model: str = "base"
     ollama_model: str = "qwen2.5:3b"
+    # Google Gemini multimodal STT (free tier via AI Studio, all Indian languages + English)
+    gemini_api_key: str = ""
+    gemini_stt_model: str = "gemini-3.8-flash"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com"
+    # Sarvam AI Speech-to-Text (22 Indian languages + English)
+    sarvam_api_key: str = ""
+    sarvam_stt_model: str = "saaras:v4"
+    sarvam_stt_language: str = "unknown"
+    sarvam_stt_mode: str = "transcribe"
+    sarvam_base_url: str = "https://api.sarvam.ai"
+    # Groq Audio Transcription API (optional cloud STT)
+    groq_api_key: str = ""
+    groq_stt_model: str = "whisper-large-v3"
+    groq_stt_language: str = ""
+    groq_stt_prompt: str = ""
+    groq_base_url: str = "https://api.groq.com/openai/v1"
     llm_timeout_s: float = 8.0
     stt_timeout_s: float = 20.0
     tts_timeout_s: float = 8.0
