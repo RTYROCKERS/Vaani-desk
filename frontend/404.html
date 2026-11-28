@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Redirecting…</title>
 <script>
-  // GitHub Pages (and the local nginx) serve this for unknown paths. /…/track/<slug> → /…/track.html?s=<slug>
+  // GitHub Pages (and local nginx) serve this for unknown paths. /…/track/<slug> → /…/track.html?s=<slug>
   // so printed QR codes of the form /track/<slug> keep working on a static host.
   (function () {
     var p = location.pathname, m = p.match(/^(.*)\/track\/([A-Za-z0-9_-]{8,32})\/?$/);

@@ -1,80 +1,18 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OPD Booking for Family</title>
-<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/app.css">
-<script src="/js/config.js"></script>
-<style>
-.wb .panel{margin-top:12px;padding:18px}.wb-emg{background:var(--bad-bg);border:1px solid var(--bad-border);color:#f5a5a5;border-radius:10px;padding:9px 12px;font-size:.86rem;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
-.wb-emg a{background:var(--bad-solid);color:#fff;padding:4px 11px;border-radius:999px;text-decoration:none;font-size:.8rem;font-weight:700}
-.wb-step{font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--brand);margin-bottom:4px}
-.wb-hint{color:var(--muted);font-weight:500;font-size:.82rem;margin-left:4px}
-.wb-ticket{border-top:4px solid var(--brand);padding:20px}
-.wb-qr{width:190px;height:190px;display:block;margin:8px auto;border-radius:10px;padding:8px;background:#fff}
-.wb-fill{margin-left:8px;vertical-align:middle}
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#161b22" />
+  <meta name="referrer" content="no-referrer" />
+  <title>OPD Hub — Vaani Desk</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+  <script src="/js/config.js"></script>
+  <script type="module" crossorigin src="/js/index-B1B4SHGw.js"></script>
+  <link rel="stylesheet" crossorigin href="/css/app.css">
 </head>
 <body>
-<main class="narrow wb">
-  <h1>OPD booking for a family member</h1>
-  <p class="small muted">परिवार के सदस्य के लिए OPD बुकिंग · Text only · No medical history is shown here.</p>
-  <div class="wb-emg">
-    <span>Emergency (chest pain, breathing trouble, fainting, heavy bleeding)?</span>
-    <a href="tel:108">Dial 108 Now</a>
-  </div>
-
-  <form id="f-phone" class="panel stack" data-testid="web-phone-form">
-    <div>
-      <div class="wb-step">Step 1 of 2 · फ़ोन सत्यापन</div>
-      <div class="field"><label for="phone">Mobile number <span class="wb-hint">(10-digit Indian mobile / मोबाइल नंबर)</span></label>
-        <input id="phone" type="tel" inputmode="tel" maxlength="14" required autocomplete="tel" data-testid="web-phone" placeholder="98765 43210"></div>
-    </div>
-    <div id="phone-err" class="alert bad" hidden></div>
-    <button class="btn primary big" data-testid="web-otp-btn">Send OTP / ओटीपी भेजें</button>
-  </form>
-
-  <form id="f-book" class="panel stack" hidden data-testid="web-book-form">
-    <div class="wb-step">Step 2 of 2 · मरीज़ की जानकारी</div>
-    <div class="row" style="align-items:stretch">
-      <div id="otp-banner" class="alert warn grow" hidden data-testid="otp-banner"></div>
-      <button type="button" id="btn-fill-otp" class="btn small" hidden>Auto-fill</button>
-    </div>
-    <div class="field"><label for="otp">4-digit OTP <span class="wb-hint">(ओटीपी)</span></label>
-      <input id="otp" inputmode="numeric" pattern="\d{4}" maxlength="4" required data-testid="web-otp" placeholder="4 digits"></div>
-    <div class="field"><label for="name">Patient name <span class="wb-hint">(मरीज़ का नाम)</span></label>
-      <input id="name" type="text" maxlength="80" required data-testid="web-name" placeholder="e.g. Sunita Devi"></div>
-    <div class="row">
-      <div class="grow"><label for="age">Age <span class="wb-hint">(उम्र)</span></label><input id="age" type="number" min="0" max="120" required data-testid="web-age"></div>
-      <div class="grow"><label for="gender">Gender <span class="wb-hint">(लिंग)</span></label><select id="gender"><option value="">—</option><option value="F">Female / महिला</option><option value="M">Male / पुरुष</option><option value="O">Other / अन्य</option></select></div>
-    </div>
-    <div class="field"><label for="complaint">What is the problem? <span class="wb-hint">(तकलीफ़ — हिंदी या English में लिखें)</span></label>
-      <textarea id="complaint" maxlength="1000" required data-testid="web-complaint" placeholder="e.g. Mother has had knee pain for 3 days / माँ को 3 दिन से घुटने में दर्द है"></textarea></div>
-    <div class="field"><label for="duration">Since when? <span class="wb-hint">(कब से?)</span></label>
-      <select id="duration"><option value="">—</option><option value="today">Since today / आज से</option><option value="2_3_days">2–3 days / 2–3 दिन से</option><option value="week_plus">More than a week / एक हफ्ते से ज्यादा</option></select></div>
-    <p class="small muted" id="cutoff-note">Max 1 online booking per phone number per OPD per day. Check in at the registration counter before the cutoff time; unchecked bookings lapse.</p>
-    <div id="book-err" class="alert bad" hidden data-testid="web-error"></div>
-    <button class="btn primary big" data-testid="web-submit">Book OPD Slot / बुकिंग करें</button>
-  </form>
-
-  <section id="ok" class="panel wb-ticket stack center" hidden data-testid="web-success">
-    <span class="badge ok" style="margin:0 auto">Pre-Booked · Check in at Counter</span>
-    <div class="bignum" id="ok-ref" data-testid="web-ref" style="font-size:3rem"></div>
-    <div id="ok-opd" style="font-weight:700"></div>
-    <p class="alert info" id="ok-cutoff"></p>
-    <img id="ok-qr" class="wb-qr" alt="QR code for the queue tracker">
-    <p><a id="ok-track" class="btn primary big" data-testid="web-track-link">Open Live Queue Tracker</a></p>
-    <button class="btn" id="again">Book for someone else</button>
-  </section>
-</main>
-<div id="block" class="emergency-screen" hidden data-testid="web-108" role="alert">
-  <h1>Emergency Detected</h1>
-  <p>Dial 108 or go to the nearest Hospital Emergency Ward immediately. No OPD booking was created.</p>
-  <a class="btn huge" href="tel:108" data-testid="tel-108">Call 108 Now</a>
-  <button class="btn secondary" id="block-close">Close &amp; Start Over</button>
-</div>
-<script type="module" src="/js/pages/web.js"></script>
+  <div id="root"></div>
 </body>
 </html>

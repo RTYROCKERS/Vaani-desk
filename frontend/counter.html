@@ -1,49 +1,18 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OPD Registration Counter</title>
-<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/app.css">
-<link rel="stylesheet" href="/css/staff.css">
-<script src="/js/config.js"></script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#161b22" />
+  <meta name="referrer" content="no-referrer" />
+  <title>OPD Hub — Vaani Desk</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+  <script src="/js/config.js"></script>
+  <script type="module" crossorigin src="/js/index-B1B4SHGw.js"></script>
+  <link rel="stylesheet" crossorigin href="/css/app.css">
 </head>
 <body>
-<div id="emergencies" class="emg-strip no-print" data-testid="emergency-strip" hidden role="alert"></div>
-<main class="wrap">
-  <div class="row counter-head">
-    <div class="grow">
-      <h1>Registration counter</h1>
-      <p class="small muted">Human-in-the-loop gatekeeper — confirm OPD routing and issue numeric tokens (&lt;10 s throughput).</p>
-    </div>
-    <input type="search" id="q-filter" class="counter-filter" placeholder="Filter ref #, name, phone…" aria-label="Filter queue">
-    <button class="btn" id="btn-sound" title="Browsers need one click before alarm sounds can play">Enable alarm sound</button>
-    <button class="btn warn" id="btn-backfill" data-testid="btn-backfill">Paper backfill</button>
-  </div>
-  <div class="counter-grid">
-    <section class="panel">
-      <div class="tabs" role="tablist">
-        <button class="tab" role="tab" data-tab="drafts" aria-selected="true" data-testid="tab-drafts">Kiosk Drafts <span class="count" id="c-drafts">0</span></button>
-        <button class="tab" role="tab" data-tab="prebooked" aria-selected="false" data-testid="tab-prebooked">Web &amp; Phone Check-In <span class="count" id="c-prebooked">0</span></button>
-        <button class="tab" role="tab" data-tab="escalated" aria-selected="false" data-testid="tab-escalated">Escalated Callbacks <span class="count" id="c-escalated">0</span></button>
-      </div>
-      <div id="list" class="intake-list" data-testid="intake-list"></div>
-    </section>
-    <aside class="panel stack">
-      <div>
-        <h2>Family phone lookup</h2>
-        <p class="small muted">Counter-only. Indian families share phones — select the right member before linking.</p>
-      </div>
-      <form id="f-lookup" class="row">
-        <input id="lookup-phone" type="tel" class="grow" placeholder="10-digit mobile" style="width:auto" data-testid="lookup-phone">
-        <button class="btn primary small">Search</button>
-      </form>
-      <div id="linked" class="alert info small" hidden></div>
-      <div id="lookup-res" data-testid="lookup-results"></div>
-    </aside>
-  </div>
-</main>
-<script type="module" src="/js/pages/counter.js"></script>
+  <div id="root"></div>
 </body>
 </html>

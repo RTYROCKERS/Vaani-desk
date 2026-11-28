@@ -1,5 +1,5 @@
 /* Runtime config. Defaults to same-origin when served directly by FastAPI (single-server route mode).
-   If accessed from the legacy static port :8080, falls back to :8000 on the same host. */
+   If accessed from the static / Vite dev port :8080, falls back to :8000 on the same host. */
 window.OPD_CONFIG = window.OPD_CONFIG || {};
 (function (c) {
   var host = location.hostname || "localhost";

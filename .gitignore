@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 node_modules/
+frontend/dist/
 frontend/tests/test-results/
 frontend/tests/playwright-report/
 __pycache__/

@@ -1,0 +1,1 @@
+import{j as s}from"./index-B1B4SHGw.js";import{O as a}from"./useBodyClass-DtRzo3Wr.js";function i({code:r}){var o;const n=((o=a[r])==null?void 0:o.color)||"#4ca3a8";return s.jsx("span",{"aria-hidden":"true",className:"inline-block h-[9px] w-[9px] shrink-0 rounded-full",style:{backgroundColor:n}})}export{i as O};

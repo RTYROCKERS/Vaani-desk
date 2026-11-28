@@ -1,33 +1,18 @@
 <!doctype html>
-<html lang="hi">
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
-<meta name="robots" content="noindex">
-<title>Queue Tracker</title>
-<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/app.css">
-<script src="/js/config.js"></script>
-<style>
-  .tr .panel { border-top: 5px solid var(--brand); padding: 22px 18px; border-radius: var(--radius-lg); }
-  .tr .tok { font-size: clamp(3.4rem, 16vw, 5.2rem); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
-  .tr .ahead-box { background: var(--brand-soft); border: 1px solid rgba(76, 163, 168, .3); border-radius: 12px; padding: 14px 16px; }
-  .tr .ahead-box.turn { background: var(--ok-bg); border-color: var(--ok-border); }
-  .tr .ahead { font-size: clamp(1.4rem, 6vw, 2.1rem); font-weight: 800; color: var(--brand); line-height: 1.25; }
-  .tr .ahead-box.turn .ahead { color: var(--ok); }
-  .tr .way { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-weight: 600; font-size: 1rem; }
-  .tr .emg-box { background: var(--bad-solid); color: #fff; border-radius: 14px; padding: 20px 16px; }
-  .tr .emg-box h2 { color: #fff; font-size: 1.5rem; margin-bottom: 6px; }
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#161b22" />
+  <meta name="referrer" content="no-referrer" />
+  <title>OPD Hub — Vaani Desk</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+  <script src="/js/config.js"></script>
+  <script type="module" crossorigin src="/js/index-B1B4SHGw.js"></script>
+  <link rel="stylesheet" crossorigin href="/css/app.css">
 </head>
 <body>
-<main class="narrow tr">
-  <section class="panel stack center" id="card" data-testid="track-card" aria-live="polite">
-    <p class="muted" id="loading">Loading live queue position…</p>
-  </section>
-  <p class="small muted center" style="margin-top:12px">No medical details, no personal names, and no time estimates are shown on this page. Keep this link private.</p>
-</main>
-<script type="module" src="/js/pages/track.js"></script>
+  <div id="root"></div>
 </body>
 </html>

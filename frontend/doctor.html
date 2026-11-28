@@ -1,55 +1,18 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OPD Doctor / Door Attendant</title>
-<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/app.css">
-<link rel="stylesheet" href="/css/staff.css">
-<script src="/js/config.js"></script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#161b22" />
+  <meta name="referrer" content="no-referrer" />
+  <title>OPD Hub — Vaani Desk</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+  <script src="/js/config.js"></script>
+  <script type="module" crossorigin src="/js/index-B1B4SHGw.js"></script>
+  <link rel="stylesheet" crossorigin href="/css/app.css">
 </head>
 <body>
-<main class="wrap">
-  <div class="doc-head" id="doc-head">
-    <select id="opd" aria-label="OPD" data-testid="doctor-opd"></select>
-    <span class="seg" id="status" role="group" aria-label="Doctor status">
-      <button class="IN_OPD" data-status="IN_OPD" data-testid="status-IN_OPD">In OPD</button>
-      <button class="ON_BREAK" data-status="ON_BREAK" data-testid="status-ON_BREAK">On Break</button>
-      <button class="CLOSED" data-status="CLOSED" data-testid="status-CLOSED">Closed</button>
-    </span>
-    <span class="grow"></span>
-    <span class="small muted num" id="done-count"></span>
-  </div>
-  <div class="doc-grid">
-    <section class="panel active-card" data-testid="active-card">
-      <div id="active"></div>
-      <div class="doc-actions">
-        <button class="btn primary huge" id="btn-next" data-testid="btn-call-next" title="Shortcut: N">Call Next</button>
-        <button class="btn ok big" id="btn-complete" data-testid="btn-complete">Completed</button>
-        <button class="btn warn big" id="btn-absent" data-testid="btn-absent">Mark Absent</button>
-        <button class="btn big" id="btn-refer" data-testid="btn-refer">Refer / Next Stop</button>
-      </div>
-    </section>
-    <aside class="stack">
-      <section class="panel">
-        <div class="panel-head">
-          <h2 style="margin:0">Waiting (call order)</h2>
-          <span class="badge grey num" id="waiting-count">0</span>
-        </div>
-        <div id="waiting" class="chips" data-testid="waiting"></div>
-        <p class="small muted" style="margin-top:10px">★ Priority (1:1) · ⓑ Pre-booked · ↪ Referral (2 walk-in : 1 booked)</p>
-      </section>
-      <section class="panel">
-        <div class="panel-head">
-          <h2 style="margin:0">Absent</h2>
-          <span class="badge grey num" id="absent-count">0</span>
-        </div>
-        <div id="absent" data-testid="absent"></div>
-      </section>
-    </aside>
-  </div>
-</main>
-<script type="module" src="/js/pages/doctor.js"></script>
+  <div id="root"></div>
 </body>
 </html>

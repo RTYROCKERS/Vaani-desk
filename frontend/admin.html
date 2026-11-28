@@ -1,48 +1,18 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OPD Superintendent Dashboard</title>
-<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/app.css">
-<link rel="stylesheet" href="/css/staff.css">
-<script src="/js/config.js"></script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#161b22" />
+  <meta name="referrer" content="no-referrer" />
+  <title>OPD Hub — Vaani Desk</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+  <script src="/js/config.js"></script>
+  <script type="module" crossorigin src="/js/index-B1B4SHGw.js"></script>
+  <link rel="stylesheet" crossorigin href="/css/app.css">
 </head>
 <body>
-<main class="wrap stack">
-  <div class="row">
-    <div class="grow">
-      <h1>Superintendent analytics</h1>
-      <p class="small muted">Live operational pulse — wait times measured strictly from counter check-in.</p>
-    </div>
-    <span class="badge grey num" id="updated">Loading…</span>
-  </div>
-  <section class="kpis" id="kpis" data-testid="kpis"></section>
-  <section class="panel">
-    <div class="panel-head">
-      <h2 style="margin:0">Live queue depth per OPD</h2>
-      <div class="legend-row" style="margin:0">
-        <span><i style="background:#62a0d8"></i>Waiting</span>
-        <span><i style="background:#9b82d6"></i>In consult</span>
-        <span><i style="background:#e2b354"></i>Absent</span>
-        <span><i style="background:#5ac48d"></i>Completed</span>
-      </div>
-    </div>
-    <div id="depth" data-testid="depth"></div>
-    <p class="small muted" id="wait-note" style="margin-top:8px"></p>
-  </section>
-  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(310px,1fr))">
-    <section class="panel"><h2>Channel split</h2><div id="channels"></div></section>
-    <section class="panel"><h2>Red-flag casualty alerts</h2><div id="redflags"></div></section>
-    <section class="panel" data-testid="override"><h2>Clerk override rate</h2><div id="override"></div></section>
-    <section class="panel stack" data-testid="retention">
-      <h2>Data retention &amp; AI health</h2>
-      <div id="retention"></div>
-      <div><button class="btn warn" id="btn-purge" data-testid="btn-purge">Run purge job now</button></div>
-    </section>
-  </div>
-</main>
-<script type="module" src="/js/pages/admin.js"></script>
+  <div id="root"></div>
 </body>
 </html>

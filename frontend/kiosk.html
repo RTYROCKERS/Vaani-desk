@@ -1,122 +1,18 @@
 <!doctype html>
-<html lang="hi">
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<meta name="theme-color" content="#161b22">
-<title>OPD Kiosk — सहायता डेस्क</title>
-<link rel="manifest" href="/manifest.json">
-<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/app.css">
-<link rel="stylesheet" href="/css/kiosk.css">
-<script src="/js/config.js"></script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#161b22" />
+  <meta name="referrer" content="no-referrer" />
+  <title>OPD Hub — Vaani Desk</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+  <script src="/js/config.js"></script>
+  <script type="module" crossorigin src="/js/index-B1B4SHGw.js"></script>
+  <link rel="stylesheet" crossorigin href="/css/app.css">
 </head>
-<body class="kiosk">
-<main class="narrow k-main">
-  <div id="sim" class="row k-sim"></div>
-
-  <div class="k-topbar" id="k-topbar">
-    <nav class="k-steps" aria-label="Registration steps">
-      <div class="k-stepper active" data-step="0"><span class="num-dot">1</span><span>सहमति</span></div>
-      <div class="k-stepper" data-step="1"><span class="num-dot">2</span><span>तकलीफ</span></div>
-      <div class="k-stepper" data-step="2"><span class="num-dot">3</span><span>सवाल</span></div>
-      <div class="k-stepper" data-step="3"><span class="num-dot">4</span><span>पुष्टि</span></div>
-    </nav>
-    <button class="btn small ghost" data-restart title="Start over for a new patient">↺ नया मरीज़</button>
-  </div>
-
-  <!-- 0. consent -->
-  <section id="s-consent" class="k-step panel stack center" data-testid="step-consent">
-    <div class="k-hero-ic" id="ic-shield" aria-hidden="true"></div>
-    <h1>नमस्ते — OPD सहायता डेस्क</h1>
-    <div class="k-consent-box stack">
-      <p class="k-lead" id="consent-hi">आपकी आवाज़ और जानकारी सिर्फ इलाज के लिए रखी जाएगी, 30 दिन में डिलीट हो जाएगी।</p>
-      <p class="muted small" id="consent-en">Your voice and details are kept only for your treatment and automatically deleted after 30 days. You may also go directly to the counter without recording.</p>
-    </div>
-    <button class="btn ok huge" id="btn-consent" data-testid="btn-consent"><span>हाँ, शुरू करें</span><small>Yes, start (Voice / Assisted)</small></button>
-    <button class="btn huge" id="btn-noconsent" data-testid="btn-noconsent"><span>बिना रिकॉर्डिंग काउंटर जाएं</span><small>Go to Counter without recording — care is never refused</small></button>
-  </section>
-
-  <!-- no consent -->
-  <section id="s-noconsent" class="k-step panel stack center" hidden data-testid="step-noconsent">
-    <div class="k-hero-ic" id="ic-counter" aria-hidden="true"></div>
-    <h1>कृपया सीधे काउंटर 1 पर जाएं</h1>
-    <p class="k-lead">रिकॉर्डिंग के बिना भी आपका पूरा इलाज होगा।</p>
-    <p class="muted">Please go directly to Counter 1. You will receive full medical care even without voice recording.</p>
-    <button class="btn big" id="btn-tap-only" data-testid="btn-tap-only">बिना आवाज़ — सिर्फ बटन से भरें · Tap-only (no recording)</button>
-    <button class="btn primary big" data-restart>नया मरीज़ / New patient</button>
-  </section>
-
-  <!-- 1. complaint -->
-  <section id="s-speak" class="k-step panel stack center" hidden data-testid="step-speak">
-    <h1>अपनी तकलीफ बताइए</h1>
-    <p class="k-lead muted">बटन दबाकर बोलें, फिर छोड़ें · Hold to speak, then release</p>
-    <div class="ptt-wrap">
-      <button class="ptt" id="btn-ptt" data-testid="btn-ptt" aria-label="Push to talk"><span id="ptt-ic" aria-hidden="true"></span><span id="ptt-label">दबाकर बोलें</span></button>
-    </div>
-    <div id="stt-badge" class="badge grey" hidden data-testid="stt-badge"></div>
-    <div class="k-vol-box">
-      <label for="complaint" class="k-left">या लिखें / Volunteer text entry (हिंदी या English):</label>
-      <textarea id="complaint" data-testid="kiosk-complaint" placeholder="जैसे: घुटने में तीन दिन से दर्द है · e.g. Knee pain for 3 days"></textarea>
-    </div>
-    <div id="rf-preview" class="alert bad" hidden>आपातकालीन लक्षण मिले — तुरंत जाँच की जा रही है · Red-flag symptoms detected.</div>
-    <button class="btn primary huge" id="btn-speak-next" data-testid="btn-speak-next"><span>आगे / Next</span><small>Continue to quick questions</small></button>
-  </section>
-
-  <!-- 2. closed questions -->
-  <section id="s-q" class="k-step panel stack center" hidden data-testid="step-question">
-    <div class="k-q-bar">
-      <button class="btn small" id="btn-q-back">← पिछला / Back</button>
-      <span class="badge info num" id="q-progress"></span>
-      <button class="btn small" id="btn-q-repeat">दोबारा सुनें</button>
-    </div>
-    <h1 id="q-text"></h1>
-    <p class="muted" id="q-en"></p>
-    <div id="q-options" class="k-options"></div>
-  </section>
-
-  <!-- 3. demographics -->
-  <section id="s-demo" class="k-step panel stack" hidden data-testid="step-demographics">
-    <h1 class="center">मरीज़ की जानकारी / Patient details</h1>
-    <p class="muted small center">Optional for walk-ins — age 60+ automatically suggests the Priority lane.</p>
-    <div class="field"><label for="p-name">नाम / Name</label><input type="text" id="p-name" data-testid="kiosk-name" autocomplete="off" maxlength="80" placeholder="e.g. Ramkali Devi"></div>
-    <div class="row">
-      <div class="field grow"><label for="p-age">उम्र / Age (years)</label><input type="number" id="p-age" data-testid="kiosk-age" min="0" max="120" inputmode="numeric" placeholder="e.g. 62"></div>
-      <div class="field grow"><label for="p-phone">फ़ोन (वैकल्पिक) / Phone</label><input type="tel" id="p-phone" data-testid="kiosk-phone" inputmode="tel" maxlength="14" placeholder="10-digit mobile"></div>
-    </div>
-    <div id="age-hint" class="alert info small" hidden>★ Senior citizen (60+) — Priority lane will be suggested at the counter.</div>
-    <button class="btn primary huge" id="btn-demo-next" data-testid="btn-demo-next"><span>आगे / Next</span><small>Review &amp; confirm</small></button>
-  </section>
-
-  <!-- 4. read-back -->
-  <section id="s-readback" class="k-step panel stack center" hidden data-testid="step-readback">
-    <h1>क्या यह सही है? / Is this correct?</h1>
-    <div class="k-readback-card stack" id="readback-text" data-testid="readback-text"></div>
-    <button class="btn ok huge" id="btn-submit" data-testid="btn-submit"><span>सही है — काउंटर पर भेजें</span><small>Confirm &amp; send draft to Counter 1</small></button>
-    <button class="btn big" id="btn-redo">↺ दोबारा बताएं / Edit</button>
-  </section>
-
-  <!-- 5. done -->
-  <section id="s-done" class="k-step panel stack center" hidden data-testid="step-done">
-    <p class="k-lead muted">आपका रेफ़रेंस नंबर / Your reference number</p>
-    <div class="k-ticket">
-      <div class="bignum k-ref" id="ref-number" data-testid="ref-number"></div>
-    </div>
-    <p class="k-lead" id="done-text"></p>
-    <p class="muted" id="done-en"></p>
-    <p id="dup-warn" class="alert warn" hidden>Same patient already registered today — counter clerk will verify.</p>
-    <button class="btn primary huge" data-restart data-testid="btn-new"><span>नया मरीज़ / New patient</span><small>Clear screen for next patient</small></button>
-  </section>
-</main>
-
-<div id="s-emergency" class="emergency-screen" hidden data-testid="kiosk-emergency" role="alert">
-  <div id="emg-ic" class="flash" aria-hidden="true"></div>
-  <h1>यह इमरजेंसी हो सकती है · Emergency Detected</h1>
-  <p id="emg-text">कृपया तुरंत इमरजेंसी वार्ड जाइए, यहाँ के स्टाफ आपकी मदद करेंगे।</p>
-  <p id="emg-en">This may be an emergency. Please go to the Emergency Ward immediately — hospital staff here will help you.</p>
-  <p class="small" style="opacity:.9">Counter staff have received an immediate Casualty Alert. No OPD token was created.</p>
-  <button class="btn big" data-restart>नया मरीज़ / New patient</button>
-</div>
-<script type="module" src="/js/pages/kiosk.js"></script>
+<body>
+  <div id="root"></div>
 </body>
 </html>
