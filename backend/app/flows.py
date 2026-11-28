@@ -30,7 +30,7 @@ def _ms(t0: float) -> int:
 
 
 def track_url(hub: Hub, slug: str) -> str:
-    return f"{hub.settings.frontend_base_url.rstrip('/')}/track.html?s={slug}"
+    return f"{hub.settings.frontend_base_url.rstrip('/')}/track/{slug}"
 
 
 def _trig(intake: dict[str, Any]) -> str:
@@ -115,7 +115,8 @@ async def kiosk_submit(hub: Hub, body: Any) -> dict[str, Any]:
     if intake["status"] == sm.EMERGENCY:
         await _emergency(hub, intake, "KIOSK", rules_ms)
         return {"status": sm.EMERGENCY, "emergency": True, "ref_code": intake["ref_code"],
-                "speak": {"text_hinglish": qs.PROMPTS["kiosk_emergency"], "text_hi": qs.PROMPTS["kiosk_emergency_hi"]},
+                "speak": {"text_hinglish": qs.PROMPTS["kiosk_emergency"], "text_hi": qs.PROMPTS["kiosk_emergency_hi"],
+                          "text_en": qs.PROMPTS["kiosk_emergency_en"]},
                 "rules_latency_ms": rules_ms}
     await hub.bus.publish("pipeline_step", "KIOSK", "RULES",
                           f"[/kiosk] Rules passed ({rules_ms} ms) → Draft {intake['ref_code']} pushed to /counter "
@@ -194,14 +195,16 @@ async def call_audio(hub: Hub, data: bytes, *, intake_id: int | None, call_token
     if intake["status"] == sm.EMERGENCY:
         await _emergency(hub, intake, "PHONE", ms)
         return {"intake_id": intake["id"], "call_token": secret, "emergency": True, "status": sm.EMERGENCY,
-                "speak": {"text_hinglish": qs.PROMPTS["call_emergency"], "text_hi": qs.PROMPTS["call_emergency_hi"]},
+                "speak": {"text_hinglish": qs.PROMPTS["call_emergency"], "text_hi": qs.PROMPTS["call_emergency_hi"],
+                          "text_en": qs.PROMPTS["call_emergency_en"]},
                 "action": "DIAL_108"}
     rb = qs.readback(stt.text, {}, intake["patient_age"])["text_hinglish"] if stt.text else \
         "Maaf kijiye, awaaz saaf nahi aayi."
     return {"intake_id": intake["id"], "call_token": secret, "emergency": False, "status": intake["status"],
             "transcript": stt.text, "confidence": stt.confidence, "engine": stt.engine,
             "speak": {"text_hinglish": qs.call_confirm_prompt(rb),
-                      "text_hi": qs.call_confirm_prompt_hi(stt.text, intake["patient_age"])}, "expect_dtmf": ["1", "2", "0"],
+                      "text_hi": qs.call_confirm_prompt_hi(stt.text, intake["patient_age"]),
+                      "text_en": qs.call_confirm_prompt_en(stt.text, intake["patient_age"])}, "expect_dtmf": ["1", "2", "0"],
             "retry_count": intake["retry_count"]}
 
 
@@ -234,7 +237,8 @@ async def call_dtmf(hub: Hub, *, intake_id: int, call_token: str, digit: str) ->
         return {"status": sm.PRE_BOOKED, "ref_code": intake["ref_code"], "checkin_cutoff_at": intake["checkin_cutoff_at"],
                 "track_slug": intake["track_slug"], "track_url": track_url(hub, intake["track_slug"]),
                 "speak": {"text_hinglish": qs.call_booked(intake["ref_code"], cutoff),
-                          "text_hi": qs.call_booked_hi(intake["ref_code"], cutoff)}, "hangup": True}
+                          "text_hi": qs.call_booked_hi(intake["ref_code"], cutoff),
+                          "text_en": qs.call_booked_en(intake["ref_code"], cutoff)}, "hangup": True}
     if intake["status"] == sm.ESCALATED:
         await hub.bus.publish("pipeline_step", "PHONE", "COUNTER",
                               f"[/call] {intake['ref_code']} → Manual escalation (callback list, audio attached)",
@@ -243,10 +247,12 @@ async def call_dtmf(hub: Hub, *, intake_id: int, call_token: str, digit: str) ->
         await _queue_changed(hub, None, "escalated")
         hub.llm.schedule(intake_id)
         return {"status": sm.ESCALATED, "ref_code": intake["ref_code"],
-                "speak": {"text_hinglish": qs.PROMPTS["call_escalated"], "text_hi": qs.PROMPTS["call_escalated_hi"]},
+                "speak": {"text_hinglish": qs.PROMPTS["call_escalated"], "text_hi": qs.PROMPTS["call_escalated_hi"],
+                          "text_en": qs.PROMPTS["call_escalated_en"]},
                 "hangup": True}
     return {"status": intake["status"], "retry_count": intake["retry_count"], "record_again": True,
-            "speak": {"text_hinglish": qs.PROMPTS["call_retry"], "text_hi": qs.PROMPTS["call_retry_hi"]}}
+            "speak": {"text_hinglish": qs.PROMPTS["call_retry"], "text_hi": qs.PROMPTS["call_retry_hi"],
+                      "text_en": qs.PROMPTS["call_retry_en"]}}
 
 
 # --------------------------------------------------------------------------- web booking

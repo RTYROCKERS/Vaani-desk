@@ -45,8 +45,9 @@ class Settings(BaseSettings):
     max_audio_bytes: int = 5 * 1024 * 1024
 
     # Web / security
-    allowed_origins: str = "http://localhost:8080,http://127.0.0.1:8080,http://localhost:8000"
-    frontend_base_url: str = "http://localhost:8080"
+    frontend_dir: Path | None = None     # defaults to ../frontend (repo root) or ./frontend (container)
+    allowed_origins: str = "http://localhost:8000,http://127.0.0.1:8000,http://localhost:8080,http://127.0.0.1:8080"
+    frontend_base_url: str = "http://localhost:8000"
     staff_pin: str = ""                  # required in production; empty => staff auth disabled outside production
     demo_otp_visible: bool = True        # show simulated OTP in API response (no SMS provider)
     enable_docs: bool = True
@@ -71,6 +72,15 @@ class Settings(BaseSettings):
     @property
     def resolved_audio_dir(self) -> Path:
         return self.audio_dir or (self.data_dir / "audio")
+
+    @property
+    def resolved_frontend_dir(self) -> Path | None:
+        if self.frontend_dir is not None:
+            return self.frontend_dir if self.frontend_dir.is_dir() else None
+        for cand in (BACKEND_DIR.parent / "frontend", BACKEND_DIR / "frontend"):
+            if cand.is_dir():
+                return cand
+        return None
 
     @property
     def origins(self) -> list[str]:

@@ -11,7 +11,12 @@ export function h(tag, attrs = {}, ...children) {
     if (v === null || v === undefined || v === false) continue;
     if (k === "class") el.className = v;
     else if (k === "dataset") Object.assign(el.dataset, v);
-    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k === "style" && typeof v === "object") {
+      for (const [sk, sv] of Object.entries(v)) {
+        if (sk.startsWith("--")) el.style.setProperty(sk, sv);
+        else el.style[sk] = sv;
+      }
+    }
     else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
     else if (k === "text") el.textContent = v;
     else if (v === true) el.setAttribute(k, "");
@@ -51,12 +56,59 @@ export function modal(title, body, { onClose, wide = false } = {}) {
   const close = () => { back.remove(); document.removeEventListener("keydown", esc); onClose && onClose(); };
   const esc = (e) => { if (e.key === "Escape") close(); };
   const box = h("div", { class: "modal", role: "dialog", "aria-modal": "true", style: wide ? { maxWidth: "900px" } : null },
-    h("header", {}, h("h2", {}, title), h("button", { class: "btn ghost no-print", "aria-label": "Close", onclick: close }, "✕")),
+    h("header", {}, h("h2", {}, title), h("button", { class: "btn ghost small no-print", "aria-label": "Close", onclick: close }, "✕")),
     body);
   const back = h("div", { class: "modal-back", onclick: (e) => { if (e.target === back) close(); } }, box);
   document.body.append(back);
   document.addEventListener("keydown", esc);
   return { el: box, close };
+}
+
+// ---------------------------------------------------------------- OPD wayfinding helpers
+
+export const OPD_COLORS = {
+  MED: { color: "#62a0d8", bg: "rgba(98, 160, 216, .14)", line: "Blue Line" },
+  ORTHO: { color: "#5ac48d", bg: "rgba(90, 196, 141, .14)", line: "Green Line" },
+  ENT: { color: "#e2b354", bg: "rgba(226, 179, 84, .14)", line: "Yellow Line" },
+  GYN: { color: "#d978a0", bg: "rgba(217, 120, 160, .14)", line: "Pink Line" },
+  PAED: { color: "#e08b55", bg: "rgba(224, 139, 85, .14)", line: "Orange Line" },
+};
+
+export function opdDot(code) {
+  const c = (OPD_COLORS[code] && OPD_COLORS[code].color) || "#4ca3a8";
+  return h("span", { class: "opd-dot", style: { background: c }, "aria-hidden": "true" });
+}
+
+export function opdPill(code, label) {
+  return h("span", { class: `opd-pill opd-${code}` }, opdDot(code), label || code);
+}
+
+// ---------------------------------------------------------------- human-readable labels & structured chips
+
+export const PRIORITY_LABELS = {
+  SENIOR_60_PLUS: "Senior 60+",
+  PREGNANT: "Pregnant",
+  DISABLED: "Disabled",
+  NEXT_DAY_REFERRAL: "Next-Day Priority",
+};
+export const CHANNEL_LABELS = {
+  KIOSK: "Walk-in Kiosk",
+  PHONE: "Phone IVR",
+  WEB: "Family Web",
+  MANUAL: "Paper Backfill",
+};
+export const RULE_SOURCE_LABELS = {
+  RAW_RULES: "Raw Text Rules (Pass 1)",
+  LLM_RULES: "AI Brief Rules (Pass 2)",
+  BOTH: "Both Passes",
+};
+export function fmtPriority(code) { return PRIORITY_LABELS[code] || code || ""; }
+
+/** Structured key-value chip for scannable facts instead of dot-separated run-on text. */
+export function kvChip(label, value, cls = "") {
+  return h("div", { class: `kv-chip ${cls}`.trim() },
+    h("span", { class: "kv-k" }, label),
+    h("span", { class: "kv-v" }, value));
 }
 
 // ---------------------------------------------------------------- feature badges
@@ -81,8 +133,8 @@ export function featureBadge(name, value) {
 }
 export function featureRows(features = {}) {
   return Object.keys(FEATURE_LABELS).map((k) =>
-    h("div", { class: "row", style: { justifyContent: "space-between", padding: "4px 0" } },
-      h("span", {}, FEATURE_LABELS[k]), featureBadge(k, features[k])));
+    h("div", { class: "row", style: { justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--line)" } },
+      h("span", { class: "small" }, FEATURE_LABELS[k]), featureBadge(k, features[k])));
 }
 
 /** Small inline "demo simulation" pill for patient screens when a feature is simulated. */
@@ -112,28 +164,45 @@ export async function ensureStaff(cfg) {
     window.__opdAuthHook = true;
     window.addEventListener("opd:auth-required", debounce(() => { setPin(""); promptPin().then(() => location.reload()); }, 200));
   }
-  if (getPin()) return true;
+  if (getPin()) { showSignOut(); return true; }
   await promptPin();
+  showSignOut();
   return true;
+}
+
+function showSignOut() {
+  const sb = document.getElementById("statusbar");
+  if (!sb || sb.querySelector("[data-signout]") || !getPin()) return;
+  const btn = h("button", {
+    class: "sb-link", "data-signout": "1", title: "Clear staff PIN from this browser tab",
+    onclick: () => { setPin(""); location.reload(); },
+  }, "Sign out");
+  sb.append(btn);
 }
 
 let pinPromise = null;
 function promptPin() {
   if (pinPromise) return pinPromise; // one login dialog at a time
   pinPromise = new Promise((resolve) => {
-    const input = h("input", { type: "password", inputmode: "numeric", autocomplete: "current-password", id: "pin-input",
-      "data-testid": "pin-input", "aria-label": "Staff PIN" });
-    const msg = h("p", { class: "muted small" }, "Enter the staff PIN. It is kept only in this browser tab (sessionStorage).");
+    const input = h("input", {
+      type: "password", inputmode: "numeric", autocomplete: "current-password", id: "pin-input",
+      "data-testid": "pin-input", "aria-label": "Staff PIN", placeholder: "Enter staff PIN",
+    });
+    const msg = h("p", { class: "muted small" }, "Enter the staff PIN. It stays only in this browser tab (sessionStorage).");
     const submit = async (e) => {
       e.preventDefault();
       try {
         await api("/api/auth/check", { method: "POST", json: { pin: input.value } });
         setPin(input.value); m.close(); pinPromise = null; resolve(true);
-      } catch (err) { msg.textContent = err.status === 429 ? "Too many wrong PINs — wait 5 minutes." : "Wrong PIN"; msg.className = "alert bad"; }
+      } catch (err) {
+        msg.textContent = err.status === 429 ? "Too many wrong PINs — wait 5 minutes." : "Wrong PIN — try again.";
+        msg.className = "alert bad";
+        input.select();
+      }
     };
     const m = modal("Staff login", h("form", { onsubmit: submit, class: "stack" },
-      msg, h("label", { for: "pin-input" }, "Staff PIN"), input,
-      h("button", { class: "btn primary big", type: "submit", "data-testid": "pin-submit" }, "Login")));
+      msg, h("div", { class: "field" }, h("label", { for: "pin-input" }, "Staff PIN"), input),
+      h("button", { class: "btn primary big", type: "submit", "data-testid": "pin-submit" }, "Unlock staff console")));
     setTimeout(() => input.focus(), 50);
   });
   return pinPromise;

@@ -22,6 +22,9 @@ def lan_ip() -> str:
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "8000"))
     ip = lan_ip()
-    print(f"\n  OPD Intake & Flow Hub API\n  local:  http://127.0.0.1:{port}\n  LAN:    http://{ip}:{port}"
-          f"\n  health: http://{ip}:{port}/readyz\n  docs:   http://{ip}:{port}/docs\n")
+    print(f"\n  OPD Intake & Flow Hub (Single-Server Route Mode)\n"
+          f"  Control Centre: http://127.0.0.1:{port}/\n"
+          f"  Routes:         /kiosk  /call  /web  /counter  /doctor  /display  /track/<slug>  /admin\n"
+          f"  LAN:            http://{ip}:{port}/\n"
+          f"  Health:         http://{ip}:{port}/readyz\n  API Docs:       http://{ip}:{port}/docs\n")
     uvicorn.run("app.main:create_app", factory=True, host="0.0.0.0", port=port, proxy_headers=True)

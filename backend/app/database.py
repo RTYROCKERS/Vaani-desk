@@ -155,11 +155,11 @@ CREATE TABLE IF NOT EXISTS meta (
 
 # code, name_en, name_hi, room, wayfinding_hi, line colour, token base
 OPD_SEED = [
-    ("MED", "General Medicine", "सामान्य चिकित्सा", "11", "Neeli Line (Blue Line) pakad kar jayein", "blue", 101),
-    ("ORTHO", "Orthopaedics", "हड्डी रोग", "12", "Hari Line (Green Line) pakad kar jayein", "green", 201),
-    ("ENT", "ENT", "कान, नाक, गला", "14", "Peeli Line (Yellow Line) pakad kar jayein", "yellow", 301),
-    ("GYN", "Gynaecology", "स्त्री रोग", "15", "Gulabi Line (Pink Line) pakad kar jayein", "pink", 401),
-    ("PAED", "Paediatrics", "बाल रोग", "16", "Narangi Line (Orange Line) pakad kar jayein", "orange", 501),
+    ("MED", "General Medicine", "सामान्य चिकित्सा", "11", "नीली लाइन पकड़कर जाएं · Follow the Blue Line", "blue", 101),
+    ("ORTHO", "Orthopaedics", "हड्डी रोग", "12", "हरी लाइन पकड़कर जाएं · Follow the Green Line", "green", 201),
+    ("ENT", "ENT", "कान, नाक, गला", "14", "पीली लाइन पकड़कर जाएं · Follow the Yellow Line", "yellow", 301),
+    ("GYN", "Gynaecology", "स्त्री रोग", "15", "गुलाबी लाइन पकड़कर जाएं · Follow the Pink Line", "pink", 401),
+    ("PAED", "Paediatrics", "बाल रोग", "16", "नारंगी लाइन पकड़कर जाएं · Follow the Orange Line", "orange", 501),
 ]
 OPD_CODES = tuple(o[0] for o in OPD_SEED)
 

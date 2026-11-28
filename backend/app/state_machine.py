@@ -317,9 +317,19 @@ def _upsert_patient(conn: sqlite3.Connection, intake: dict[str, Any], patient_id
 
 def issue_token(conn: sqlite3.Connection, settings: Settings, *, intake_id: int, patient_id: int | None, opd_code: str,
                 bucket: str, priority_reason: str | None, slug: str | None = None, parent_token_id: int | None = None,
-                referral_depth: int = 0, referral_note: str | None = None) -> dict[str, Any]:
+                referral_depth: int = 0, referral_note: str | None = None,
+                token_number: int | None = None) -> dict[str, Any]:
     opd = get_opd(conn, opd_code)
-    number = _next_number(conn, opd_code)
+    if token_number is not None:
+        dup = conn.execute("SELECT 1 FROM tokens WHERE opd_code=? AND service_date=? AND token_number=? LIMIT 1",
+                           (opd_code, _today(), token_number)).fetchone()
+        if dup:
+            raise DomainError("duplicate_token", f"Token {token_number} already exists in {opd_code} today", 409)
+        number = int(token_number)
+        if number >= int(opd["next_token_seq"]):
+            conn.execute("UPDATE opd_config SET next_token_seq=? WHERE code=?", (number + 1, opd_code))
+    else:
+        number = _next_number(conn, opd_code)
     cur = conn.execute(
         """INSERT INTO tokens (token_number, track_slug, intake_id, patient_id, opd_code, room_number, queue_bucket,
            priority_reason, queue_position, status, referral_depth, parent_token_id, referral_note, service_date,
@@ -333,7 +343,7 @@ def issue_token(conn: sqlite3.Connection, settings: Settings, *, intake_id: int,
 def confirm_intake(conn: sqlite3.Connection, settings: Settings, intake_id: int, *, final_opd: str | None = None,
                    priority_reason: str | None = None, clerk_note: str | None = None, patient_name: str | None = None,
                    patient_age: int | None = None, gender: str | None = None,
-                   patient_id: int | None = None) -> dict[str, Any]:
+                   patient_id: int | None = None, token_number: int | None = None) -> dict[str, Any]:
     intake = get_intake(conn, intake_id)
     if intake["status"] == EMERGENCY:
         raise DomainError("emergency", "Red-flag intake: route to Casualty, never to an OPD queue", 409)
@@ -363,7 +373,7 @@ def confirm_intake(conn: sqlite3.Connection, settings: Settings, intake_id: int,
                  (name, age, gender, intake_id))
     pid = _upsert_patient(conn, get_intake(conn, intake_id), patient_id)
     token = issue_token(conn, settings, intake_id=intake_id, patient_id=pid, opd_code=opd_code, bucket=bucket,
-                        priority_reason=priority_reason, slug=intake["track_slug"])
+                        priority_reason=priority_reason, slug=intake["track_slug"], token_number=token_number)
     overridden = int(intake["suggested_opd"] is not None and opd_code != intake["suggested_opd"])
     conn.execute("UPDATE intakes SET status=?, final_opd=?, opd_overridden=?, confirmed_at=?, clerk_note=?, "
                  "patient_id=? WHERE id=?",
@@ -399,10 +409,7 @@ def backfill(conn: sqlite3.Connection, settings: Settings, *, opd_code: str, nam
         return {"emergency": True, "intake": intake}
     conn.execute("UPDATE intakes SET suggested_opd=? WHERE id=?", (opd_code, intake["id"]))
     token = confirm_intake(conn, settings, intake["id"], final_opd=opd_code, priority_reason=priority_reason,
-                           clerk_note=clerk_note or "Paper token backfill")
-    if paper_token_number:
-        conn.execute("UPDATE tokens SET token_number=? WHERE id=?", (paper_token_number, token["id"]))
-        token["token_number"] = paper_token_number
+                           clerk_note=clerk_note or "Paper token backfill", token_number=paper_token_number)
     return {"emergency": False, "intake": get_intake(conn, intake["id"]), "token": token}
 
 
@@ -607,30 +614,63 @@ def apply_llm_result(conn: sqlite3.Connection, intake_id: int, *, status: str, s
 # --------------------------------------------------------------------------- read models
 
 
+PRIORITY_LABELS: dict[str, str] = {
+    "SENIOR_60_PLUS": "Senior 60+",
+    "PREGNANT": "Pregnant",
+    "DISABLED": "Disabled",
+    "NEXT_DAY_REFERRAL": "Next-Day Priority",
+}
+
+
 def _brief(intake: dict[str, Any], token: dict[str, Any] | None = None) -> dict[str, Any]:
     answers = _loads(intake["answers_json"], {})
     summary = _loads(intake["llm_summary_json"], None)
-    facts = []
-    if summary and summary.get("duration"):
-        facts.append(summary["duration"])
-    elif answers.get("duration"):
-        facts.append(qs.DURATION_LABELS.get(answers["duration"], answers["duration"]))
+    fact_items: list[dict[str, str]] = []
+    seen_facts: set[tuple[str, str]] = set()
+
+    def add_fact(label: str, value: str) -> None:
+        v = str(value).strip()
+        if not v:
+            return
+        sig = (label.lower(), v.lower())
+        if sig not in seen_facts:
+            seen_facts.add(sig)
+            fact_items.append({"label": label, "value": v})
+
+    dur = (summary.get("duration") if summary else "") or qs.DURATION_LABELS.get(answers.get("duration", ""), answers.get("duration", ""))
+    if dur:
+        add_fact("Duration", dur)
+    for item in qs.answers_items(answers):
+        if item["key"] not in ("category", "duration"):
+            add_fact(item["label"], item["value"])
     if summary:
-        facts += summary.get("key_details", [])[:3]
+        for d in summary.get("key_details", [])[:3]:
+            if ":" in d:
+                k, v = d.split(":", 1)
+                add_fact(qs.QUESTION_LABELS.get(k.strip().lower(), k.strip()), v.strip())
+            elif d.lower().startswith("age "):
+                continue  # age added cleanly below
+            else:
+                add_fact("Detail", d)
     if intake["patient_age"] is not None:
-        facts.append(f"Age {intake['patient_age']}")
-    if token and token.get("priority_reason"):
-        facts.append(f"Priority: {token['priority_reason']}")
+        add_fact("Age", f"{intake['patient_age']} years")
+    if token and token.get("priority_reason") and token["priority_reason"] != "NONE":
+        add_fact("Priority", PRIORITY_LABELS.get(token["priority_reason"], token["priority_reason"]))
     if token and token.get("referral_note"):
-        facts.append(f"Referral note: {token['referral_note']}")
+        add_fact("Referral Note", token["referral_note"])
+
     flags = list(summary.get("flags", [])) if summary else []
-    line3 = (summary.get("chief_complaint", "") if summary else "") or "Brief drafting…"
-    if flags:
-        line3 = f"{line3} · Flags: {', '.join(flags)}"
+    chief = (summary.get("chief_complaint", "") if summary else "") or "Brief drafting…"
+    line3 = f"{chief} · Flags: {', '.join(flags)}" if flags else chief
+    raw = intake["raw_transcript"] or ""
     return {
         "disclaimer": "Draft from patient intake — not verified clinical history.",
-        "line1_patient_said": f'Patient said: "{intake["raw_transcript"]}"' if intake["raw_transcript"] else "Patient said: (no voice/text captured)",
-        "line2_facts": " · ".join(dict.fromkeys(f for f in facts if f)),
+        "raw_quote": raw,
+        "line1_patient_said": f'Patient said: "{raw}"' if raw else "Patient said: (no voice/text captured)",
+        "facts": fact_items,
+        "line2_facts": " · ".join(f"{f['label']}: {f['value']}" for f in fact_items),
+        "summary": chief,
+        "flags": flags,
         "line3_brief": line3,
         "llm_status": intake["llm_status"],
     }
@@ -644,6 +684,7 @@ def intake_card(intake: dict[str, Any], settings: Settings) -> dict[str, Any]:
         "id": intake["id"], "ref_code": intake["ref_code"], "source": intake["source"], "status": intake["status"],
         "patient_name": intake["patient_name"], "patient_age": intake["patient_age"], "gender": intake["gender"],
         "phone": intake["phone"], "raw_transcript": intake["raw_transcript"], "answers": answers,
+        "answers_items": qs.answers_items(answers),
         "answers_text": qs.answers_text(answers), "suggested_opd": intake["suggested_opd"],
         "needs_review": bool(intake["needs_review"]), "stt_confidence": conf,
         "is_red_flag": bool(intake["is_red_flag"]), "red_flag_source": intake["red_flag_source"],
@@ -743,6 +784,7 @@ def resolve_track(conn: sqlite3.Connection, slug: str) -> dict[str, Any] | None:
                 "doctor_status": opd["doctor_status"], "patients_ahead": None,
                 "checkin_cutoff_at": intake["checkin_cutoff_at"], "next_stops": [], "referral": None}
     origin = t
+    chain = [t]
     seen = {t["id"]}
     while True:
         child = row(conn.execute("SELECT * FROM tokens WHERE parent_token_id=? ORDER BY id DESC LIMIT 1", (t["id"],)).fetchone())
@@ -750,6 +792,7 @@ def resolve_track(conn: sqlite3.Connection, slug: str) -> dict[str, Any] | None:
             break
         seen.add(child["id"])
         t = child
+        chain.append(t)
     opd = get_opd(conn, t["opd_code"])
     ahead = None
     if t["status"] == WAITING:
@@ -758,7 +801,7 @@ def resolve_track(conn: sqlite3.Connection, slug: str) -> dict[str, Any] | None:
     elif t["status"] in ACTIVE_TOKEN:
         ahead = 0
     markers = []
-    for tok in {origin["id"]: origin, t["id"]: t}.values():
+    for tok in chain:
         markers += [m for m in _loads(tok["next_stop_markers"], []) if m not in markers]
     referral = None
     if t["id"] != origin["id"]:

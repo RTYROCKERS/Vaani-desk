@@ -21,6 +21,7 @@ from .services.tts_service import TtsCache
 class Runtime:
     demo_mode: bool
     outage: bool = False
+    boot_id: str = field(default_factory=lambda: secrets.token_hex(6))
     announce_seq: int = 0
     announcements: deque = field(default_factory=lambda: deque(maxlen=50))
     # Last AI-box health probe: (monotonic time, {"stt": bool, "tts": bool, "llm": bool} or None if unreachable)

@@ -32,6 +32,8 @@ ROUTING: dict[str, frozenset[str]] = {
     "mode_toggle": ALL,
 }
 MAX_CLIENTS = 500
+STAFF_RESERVE = 50
+PRIORITY_ROLES = STAFF_ROLES | frozenset({"display", "monitor"})
 SEND_TIMEOUT_S = 2.0
 
 
@@ -44,6 +46,32 @@ class EventBus:
     # ------------------------------------------------------------------ presence
     def total(self) -> int:
         return sum(len(s) for s in self.clients.values())
+
+    def can_accept(self, role: str) -> bool:
+        """Reserve headroom for staff, lobby display and monitor so patient trackers cannot lock them out."""
+        limit = MAX_CLIENTS if role in PRIORITY_ROLES else max(1, MAX_CLIENTS - STAFF_RESERVE)
+        return self.total() < limit
+
+    def hydrate_recent(self, limit: int = 100) -> None:
+        """Re-populate recent ticker events from SQLite after a backend restart."""
+        try:
+            with self.db.read() as conn:
+                rows = conn.execute(
+                    "SELECT channel, stage, severity, message, latency_ms, meta_json, created_at "
+                    "FROM system_events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            self.recent.clear()
+            for r in reversed(rows):
+                try:
+                    meta = json.loads(r["meta_json"] or "{}")
+                except ValueError:
+                    meta = {}
+                etype = meta.pop("type", "event_log")
+                self.recent.append({
+                    "type": etype, "channel": r["channel"], "stage": r["stage"], "severity": r["severity"],
+                    "latency_ms": r["latency_ms"], "message": r["message"], "payload": meta, "ts": r["created_at"],
+                })
+        except Exception:
+            log.exception("event hydrate failed")
 
     def presence(self) -> dict[str, int]:
         return {r: len(s) for r, s in self.clients.items()}

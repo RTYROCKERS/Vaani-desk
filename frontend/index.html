@@ -4,60 +4,79 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OPD Hub — Control Centre</title>
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="css/app.css">
-<link rel="stylesheet" href="css/control.css">
-<script src="js/config.js"></script>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/control.css">
+<script src="/js/config.js"></script>
 </head>
 <body>
 <main class="wrap cc" id="app">
   <div class="row cc-head">
     <div class="grow">
       <h1>OPD Intake &amp; Flow Hub — Server Control Centre</h1>
-      <p class="muted small">Live pipeline · stations · event bus. Synthetic demo data only — humans confirm every routing and token decision.</p>
+      <p class="muted small">Unified local-first intake, safety-escalation, and queue hub. Synthetic demo data only — humans confirm every routing and token decision.</p>
     </div>
     <span class="badge grey" id="mode-badge" data-testid="mode-badge">…</span>
   </div>
 
+  <!-- Demo & Ops Toolbar -->
+  <section class="panel cc-toolbar-panel">
+    <div class="toolbar" data-testid="demo-toolbar">
+      <button class="btn small" id="btn-reset" data-testid="btn-reset">Reset Demo DB</button>
+      <select id="scenario" aria-label="Scenario" data-testid="scenario-select"><option value="">Inject scenario…</option></select>
+      <button class="btn primary small" id="btn-inject" data-testid="btn-inject">Inject</button>
+      <button class="btn warn small" id="btn-outage" data-testid="btn-outage">Simulate Server Outage</button>
+      <button class="btn small" id="btn-mode" data-testid="btn-mode">Toggle Fast Demo Mode</button>
+      <button class="btn small" id="btn-split" data-testid="btn-split">Peek / Open Split Frame</button>
+    </div>
+  </section>
+
   <section class="cc-grid">
     <!-- Panel A: pipeline -->
     <section class="panel cc-pipeline" aria-labelledby="pipe-h">
-      <h2 id="pipe-h">Live pipeline</h2>
-      <svg id="pipeline" viewBox="0 0 900 330" role="img" aria-label="Pipeline: kiosk, call and web intake to STT, rules, token or casualty router, LLM brief and TTS queue">
+      <div class="panel-head">
+        <h2 id="pipe-h" style="margin:0">Live pipeline</h2>
+        <div class="row" style="gap:6px">
+          <span class="badge ok">pass</span>
+          <span class="badge warn">async / escalated</span>
+          <span class="badge bad">emergency blocked</span>
+        </div>
+      </div>
+      <svg id="pipeline" viewBox="0 0 905 330" role="img" aria-label="Pipeline: kiosk, call and web intake to STT, rules, token or casualty router, LLM brief and TTS queue">
         <defs>
           <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-            <path d="M0,0 L10,5 L0,10 z" fill="#8a9aa6"/></marker>
+            <path d="M0,0 L10,5 L0,10 z" fill="#5e6b7c"/></marker>
         </defs>
-        <g class="edges" stroke="#8a9aa6" stroke-width="2" fill="none" marker-end="url(#arr)">
+        <g class="edges" stroke="#5e6b7c" stroke-width="1.75" fill="none" marker-end="url(#arr)">
           <path d="M150,55 C200,55 200,120 240,135"/>
           <path d="M150,165 L240,165"/>
           <path d="M150,275 C330,275 380,220 430,190"/>
           <path d="M380,165 L430,165"/>
           <path d="M570,165 L620,165"/>
-          <path d="M760,150 C790,110 790,95 800,80" />
-          <path d="M760,180 C790,220 790,235 800,250" />
+          <path d="M760,150 C785,112 785,95 795,85"/>
+          <path d="M760,180 C785,218 785,235 795,245"/>
         </g>
-        <g class="node" id="n-kiosk" data-node="kiosk"><rect x="10" y="25" width="140" height="60" rx="10"/><text x="80" y="52">Kiosk Voice</text><text class="lat" x="80" y="72"></text></g>
-        <g class="node" id="n-call" data-node="call"><rect x="10" y="135" width="140" height="60" rx="10"/><text x="80" y="162">Call 8 kHz IVR</text><text class="lat" x="80" y="182"></text></g>
-        <g class="node" id="n-web" data-node="web"><rect x="10" y="245" width="140" height="60" rx="10"/><text x="80" y="272">Web Text</text><text class="lat" x="80" y="292"></text></g>
-        <g class="node" id="n-stt" data-node="stt"><rect x="240" y="135" width="140" height="60" rx="10"/><text x="310" y="162">faster-whisper STT</text><text class="lat" x="310" y="182"></text></g>
-        <g class="node" id="n-rules" data-node="rules"><rect x="430" y="135" width="140" height="60" rx="10"/><text x="500" y="158">Raw-text Red-Flag</text><text x="500" y="172" class="sub">&amp; Routing Rules</text><text class="lat" x="500" y="188"></text></g>
-        <g class="node" id="n-router" data-node="router"><rect x="620" y="135" width="140" height="60" rx="10"/><text x="690" y="162">Token / Casualty</text><text class="lat" x="690" y="182"></text></g>
-        <g class="node" id="n-llm" data-node="llm"><rect x="760" y="25" width="135" height="60" rx="10"/><text x="827" y="52">Async Ollama Brief</text><text class="lat" x="827" y="72"></text></g>
-        <g class="node" id="n-tts" data-node="tts"><rect x="760" y="245" width="135" height="60" rx="10"/><text x="827" y="268">Serialized Hindi</text><text x="827" y="282" class="sub">TTS Queue</text><text class="lat" x="827" y="298"></text></g>
+        <g class="node" id="n-kiosk" data-node="kiosk"><rect x="10" y="25" width="140" height="60" rx="12"/><text x="80" y="51">Kiosk Voice</text><text class="lat" x="80" y="71"></text></g>
+        <g class="node" id="n-call" data-node="call"><rect x="10" y="135" width="140" height="60" rx="12"/><text x="80" y="161">Call 8 kHz IVR</text><text class="lat" x="80" y="181"></text></g>
+        <g class="node" id="n-web" data-node="web"><rect x="10" y="245" width="140" height="60" rx="12"/><text x="80" y="271">Web Text</text><text class="lat" x="80" y="291"></text></g>
+        <g class="node" id="n-stt" data-node="stt"><rect x="240" y="135" width="140" height="60" rx="12"/><text x="310" y="161">faster-whisper STT</text><text class="lat" x="310" y="181"></text></g>
+        <g class="node" id="n-rules" data-node="rules"><rect x="430" y="135" width="140" height="60" rx="12"/><text x="500" y="156">Raw-text Red-Flag</text><text x="500" y="171" class="sub">&amp; Routing Rules</text><text class="lat" x="500" y="187"></text></g>
+        <g class="node" id="n-router" data-node="router"><rect x="620" y="135" width="140" height="60" rx="12"/><text x="690" y="161">Token / Casualty</text><text class="lat" x="690" y="181"></text></g>
+        <g class="node" id="n-llm" data-node="llm"><rect x="760" y="25" width="138" height="60" rx="12"/><text x="829" y="51">Async Ollama Brief</text><text class="lat" x="829" y="71"></text></g>
+        <g class="node" id="n-tts" data-node="tts"><rect x="760" y="245" width="138" height="60" rx="12"/><text x="829" y="266">Serialized Hindi</text><text x="829" y="281" class="sub">TTS Queue</text><text class="lat" x="829" y="297"></text></g>
       </svg>
-      <p class="small muted legend"><span class="badge ok">pass</span> <span class="badge warn">async / escalated</span> <span class="badge bad">emergency blocked</span></p>
     </section>
 
-    <!-- Panel C: ticker + toolbar -->
+    <!-- Panel C: event ticker -->
     <section class="panel cc-ticker" aria-labelledby="tick-h">
-      <h2 id="tick-h">Event ticker</h2>
-      <div class="toolbar" data-testid="demo-toolbar">
-        <button class="btn" id="btn-reset" data-testid="btn-reset">Reset Demo DB</button>
-        <select id="scenario" aria-label="Scenario" data-testid="scenario-select"><option value="">Inject scenario…</option></select>
-        <button class="btn primary" id="btn-inject" data-testid="btn-inject">Inject</button>
-        <button class="btn warn" id="btn-outage" data-testid="btn-outage">Simulate Server Outage</button>
-        <button class="btn" id="btn-mode" data-testid="btn-mode">Toggle Fast Demo Mode</button>
+      <div class="panel-head">
+        <h2 id="tick-h" style="margin:0">Event ticker</h2>
+        <div class="tick-filters" id="tick-filters">
+          <button class="btn small active" data-tf="ALL">All</button>
+          <button class="btn small" data-tf="ALERT">Alerts</button>
+          <button class="btn small" data-tf="QUEUE">Queue</button>
+          <button class="btn small" data-tf="AI">AI</button>
+        </div>
       </div>
       <ol id="ticker" class="ticker" data-testid="ticker" aria-live="polite"></ol>
     </section>
@@ -66,12 +85,12 @@
     <section class="panel cc-features" aria-labelledby="feat-h" data-testid="feature-panel">
       <h2 id="feat-h">Feature status</h2>
       <div id="features"><p class="muted">Loading /api/config…</p></div>
-      <p class="small muted" id="feat-note">No working keys are needed. Anything that would need a key or endpoint runs as a clearly labelled demo simulation.</p>
+      <p class="small muted" id="feat-note" style="margin-top:8px">No working keys are needed. Anything requiring a key or external endpoint runs as a clearly labelled demo simulation.</p>
     </section>
 
     <!-- Panel B: stations -->
     <section class="panel cc-stations" aria-labelledby="st-h">
-      <h2 id="st-h">Stations <button class="btn small" id="btn-split" data-testid="btn-split">Peek / Open Split Frame</button></h2>
+      <h2 id="st-h">Connected stations</h2>
       <div class="cards" id="stations"></div>
     </section>
   </section>
@@ -82,11 +101,14 @@
     <strong>Split frame</strong>
     <select id="split-left" aria-label="Left frame"></select>
     <select id="split-right" aria-label="Right frame"></select>
+    <button class="btn small" data-preset="/kiosk|/counter">Kiosk + Counter</button>
+    <button class="btn small" data-preset="/counter|/doctor">Counter + Doctor</button>
+    <button class="btn small" data-preset="/doctor|/display">Doctor + TV</button>
     <span class="grow"></span>
-    <button class="btn" id="split-close">Close</button>
+    <button class="btn small" id="split-close">Close</button>
   </div>
   <div class="split-frames"><iframe id="frame-left" title="Left preview" allow="microphone; autoplay"></iframe><iframe id="frame-right" title="Right preview" allow="microphone; autoplay"></iframe></div>
 </aside>
-<script type="module" src="js/pages/control.js"></script>
+<script type="module" src="/js/pages/control.js"></script>
 </body>
 </html>

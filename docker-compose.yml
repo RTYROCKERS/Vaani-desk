@@ -18,12 +18,14 @@ services:
       DEMO_MODE: ${DEMO_MODE:-true}
       AI_BASE_URL: ${AI_BASE_URL:-}             # empty => no AI box, deterministic fallbacks
       STAFF_PIN: ${STAFF_PIN:-}                 # empty => staff screens open (development only)
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
-      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8080}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:8080,http://127.0.0.1:8080}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8000}
       DEMO_OTP_VISIBLE: ${DEMO_OTP_VISIBLE:-true}
       DATA_DIR: /data
+      FRONTEND_DIR: /app/frontend
     volumes:
       - opd-data:/data
+      - ./frontend:/app/frontend:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"]
       interval: 5s

@@ -15,7 +15,8 @@ def display_state(request: Request):
     hub = get_hub(request)
     with hub.tx() as conn:
         boards = sm.display_state(conn)
-    return {"boards": boards, "last_announcement_seq": hub.runtime.announce_seq, "outage": hub.runtime.outage}
+    return {"boards": boards, "last_announcement_seq": hub.runtime.announce_seq,
+            "boot_id": hub.runtime.boot_id, "outage": hub.runtime.outage}
 
 
 @router.get("/display/announcements")

@@ -12,12 +12,13 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import clock, logging_setup
 from .config import Settings, get_settings
 from .hub import Hub
-from .routers import admin_api, counter_api, demo_api, display_api, doctor_api, intake_api, system, ws
+from .routers import admin_api, counter_api, demo_api, display_api, doctor_api, intake_api, pages, system, ws
 from .services import retention_worker
 from .services.llm_worker import LlmWorker
 from .state_machine import DomainError
@@ -41,6 +42,7 @@ def create_app(settings: Settings | None = None, ai: Any | None = None) -> FastA
         if settings.is_production and not settings.staff_pin:
             log.warning("STAFF_PIN not set: staff endpoints will return 503 until it is configured")
         hub.db.init()
+        hub.bus.hydrate_recent()
         settings.resolved_audio_dir.mkdir(parents=True, exist_ok=True)
         hub.llm = LlmWorker(hub)
         with hub.tx() as conn:  # crash recovery: briefs that never finished
@@ -90,9 +92,12 @@ def create_app(settings: Settings | None = None, ai: Any | None = None) -> FastA
         response.headers["X-Request-ID"] = rid
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
-        response.headers.setdefault("X-Frame-Options", "DENY")
         if request.url.path.startswith("/api/"):
+            response.headers.setdefault("X-Frame-Options", "DENY")
             response.headers.setdefault("Cache-Control", "no-store")
+        else:
+            response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+            response.headers.setdefault("Permissions-Policy", "microphone=(self), camera=(), geolocation=()")
         if request.url.path not in ("/healthz",):
             # path only — never query strings (may carry PINs/slugs) or bodies (patient words)
             log.info("request", extra={"request_id": rid, "method": request.method, "path": _redact(request.url.path),
@@ -117,14 +122,22 @@ def create_app(settings: Settings | None = None, ai: Any | None = None) -> FastA
         return _err(422, "validation_error", "Invalid request", request, details=errors)
 
     for r in (system.router, intake_api.router, counter_api.router, doctor_api.router, display_api.router,
-              admin_api.router, demo_api.router, ws.router):
+              admin_api.router, demo_api.router, ws.router, pages.router):
         app.include_router(r)
+    fdir = settings.resolved_frontend_dir
+    if fdir:
+        for asset in ("css", "js", "icons"):
+            sub = fdir / asset
+            if sub.is_dir():
+                app.mount(f"/{asset}", StaticFiles(directory=str(sub)), name=f"static-{asset}")
     return app
 
 
 def _redact(path: str) -> str:
     if path.startswith("/api/track/"):
         return "/api/track/<slug>"
+    if path.startswith("/track/"):
+        return "/track/<slug>"
     return path
 
 

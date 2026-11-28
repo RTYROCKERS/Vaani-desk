@@ -18,9 +18,10 @@ export function mountStatusBar(title, { home = true } = {}) {
   if (bar()) return;
   const sb = document.createElement("div");
   sb.id = "statusbar"; sb.className = "statusbar no-print";
-  sb.innerHTML = `<span class="title"></span><span class="spacer"></span>
-    <span data-testid="server-status"><span class="dot"></span><span class="label">Connecting…</span></span>
-    ${home ? '<a href="./index.html" title="Control centre">⌂ Control centre</a>' : ""}`;
+  sb.innerHTML = `<span class="brand-mark"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#4ca3a8"/><path d="M27 14h10v13h13v10H37v13H27V37H14V27h13z" fill="#0c1719"/></svg><span class="title"></span></span>
+    <span class="spacer"></span>
+    <span class="conn-pill" data-testid="server-status"><span class="dot"></span><span class="label">Connecting…</span></span>
+    ${home ? '<a class="sb-link" href="/" title="Control centre">Control centre</a>' : ""}`;
   sb.querySelector(".title").textContent = title;
   const banner = document.createElement("div");
   banner.id = "offline-banner"; banner.className = "offline-banner no-print"; banner.hidden = true;
@@ -35,7 +36,7 @@ function render() {
   const sb = bar();
   if (sb) {
     const dot = sb.querySelector(".dot"), label = sb.querySelector(".label");
-    dot.className = "dot " + (state.online && !state.outage ? "on" : "off");
+    dot.className = "dot " + (state.online && !state.outage ? "on" : state.reconnecting && !state.outage ? "warn" : "off");
     label.textContent = state.outage ? "Simulated outage" : state.online ? "Server Online"
       : state.reconnecting ? "Reconnecting…" : "Server Offline";
   }

@@ -24,7 +24,7 @@ async def ws_endpoint(ws: WebSocket, role: str):
     if origin and origin.rstrip("/") not in hub.settings.origins:
         await ws.close(code=4403)
         return
-    if hub.bus.total() >= MAX_CLIENTS:
+    if not hub.bus.can_accept(role):
         await ws.close(code=4429)
         return
     if role in STAFF_ROLES:
@@ -38,8 +38,8 @@ async def ws_endpoint(ws: WebSocket, role: str):
     try:
         await ws.send_text(json.dumps({
             "type": "hello", "channel": "SYSTEM", "stage": "QUEUE", "severity": "INFO", "message": f"connected as {role}",
-            "payload": {"role": role, "outage": hub.runtime.outage, "demo_mode": hub.runtime.demo_mode,
-                        "presence": hub.bus.presence()}}))
+            "payload": {"role": role, "boot_id": hub.runtime.boot_id, "outage": hub.runtime.outage,
+                        "demo_mode": hub.runtime.demo_mode, "presence": hub.bus.presence()}}))
         while True:
             try:
                 msg = await asyncio.wait_for(ws.receive_text(), IDLE_TIMEOUT_S)

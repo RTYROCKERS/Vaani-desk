@@ -33,7 +33,7 @@ test("control centre renders with feature-status badges and live connection", as
 });
 
 test("web red flag is blocked and shows the 108 screen", async ({ page }) => {
-  await page.goto("/web.html");
+  await page.goto("/web");
   await page.getByTestId("web-phone").fill(randPhone());
   await page.getByTestId("web-otp-btn").click();
   const banner = page.getByTestId("otp-banner");
@@ -51,7 +51,7 @@ test("web red flag is blocked and shows the 108 screen", async ({ page }) => {
 
 test("kiosk text intake → counter confirm → doctor call next → display shows token", async ({ context }) => {
   const kiosk = await context.newPage();
-  await kiosk.goto("/kiosk.html");
+  await kiosk.goto("/kiosk");
   await kiosk.getByTestId("btn-consent").click();
   await kiosk.getByTestId("kiosk-complaint").fill("Mere ghutne mein teen din se dard hai, seedhi chadhne mein dikkat");
   await kiosk.getByTestId("btn-speak-next").click();
@@ -62,13 +62,14 @@ test("kiosk text intake → counter confirm → doctor call next → display sho
   await kiosk.getByTestId("kiosk-name").fill("Smoke Kiosk Patient");
   await kiosk.getByTestId("kiosk-age").fill("62");
   await kiosk.getByTestId("btn-demo-next").click();
-  await expect(kiosk.getByTestId("readback-text")).toContainText("Umar 62 saal");
+  await expect(kiosk.getByTestId("readback-text")).toContainText("उम्र 62 साल");
+  await expect(kiosk.getByTestId("readback-text")).toContainText("Age 62 years");
   await kiosk.getByTestId("btn-submit").click();
   await expect(kiosk.getByTestId("ref-number")).toHaveText(/^#\d+$/);
   const ref = (await kiosk.getByTestId("ref-number").textContent()).trim();
 
   const counter = await context.newPage();
-  await counter.goto("/counter.html");
+  await counter.goto("/counter");
   const card = counter.getByTestId(`card-${ref}`);
   await expect(card).toBeVisible();
   await expect(counter.getByTestId(`opd-${ref}`)).toHaveValue("ORTHO");
@@ -79,11 +80,11 @@ test("kiosk text intake → counter confirm → doctor call next → display sho
   expect(Number(token)).toBeGreaterThan(200); // ORTHO range 201…
 
   const display = await context.newPage();
-  await display.goto("/display.html");
+  await display.goto("/display");
   await expect(display.getByTestId("board-ORTHO")).toBeVisible();
 
   const doctor = await context.newPage();
-  await doctor.goto("/doctor.html?opd=ORTHO");
+  await doctor.goto("/doctor?opd=ORTHO");
   await expect(doctor.getByTestId("doctor-opd")).toHaveValue("ORTHO");
   await doctor.getByTestId("btn-call-next").click();
   await expect(doctor.getByTestId("active-token")).toHaveText(token);
@@ -100,7 +101,7 @@ test("track page (via /track/<slug>) shows N patients ahead", async ({ page, req
   const second = await mk("Smoke Ent Two");
   expect(second.emergency).toBe(false);
   await page.goto(`/track/${second.track_slug}`);
-  await expect(page).toHaveURL(/track\.html\?s=/);
+  await expect(page).toHaveURL(new RegExp(`/track/${second.track_slug}$`));
   await expect(page.getByTestId("track-ahead")).toHaveText("1 patient ahead of you");
   await expect(page.getByTestId("track-token")).toHaveText(`Token ${second.token_number}`);
   await expect(page.getByTestId("track-doctor-status")).toContainText("Doctor in OPD");
@@ -108,7 +109,7 @@ test("track page (via /track/<slug>) shows N patients ahead", async ({ page, req
 });
 
 test("/web total transfer size is under 100 KB", async ({ page }) => {
-  await page.goto("/web.html", { waitUntil: "networkidle" });
+  await page.goto("/web", { waitUntil: "networkidle" });
   await expect(page.getByTestId("server-status")).toContainText("Server Online");
   const { transfer, decoded, count } = await page.evaluate(() => {
     const all = performance.getEntriesByType("navigation").concat(performance.getEntriesByType("resource"));
@@ -121,7 +122,7 @@ test("/web total transfer size is under 100 KB", async ({ page }) => {
 });
 
 test("simulated outage shows the paper-token banner and intake is refused", async ({ page, request }) => {
-  await page.goto("/kiosk.html");
+  await page.goto("/kiosk");
   await expect(page.getByTestId("server-status")).toContainText("Server Online");
   await request.post(`${API}/api/demo/outage`, { data: { active: true } });
   try {
@@ -144,7 +145,7 @@ test("call IVR: mic and keypad work while the IVR is still speaking (barge-in)",
     window.speechSynthesis.speak = (u) => { cur = u; u._t = setTimeout(() => { cur = null; u.onend && u.onend(); }, 10000); };
     window.speechSynthesis.cancel = () => { if (cur) { clearTimeout(cur._t); const u = cur; cur = null; u.onend && u.onend(); } };
   });
-  await page.goto("/call.html");
+  await page.goto("/call");
   await page.getByTestId("btn-dial").click();
   await expect(page.getByTestId("btn-mic")).toBeEnabled({ timeout: 2000 }); // usable during the greeting
   await page.getByTestId("btn-mic").click();
