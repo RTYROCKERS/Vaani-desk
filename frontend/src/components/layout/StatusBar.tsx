@@ -19,7 +19,7 @@ export function StatusBar({ title, actions }: StatusBarProps) {
   const { user } = useAuth();
   const t = useT();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const pathname = useLocation().pathname.replace(/\/+$/, "") || "/"; // "/counter/" on static hosts
   const screens = screensFor(user);
 
   const dotCls =

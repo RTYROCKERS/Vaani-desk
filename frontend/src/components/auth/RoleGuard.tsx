@@ -15,7 +15,9 @@ export function RoleGuard({ path, children }: { path: string; children: React.Re
     return <div className="flex min-h-screen items-center justify-center bg-(--c-0f1318) text-(--c-8b949e)">{t("Loading…")}</div>;
   }
   if (!user) {
-    return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
+    // nginx / static hosts may serve /counter as /counter/: remember the clean path
+    const here = (location.pathname.replace(/\/+$/, "") || "/") + location.search;
+    return <Navigate to={`/login?next=${encodeURIComponent(here)}`} replace />;
   }
   if (!canOpen(user, screen)) {
     return (

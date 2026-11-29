@@ -54,8 +54,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!getToken()) return;
       setToken("");
       setUser(null);
-      const here = location.pathname + location.search;
-      if (!["/login", "/register", "/forgot"].includes(location.pathname)) {
+      const path = location.pathname.replace(/\/+$/, "") || "/";
+      const here = path + location.search;
+      if (!["/login", "/register", "/forgot"].includes(path)) {
         navigate(`/login?next=${encodeURIComponent(here)}`, { replace: true });
       }
     };

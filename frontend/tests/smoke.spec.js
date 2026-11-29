@@ -68,7 +68,7 @@ test("welcome: emergency without login, then log in with a demo account → role
   await page.getByTestId("sign-out").click();
   await expect(page.getByTestId("welcome-login")).toBeVisible();
   await page.goto("/counter");
-  await expect(page).toHaveURL(/\/login\?next=%2Fcounter$/);
+  await expect(page).toHaveURL(/\/login\?next=%2Fcounter$/); // also behind nginx, which serves /counter/
 });
 
 test("patient: register with WhatsApp OTP (demo) → home tiles → book for a family member → My visits", async ({ page }) => {
