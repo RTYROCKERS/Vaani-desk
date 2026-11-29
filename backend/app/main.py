@@ -31,11 +31,11 @@ def _err(status_code: int, code: str, message: str, request: Request, /, **extra
     return JSONResponse({"error": {"code": code, "message": message, "request_id": rid, **extra}}, status_code=status_code)
 
 
-def create_app(settings: Settings | None = None, ai: Any | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, ai: Any | None = None, whatsapp: Any | None = None) -> FastAPI:
     settings = settings or get_settings()
     logging_setup.configure(settings.log_level, settings.log_json)
     clock.configure(settings.timezone)
-    hub = Hub(settings, ai=ai)
+    hub = Hub(settings, ai=ai, whatsapp=whatsapp)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -72,6 +72,8 @@ def create_app(settings: Settings | None = None, ai: Any | None = None) -> FastA
                 await hub.sarvam_stt.close()
             if hasattr(hub.gemini_stt, "close"):
                 await hub.gemini_stt.close()
+            if hasattr(hub.whatsapp, "close"):
+                await hub.whatsapp.close()
             log.info("shutdown")
 
     docs = settings.enable_docs
@@ -132,7 +134,7 @@ def create_app(settings: Settings | None = None, ai: Any | None = None) -> FastA
         app.include_router(r)
     fdir = settings.resolved_frontend_dir
     if fdir:
-        for asset in ("css", "js", "icons"):
+        for asset in ("assets", "css", "js", "icons"):
             sub = fdir / asset
             if sub.is_dir():
                 app.mount(f"/{asset}", StaticFiles(directory=str(sub)), name=f"static-{asset}")

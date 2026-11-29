@@ -35,6 +35,7 @@ export default function WebBookingPage() {
   const [otpLoading, setOtpLoading] = useState(false);
 
   const [otpBanner, setOtpBanner] = useState("");
+  const [otpBannerTone, setOtpBannerTone] = useState<"warn" | "ok">("warn");
   const [lastDemoOtp, setLastDemoOtp] = useState("");
   const [otp, setOtp] = useState("");
   const [name, setName] = useState("");
@@ -76,10 +77,19 @@ export default function WebBookingPage() {
       });
       const demo = r.demo_otp || "";
       setLastDemoOtp(demo);
-      if (demo) {
-        setOtpBanner(`Demo simulation — no SMS sent (SMS key not set). Your OTP: ${demo}`);
+      if (r.whatsapp_sent) {
+        setOtpBannerTone("ok");
+        setOtpBanner("आपके WhatsApp पर 4 अंकों का OTP भेजा गया है · 4-digit OTP sent to your WhatsApp.");
+      } else if (demo) {
+        setOtpBannerTone("warn");
+        setOtpBanner(
+          r.demo_note
+            ? `${r.demo_note} Your OTP: ${demo}`
+            : `Demo simulation — no SMS/WhatsApp sent. Your OTP: ${demo}`
+        );
       } else if (features.sms_otp !== "live") {
-        setOtpBanner("Demo simulation — no SMS sent. Ask the hospital help-desk for the OTP.");
+        setOtpBannerTone("warn");
+        setOtpBanner("Demo simulation — no SMS/WhatsApp sent. Ask the hospital help-desk for the OTP.");
       } else {
         setOtpBanner("");
       }
@@ -161,12 +171,7 @@ export default function WebBookingPage() {
       setStep("success");
     } catch (e: unknown) {
       const err = e as { code?: string; message?: string };
-      if (err.code === "daily_limit") {
-        setBookErr({
-          hi: "आज इस मोबाइल नंबर से इस OPD में बुकिंग पहले ही हो चुकी है।",
-          en: "Daily limit reached: only 1 online booking per phone number per OPD per day.",
-        });
-      } else if (err.code === "invalid_otp") {
+      if (err.code === "invalid_otp") {
         setBookErr({
           hi: "ओटीपी सही नहीं है या समय समाप्त हो गया है।",
           en: `OTP problem: ${err.message}`,
@@ -355,7 +360,13 @@ export default function WebBookingPage() {
               className="flex flex-col gap-5 rounded-2xl border border-white/[0.08] bg-[#161b22] p-6"
             >
               {otpBanner && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#d8a648]/25 bg-[#d8a648]/[0.08] px-4 py-3 text-[13px] text-[#e5bc69]">
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[13px] ${
+                    otpBannerTone === "ok"
+                      ? "border-[#46b980]/30 bg-[#46b980]/[0.08] text-[#8fd3ae]"
+                      : "border-[#d8a648]/25 bg-[#d8a648]/[0.08] text-[#e5bc69]"
+                  }`}
+                >
                   <span data-testid="otp-banner">{otpBanner}</span>
                   {lastDemoOtp && (
                     <button
@@ -592,6 +603,31 @@ export default function WebBookingPage() {
                 </strong>{" "}
                 today. {success.checkin_note}
               </p>
+
+              {success.whatsapp_sent && (
+                <div
+                  data-testid="web-wa-sent"
+                  className="flex flex-col gap-1.5 rounded-xl border border-[#46b980]/30 bg-[#46b980]/[0.08] px-4 py-3"
+                >
+                  <p className="text-[14px] font-medium leading-[1.65] text-[#8fd3ae]">
+                    QR कोड और लाइव ट्रैकर लिंक आपके WhatsApp पर भेज दिया गया है।
+                  </p>
+                  <p className="text-[12.5px] text-[#8fd3ae]/85">
+                    QR code &amp; live queue tracker link sent to your WhatsApp.
+                  </p>
+                </div>
+              )}
+
+              {success.whatsapp_status === "failed" && (
+                <div className="flex flex-col gap-1.5 rounded-xl border border-[#d8a648]/25 bg-[#d8a648]/[0.08] px-4 py-3">
+                  <p className="text-[13.5px] leading-[1.6] text-[#e5bc69]">
+                    WhatsApp संदेश नहीं जा सका — कृपया स्क्रीन पर दिया QR कोड या लिंक इस्तेमाल करें।
+                  </p>
+                  <p className="text-[12.5px] text-[#e5bc69]/85">
+                    WhatsApp delivery unavailable right now — use the QR code or live tracker link here.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col items-center gap-4 border-t border-white/[0.07] pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-6">
@@ -601,7 +637,7 @@ export default function WebBookingPage() {
                 className="block h-[180px] w-[180px] rounded-xl bg-white p-2.5"
               />
               <a
-                href={success.track_url}
+                href={success.track_slug ? `/track/${success.track_slug}` : success.track_url}
                 data-testid="web-track-link"
                 className="inline-flex h-11 w-full items-center justify-center rounded-[10px] bg-[#4ca3a8] px-4 text-[14.5px] font-semibold text-[#081315] no-underline transition hover:bg-[#5bb3b8] hover:text-[#081315]"
               >

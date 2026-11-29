@@ -1,1 +1,0 @@
-import{r}from"./index-B1B4SHGw.js";function i(u,t=300){const n=r.useRef(u);n.current=u;const e=r.useRef(null);return r.useEffect(()=>()=>{e.current!==null&&window.clearTimeout(e.current)},[]),r.useCallback((...c)=>{e.current!==null&&window.clearTimeout(e.current),e.current=window.setTimeout(()=>{n.current(...c)},t)},[t])}export{i as u};

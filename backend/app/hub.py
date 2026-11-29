@@ -18,6 +18,7 @@ from .services.gemini_stt import GeminiSttClient
 from .services.groq_stt import GroqSttClient
 from .services.sarvam_stt import SarvamSttClient
 from .services.tts_service import TtsCache
+from .services.whatsapp import WhatsAppClient
 
 
 @dataclass
@@ -62,7 +63,8 @@ class RateLimiter:
 
 class Hub:
     def __init__(self, settings: Settings, ai: Any | None = None, groq_stt: Any | None = None,
-                 sarvam_stt: Any | None = None, gemini_stt: Any | None = None):
+                 sarvam_stt: Any | None = None, gemini_stt: Any | None = None,
+                 whatsapp: Any | None = None):
         self.settings = settings
         self.db = Database(settings.resolved_db_path)
         self.bus = EventBus(self.db)
@@ -86,6 +88,16 @@ class Hub:
             language=settings.groq_stt_language,
             prompt=settings.groq_stt_prompt,
             base_url=settings.groq_base_url,
+        )
+        self.whatsapp = whatsapp or WhatsAppClient(
+            settings.whatsapp_token,
+            settings.whatsapp_phone_number_id,
+            api_version=settings.whatsapp_api_version,
+            base_url=settings.whatsapp_base_url,
+            country_code=settings.whatsapp_country_code,
+            otp_template=settings.whatsapp_otp_template,
+            booking_template=settings.whatsapp_booking_template,
+            timeout_s=settings.whatsapp_timeout_s,
         )
         self.runtime = Runtime(demo_mode=settings.demo_mode)
         self.limiter = RateLimiter()

@@ -1,7 +1,7 @@
 /* Kiosk service worker: caches the static app shell only. API / WebSocket traffic is never cached
    (patient data stays on the server). */
-const CACHE = "opd-kiosk-v4";
-const SHELL = ["/kiosk", "/css/app.css", "/js/config.js", "/icons/icon.svg", "/manifest.json"];
+const CACHE = "opd-kiosk-v5";
+const SHELL = ["/kiosk", "/js/config.js", "/icons/icon.svg", "/manifest.json"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -18,8 +18,9 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
   const isStaticAsset =
     SHELL.includes(url.pathname) ||
+    url.pathname.startsWith("/assets/") ||
     url.pathname.startsWith("/js/") ||
-    url.pathname.startsWith("/css/");
+    url.pathname.startsWith("/icons/");
   e.respondWith(
     fetch(e.request)
       .then((res) => {

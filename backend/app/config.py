@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import os
 from pathlib import Path
 
+from dotenv import load_dotenv
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -53,6 +55,15 @@ class Settings(BaseSettings):
     groq_stt_language: str = ""
     groq_stt_prompt: str = ""
     groq_base_url: str = "https://api.groq.com/openai/v1"
+    # Meta WhatsApp Cloud API (optional: sends real WhatsApp OTP + booking QR PNG & tracker link)
+    whatsapp_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_api_version: str = "v21.0"
+    whatsapp_base_url: str = "https://graph.facebook.com"
+    whatsapp_country_code: str = "91"
+    whatsapp_otp_template: str = ""
+    whatsapp_booking_template: str = ""
+    whatsapp_timeout_s: float = 10.0
     llm_timeout_s: float = 8.0
     stt_timeout_s: float = 20.0
     tts_timeout_s: float = 8.0
@@ -93,7 +104,12 @@ class Settings(BaseSettings):
     def resolved_frontend_dir(self) -> Path | None:
         if self.frontend_dir is not None:
             return self.frontend_dir if self.frontend_dir.is_dir() else None
-        for cand in (BACKEND_DIR.parent / "frontend", BACKEND_DIR / "frontend"):
+        for cand in (
+            BACKEND_DIR.parent / "frontend" / "dist",
+            BACKEND_DIR / "frontend" / "dist",
+            BACKEND_DIR.parent / "frontend",
+            BACKEND_DIR / "frontend",
+        ):
             if cand.is_dir():
                 return cand
         return None
@@ -113,4 +129,7 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    if os.environ.get("APP_ENV", "").lower() != "test":
+        load_dotenv(BACKEND_DIR.parent / ".env", override=False)
+        load_dotenv(BACKEND_DIR / ".env", override=False)
     return Settings()

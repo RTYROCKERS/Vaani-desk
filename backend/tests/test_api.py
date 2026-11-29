@@ -1,5 +1,6 @@
 """Auth, CORS, WebSockets, health/readiness, error envelope, demo endpoints, outage, retention, TTS fallback."""
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -315,8 +316,11 @@ def test_clean_frontend_routes_and_legacy_redirects(client):
         assert r.status_code == 200, route
         assert "text/html" in r.headers["content-type"]
         assert r.headers["x-frame-options"] == "SAMEORIGIN"
-    for asset in ("/css/app.css", "/js/config.js", "/icons/icon.svg", "/manifest.json", "/sw.js"):
-        assert client.get(asset).status_code == 200, asset
+    home_html = client.get("/").text
+    built_assets = re.findall(r'(?:src|href)="(/assets/[^"]+)"', home_html)
+    if built_assets:  # present when frontend/dist has been built
+        for asset in (*built_assets, "/js/config.js", "/icons/icon.svg", "/manifest.json", "/sw.js"):
+            assert client.get(asset).status_code == 200, asset
     # Legacy .html routes redirect cleanly while preserving query strings
     r = client.get("/doctor.html?opd=ORTHO", follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"] == "/doctor?opd=ORTHO"

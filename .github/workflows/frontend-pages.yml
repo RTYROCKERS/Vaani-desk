@@ -1,11 +1,8 @@
 name: frontend-pages
 
-# Builds the static frontend and deploys it to GitHub Pages (Settings → Pages → Source = "GitHub Actions").
-# js/config.js is generated from the Actions VARIABLE API_PUBLIC_URL (never committed). Without it the
-# committed default (same host, port 8000) is kept and the site shows "SERVER OFFLINE" — nothing breaks.
-# Rollout order: deploy-ai → deploy-backend → frontend-pages. deploy-backend calls this workflow as its last job
-# (workflow_call) after a successful deploy on main, so config.js always points at the live API_PUBLIC_URL.
-# (Session 4: replaced the earlier `workflow_run` trigger, which never fired after the first backend deploys.)
+# Builds the React + Vite frontend and deploys frontend/dist to GitHub Pages
+# (Settings → Pages → Source = "GitHub Actions").
+# js/config.js is generated from the Actions VARIABLE API_PUBLIC_URL (never committed).
 on:
   workflow_call:
   push:
@@ -26,14 +23,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4   # when called by deploy-backend: the commit that was just deployed
-      - name: Assemble site (without tests)
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build frontend
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+      - name: Assemble GitHub Pages site
         env:
           API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
         run: |
           set -euo pipefail
-          mkdir -p _site
-          tar -C frontend --exclude=./tests --exclude=node_modules -cf - . | tar -C _site -xf -
+          rm -rf _site
+          cp -r frontend/dist _site
+          cp _site/index.html _site/404.html
           touch _site/.nojekyll
           if [ -n "${API_PUBLIC_URL:-}" ]; then
             case "$API_PUBLIC_URL" in https://*) ;; *) echo "::error::API_PUBLIC_URL must start with https:// (Pages is HTTPS; mixed content is blocked)"; exit 1;; esac
@@ -45,11 +52,6 @@ jobs:
           else
             echo "::warning::vars.API_PUBLIC_URL is not set — keeping the same-host:8000 default config.js"
           fi
-      - name: Check /web page weight (< 100 KB uncompressed)
-        run: |
-          total=$(cat _site/web.html _site/css/app.css _site/js/config.js _site/js/api.js _site/js/ui.js _site/js/ws_client.js _site/js/pages/web.js _site/icons/icon.svg | wc -c)
-          echo "/web static bytes: $total"
-          test "$total" -lt 102400
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

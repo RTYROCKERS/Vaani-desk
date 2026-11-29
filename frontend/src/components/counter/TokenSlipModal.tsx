@@ -43,7 +43,14 @@ export function TokenSlipModal({ data, onClose }: TokenSlipModalProps) {
           alt="Tracker QR"
           className="block h-[180px] w-[180px] rounded-xl bg-white p-2.5"
         />
-        <div className="break-all font-mono text-[12px] text-[#656d76]">{r.track_url}</div>
+        <a
+          href={r.track_slug ? `/track/${r.track_slug}` : r.track_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="break-all font-mono text-[12px] text-[#5bb3b8] hover:underline"
+        >
+          {r.track_url}
+        </a>
         <div className="text-[12px] text-[#656d76]">
           Issued in {r.issue_latency_ms} ms · brief {String(r.llm_status).toLowerCase()} · no time estimates
         </div>

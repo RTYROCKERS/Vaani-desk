@@ -1,1 +1,0 @@
-import{j as i}from"./index-B1B4SHGw.js";function s({visible:e,testId:t,children:r}){return e?i.jsx("div",{role:"alert","data-testid":t,className:"fixed inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-gradient-to-b from-[#9e1b1b] to-[#7d1414] p-7 text-center text-white",children:r}):null}export{s as E};

@@ -368,14 +368,15 @@ export default function CallPage() {
             "sys",
             `Booked ${r.ref_code} — check in at the counter before ${cutoff || "cutoff"}`
           );
-          if (r.track_url) {
-            appendLog("sys", "Tracker: ", undefined, r.track_url);
+          const localTrackUrl = r.track_slug ? `/track/${r.track_slug}` : r.track_url;
+          if (localTrackUrl) {
+            appendLog("sys", "Tracker: ", undefined, localTrackUrl);
           }
           setOutcome({
             kind: "PRE_BOOKED",
             refCode: r.ref_code,
             cutoff,
-            trackUrl: r.track_url,
+            trackUrl: localTrackUrl,
           });
           setStateText(`Booked ${r.ref_code}`);
         } else if (r.status === "ESCALATED" && r.ref_code) {

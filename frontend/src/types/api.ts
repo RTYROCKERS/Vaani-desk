@@ -117,6 +117,7 @@ export interface CallDtmfResponse {
   status?: string;
   ref_code?: string;
   checkin_cutoff_at?: string;
+  track_slug?: string;
   track_url?: string;
   record_again?: boolean;
   hangup?: boolean;
@@ -125,6 +126,9 @@ export interface CallDtmfResponse {
 
 export interface WebOtpResponse {
   demo_otp?: string;
+  demo_note?: string;
+  channel?: "whatsapp" | "demo" | string;
+  whatsapp_sent?: boolean;
 }
 
 export interface WebSubmitResponse {
@@ -140,7 +144,10 @@ export interface WebSubmitResponse {
   checkin_cutoff_at: string;
   checkin_note: string;
   qr_svg: string;
+  track_slug?: string;
   track_url: string;
+  whatsapp_sent?: boolean;
+  whatsapp_status?: "sent" | "failed" | "not_configured" | string;
 }
 
 export interface BriefFact {
@@ -203,6 +210,7 @@ export interface ConfirmTokenResponse {
   wayfinding_hi: string;
   priority_reason?: string;
   qr_svg: string;
+  track_slug?: string;
   track_url: string;
   issue_latency_ms: number;
   llm_status: string;

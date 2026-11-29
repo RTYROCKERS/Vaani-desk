@@ -74,7 +74,8 @@ def feature_status(hub, ai_health: dict[str, bool] | None = None) -> dict[str, s
         pin = "set"
     else:
         pin = "not_set_locked" if s.is_production else "not_set_open_demo"
-    return {**ai, "sms_otp": "demo_simulation", "staff_pin": pin, "telephony": "browser_simulator"}
+    otp_status = "live" if hub.whatsapp.enabled else "demo_simulation"
+    return {**ai, "sms_otp": otp_status, "staff_pin": pin, "telephony": "browser_simulator"}
 
 
 @router.get("/api/config")
