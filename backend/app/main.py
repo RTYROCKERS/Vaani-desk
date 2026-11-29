@@ -79,7 +79,7 @@ def create_app(settings: Settings | None = None, ai: Any | None = None) -> FastA
     app.add_middleware(GZipMiddleware, minimum_size=1024)  # low-bandwidth phones: compress JSON + static assets
     app.add_middleware(
         CORSMiddleware, allow_origins=settings.origins, allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type", "X-Staff-Pin", "X-Request-ID"],
+        allow_methods=["GET", "POST", "PUT", "OPTIONS"], allow_headers=["Content-Type", "X-Staff-Pin", "X-Request-ID"],
         expose_headers=["X-Request-ID", "X-TTS-Fallback", "X-TTS-Lang"], max_age=600)
 
     @app.middleware("http")

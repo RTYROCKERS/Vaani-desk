@@ -87,3 +87,12 @@ def test_retention_clears_old_delivery_addresses(client):
     assert out["addresses_cleared"] == 1
     with hub.db.read() as conn:
         assert conn.execute("SELECT delivery_address_json FROM pharmacy_orders").fetchone()[0] is None
+
+
+def test_cross_origin_prescription_save_passes_cors_preflight(client):
+    # GitHub Pages and the API are different origins: the browser preflights PUT with the staff PIN header
+    r = client.options("/api/doctor/token/1/prescription", headers={
+        "Origin": "https://rtyrockers.github.io", "Access-Control-Request-Method": "PUT",
+        "Access-Control-Request-Headers": "content-type,x-staff-pin"})
+    assert r.status_code == 200
+    assert "PUT" in r.headers["access-control-allow-methods"]
