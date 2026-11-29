@@ -16,15 +16,16 @@ from .models import Event
 
 log = logging.getLogger("opd.bus")
 
-ROLES = ("monitor", "counter", "doctor", "display", "track", "kiosk", "call", "web", "admin")
-STAFF_ROLES = frozenset({"counter", "doctor", "admin"})
+ROLES = ("monitor", "counter", "doctor", "pharmacy", "display", "track", "kiosk", "call", "web", "admin")
+STAFF_ROLES = frozenset({"counter", "doctor", "pharmacy", "admin"})
 ALL = frozenset(ROLES)
 
 ROUTING: dict[str, frozenset[str]] = {
     "pipeline_step": frozenset({"monitor", "counter", "doctor", "admin"}),
     "event_log": frozenset({"monitor", "counter", "admin"}),
-    "queue_update": frozenset({"monitor", "counter", "doctor", "display", "track", "admin"}),
+    "queue_update": frozenset({"monitor", "counter", "doctor", "pharmacy", "display", "track", "admin"}),
     "emergency_alert": frozenset({"monitor", "counter", "admin"}),
+    "emergency_case_update": frozenset({"counter", "admin"}),
     "display_announce": frozenset({"display", "monitor", "doctor"}),
     "llm_update": frozenset({"monitor", "counter", "doctor"}),
     "client_presence": frozenset({"monitor", "admin"}),

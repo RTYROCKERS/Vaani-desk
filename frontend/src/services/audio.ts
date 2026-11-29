@@ -120,6 +120,7 @@ export function speakBrowser(text: string, lang = "hi-IN"): Promise<void> {
     const finish = () => {
       if (!done) {
         done = true;
+        if (stopCurrent === finish) stopCurrent = null;
         resolve();
       }
     };
@@ -165,8 +166,61 @@ export function unlockAudio(): void {
   }
 }
 
-/** Stop whatever prompt is playing (server WAV or browser speech); pending speak() resolves immediately. */
-export function stopSpeaking(): void {
+// ---------------------------------------------------------------------------------------------------------------
+// Voice prompts. Every speak() gets a generation number. A newer speak() or stopSpeaking() bumps it, which
+// (a) aborts the older prompt's pending /api/tts request and (b) makes any late answer be dropped instead of
+// played. Without this, a slow TTS answer for "आपको क्या तकलीफ है?" could play several seconds after the
+// patient had already moved on.
+let speakGen = 0;
+let pendingTts: AbortController | null = null;
+
+/** text → server WAV (Blob), or null = server has no TTS, use browser speech. Small LRU. */
+const ttsCache = new Map<string, Blob | null>();
+const TTS_CACHE_MAX = 40;
+const inflight = new Map<string, Promise<Blob | null>>();
+
+function cachePut(key: string, value: Blob | null): void {
+  ttsCache.delete(key);
+  ttsCache.set(key, value);
+  while (ttsCache.size > TTS_CACHE_MAX) {
+    const oldest = ttsCache.keys().next().value;
+    if (oldest === undefined) break;
+    ttsCache.delete(oldest);
+  }
+}
+
+async function fetchTts(text: string, signal?: AbortSignal): Promise<Blob | null> {
+  const key = text.slice(0, 300);
+  if (ttsCache.has(key)) return ttsCache.get(key) ?? null;
+  let p = inflight.get(key);
+  if (!p) {
+    p = (async () => {
+      const res = await api<Response>("/api/tts", { method: "POST", json: { text: key }, raw: true, timeout: 10000 });
+      const blob = res.status === 200 ? await res.blob() : null;
+      cachePut(key, blob);
+      return blob;
+    })().finally(() => inflight.delete(key));
+    inflight.set(key, p);
+  }
+  if (!signal) return p;
+  // the shared request keeps going (it fills the cache); only this caller stops waiting
+  return Promise.race([
+    p,
+    new Promise<never>((_, reject) => {
+      if (signal.aborted) reject(new DOMException("aborted", "AbortError"));
+      signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true });
+    }),
+  ]);
+}
+
+/** Warm the cache for prompts that will be needed next (fire-and-forget, never plays anything). */
+export function prefetchSpeech(texts: Array<string | undefined | null>): void {
+  for (const t of texts) {
+    if (t) fetchTts(t).catch(() => {});
+  }
+}
+
+function haltPlayback(): void {
   try {
     if (player) player.pause();
   } catch {
@@ -184,6 +238,21 @@ export function stopSpeaking(): void {
   }
 }
 
+/** Stop whatever prompt is playing AND any prompt still being fetched; pending speak() resolves immediately. */
+export function stopSpeaking(): void {
+  speakGen++;
+  if (pendingTts) {
+    pendingTts.abort();
+    pendingTts = null;
+  }
+  haltPlayback();
+}
+
+/** True while a prompt is being fetched or played. */
+export function isSpeaking(): boolean {
+  return Boolean(stopCurrent || pendingTts);
+}
+
 export function playBlob(blob: Blob): Promise<void> {
   if (stopCurrent) {
     const prev = stopCurrent;
@@ -199,6 +268,7 @@ export function playBlob(blob: Blob): Promise<void> {
       done = true;
       a.onended = null;
       a.onerror = null;
+      if (stopCurrent === finish) stopCurrent = null;
       URL.revokeObjectURL(url);
       resolve();
     };
@@ -210,29 +280,34 @@ export function playBlob(blob: Blob): Promise<void> {
   });
 }
 
-/** POST /api/tts: WAV from Piper AI box, or 204 → Web Speech hi-IN fallback. Never throws. */
+/**
+ * Speak a prompt: WAV from the AI box (POST /api/tts, cached), or Web Speech hi-IN when the server has no TTS.
+ * Never throws. A newer speak()/stopSpeaking() cancels this one; it then resolves with "cancelled".
+ */
 export async function speak(
   text: string | undefined,
   opts: { browserText?: string; lang?: string } = {}
-): Promise<"server" | "browser" | undefined> {
+): Promise<"server" | "browser" | "cancelled" | undefined> {
   if (!text) return;
   const { browserText, lang = "hi-IN" } = opts;
+  stopSpeaking(); // one voice at a time: the newest prompt wins
+  const gen = speakGen;
+  const ctl = new AbortController();
+  pendingTts = ctl;
+  let blob: Blob | null = null;
   try {
-    const res = await api<Response>("/api/tts", {
-      method: "POST",
-      json: { text: text.slice(0, 300) },
-      raw: true,
-      timeout: 10000,
-    });
-    if (res.status === 200) {
-      await playBlob(await res.blob());
-      return "server";
-    }
+    blob = await fetchTts(text, ctl.signal);
   } catch {
-    /* fall through to browser speech */
+    blob = null; // network error / timeout → browser speech (unless cancelled, checked below)
+  }
+  if (gen !== speakGen) return "cancelled";
+  if (pendingTts === ctl) pendingTts = null;
+  if (blob) {
+    await playBlob(blob);
+    return gen === speakGen ? "server" : "cancelled";
   }
   await speakBrowser(browserText || text, lang);
-  return "browser";
+  return gen === speakGen ? "browser" : "cancelled";
 }
 
 export function micSupported(): boolean {
@@ -271,6 +346,123 @@ export async function startRecording(): Promise<RecorderHandle> {
       }),
     seconds: () => (performance.now() - t0) / 1000,
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hands-free listening for the kiosk: one shared mic stream (one permission prompt per patient), and a simple
+// energy-based voice detector: wait for the patient to start talking, stop after a short silence.
+let micStream: MediaStream | null = null;
+
+export async function ensureMic(): Promise<MediaStream> {
+  if (micStream && micStream.getAudioTracks().some((t) => t.readyState === "live")) return micStream;
+  micStream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  return micStream;
+}
+
+/** Turn the microphone off (between patients, on leaving the page). */
+export function releaseMic(): void {
+  micStream?.getTracks().forEach((t) => t.stop());
+  micStream = null;
+}
+
+export interface ListenOptions {
+  /** give up if no speech starts within this time */
+  waitForSpeechMs?: number;
+  /** stop this long after the patient stops talking */
+  silenceMs?: number;
+  /** hard cap on one utterance */
+  maxMs?: number;
+  signal?: AbortSignal;
+  /** 0..1 input level, for the on-screen meter */
+  onLevel?: (level: number) => void;
+  onSpeechStart?: () => void;
+}
+
+/** Record one utterance. Resolves with the audio, or null when nobody spoke / it was cancelled. */
+export async function listen(opts: ListenOptions = {}): Promise<Blob | null> {
+  const { waitForSpeechMs = 7000, silenceMs = 1300, maxMs = 15000, signal, onLevel, onSpeechStart } = opts;
+  if (signal?.aborted) return null;
+  const stream = await ensureMic();
+  const c = audioCtx();
+  const rec = new MediaRecorder(stream);
+  const chunks: BlobPart[] = [];
+  rec.ondataavailable = (e) => {
+    if (e.data && e.data.size) chunks.push(e.data);
+  };
+  let analyser: AnalyserNode | null = null;
+  let source: MediaStreamAudioSourceNode | null = null;
+  if (c) {
+    source = c.createMediaStreamSource(stream);
+    analyser = c.createAnalyser();
+    analyser.fftSize = 1024;
+    source.connect(analyser);
+  }
+  const buf = new Float32Array(analyser ? analyser.fftSize : 0);
+  rec.start(250);
+  const t0 = performance.now();
+  let speechAt = 0;
+  let lastLoud = 0;
+  let floor = 0.006;
+  let heard = false;
+
+  return new Promise<Blob | null>((resolve) => {
+    let done = false;
+    const finish = (keep: boolean) => {
+      if (done) return;
+      done = true;
+      window.clearInterval(timer);
+      signal?.removeEventListener("abort", onAbort);
+      try {
+        source?.disconnect();
+      } catch {
+        /* ignore */
+      }
+      onLevel?.(0);
+      rec.onstop = () => resolve(keep && heard ? new Blob(chunks, { type: rec.mimeType || "audio/webm" }) : null);
+      try {
+        rec.stop();
+      } catch {
+        resolve(null);
+      }
+    };
+    const onAbort = () => finish(false);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      let rms = 0;
+      if (analyser) {
+        analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        rms = Math.sqrt(sum / buf.length);
+      }
+      onLevel?.(Math.min(1, rms * 12));
+      if (!analyser) {
+        // no analyser available: plain fixed-length recording
+        heard = true;
+        if (now - t0 > Math.min(maxMs, 6000)) finish(true);
+        return;
+      }
+      if (!heard && now - t0 < 400) {
+        floor = Math.min(0.05, Math.max(floor, rms * 0.9)); // learn the room's background noise for a moment
+        return;
+      }
+      const loud = rms > Math.max(0.02, floor * 2.6);
+      if (loud) {
+        lastLoud = now;
+        if (!heard) {
+          heard = true;
+          speechAt = now;
+          onSpeechStart?.();
+        }
+      }
+      if (!heard && now - t0 > waitForSpeechMs) finish(false);
+      else if (heard && now - lastLoud > silenceMs && now - speechAt > 500) finish(true);
+      else if (now - t0 > maxMs) finish(true);
+    }, 60);
+  });
 }
 
 export function encodeWav(samples: Float32Array, rate: number): Blob {

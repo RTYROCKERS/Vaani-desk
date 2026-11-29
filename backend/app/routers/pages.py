@@ -4,7 +4,8 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, HTTPException, Path as FPath, Request
+from fastapi import APIRouter, HTTPException, Request
+from fastapi import Path as FPath
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from .deps import get_hub
@@ -18,6 +19,8 @@ PAGE_MAP: dict[str, str] = {
     "counter": "counter.html",
     "doctor": "doctor.html",
     "pharmacy": "pharmacy.html",
+    "emergency": "emergency.html",
+    "emergency-board": "emergency-board.html",
     "display": "display.html",
     "admin": "admin.html",
     "track": "track.html",
@@ -77,6 +80,16 @@ def doctor_page(request: Request):
 @router.get("/pharmacy")
 def pharmacy_page(request: Request):
     return _page(request, "pharmacy.html")
+
+
+@router.get("/emergency")
+def emergency_page(request: Request):
+    return _page(request, "emergency.html")
+
+
+@router.get("/emergency-board")
+def emergency_board_page(request: Request):
+    return _page(request, "emergency-board.html")
 
 
 @router.get("/display")

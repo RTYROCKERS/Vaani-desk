@@ -44,6 +44,14 @@ export function StatusBar({ title, showHome = true }: StatusBarProps) {
 
         <div className="flex-1" />
 
+        <Link
+          to="/emergency"
+          data-testid="emergency-dial-link"
+          className="inline-flex min-h-9 items-center rounded-lg border border-[#e05d5d]/50 bg-[#a62020] px-3 text-[13px] font-bold text-white no-underline transition hover:bg-[#be2626]"
+        >
+          Emergency Dial
+        </Link>
+
         <div
           data-testid="server-status"
           className="inline-flex items-center gap-2 text-[13px] font-medium text-[#8b949e]"

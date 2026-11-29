@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { appUrl } from "../../utils/base";
 import { Button } from "../common/Button";
 
 const FRAME_PAGES: Array<[string, string]> = [
@@ -99,13 +100,13 @@ export function SplitFrameDrawer({ open, onClose }: SplitFrameDrawerProps) {
 
       <div className="grid flex-1 grid-cols-1 gap-px bg-white/[0.08] min-[721px]:grid-cols-2">
         <iframe
-          src={leftSrc}
+          src={appUrl(leftSrc)}
           title="Left preview"
           allow="microphone; autoplay"
           className="h-full w-full border-0 bg-[#0f1318]"
         />
         <iframe
-          src={rightSrc}
+          src={appUrl(rightSrc)}
           title="Right preview"
           allow="microphone; autoplay"
           className="h-full w-full border-0 bg-[#0f1318]"

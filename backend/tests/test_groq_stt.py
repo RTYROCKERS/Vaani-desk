@@ -83,3 +83,67 @@ def test_kiosk_transcribe_uses_groq_and_config_reports_live(make_client):
     assert body["stt_ok"] is True
     assert body["engine"] == "groq:whisper-large-v3"
     assert body["transcript"] == "teen din se bukhar hai"
+
+
+def _post_audio(c):
+    return c.post("/api/kiosk/transcribe", files={"file": ("a.wav", wav_bytes(), "audio/wav")}, data={"consent": "true"})
+
+
+def test_groq_preferred_over_ai_box_when_both_configured(make_client):
+    from .conftest import FakeAI
+
+    def handler(req: httpx.Request):
+        return httpx.Response(200, json={"text": "pet mein dard", "segments": []})
+
+    ai = FakeAI()
+    c = make_client(ai=ai, demo_mode=False, ai_base_url="http://ai:9000", groq_api_key="gsk_x")
+    hub = c.app.state.hub
+    hub.groq_stt._client = httpx.AsyncClient(base_url=hub.groq_stt.base_url, transport=httpx.MockTransport(handler))
+    body = _post_audio(c).json()
+    assert body["engine"] == "groq:whisper-large-v3" and body["transcript"] == "pet mein dard"
+
+
+@pytest.mark.parametrize("failure", ["429", "500", "timeout", "bad_json"])
+def test_groq_failure_falls_back_to_local_whisper(make_client, failure):
+    from .conftest import FakeAI
+
+    seen = {}
+
+    def handler(req: httpx.Request):
+        seen["timeout"] = req.extensions.get("timeout", {}).get("read")
+        if failure == "timeout":
+            raise httpx.ReadTimeout("slow", request=req)
+        if failure == "bad_json":
+            return httpx.Response(200, content=b"not json")
+        return httpx.Response(int(failure), json={"error": {"message": "nope"}})
+
+    c = make_client(ai=FakeAI(), demo_mode=False, ai_base_url="http://ai:9000", groq_api_key="gsk_x")
+    hub = c.app.state.hub
+    hub.groq_stt._client = httpx.AsyncClient(base_url=hub.groq_stt.base_url, transport=httpx.MockTransport(handler))
+    body = _post_audio(c).json()
+    assert body["stt_ok"] is True
+    assert body["engine"] == "faster-whisper:base"
+    assert body["transcript"] == "ghutne mein dard"
+    # Groq gets the short cloud timeout so the local fallback still has time to answer
+    assert seen["timeout"] == hub.settings.groq_stt_timeout_s
+
+
+def test_groq_and_ai_box_both_down_never_invents_words(make_client):
+    from .conftest import FakeAI
+
+    def handler(req: httpx.Request):
+        return httpx.Response(503)
+
+    c = make_client(ai=FakeAI(mode="down"), demo_mode=False, ai_base_url="http://ai:9000", groq_api_key="gsk_x")
+    hub = c.app.state.hub
+    hub.groq_stt._client = httpx.AsyncClient(base_url=hub.groq_stt.base_url, transport=httpx.MockTransport(handler))
+    body = _post_audio(c).json()
+    assert body["stt_ok"] is False and body["transcript"] == "" and body["engine"] == "unavailable"
+
+
+def test_no_groq_key_keeps_ai_box_behaviour(make_client):
+    from .conftest import FakeAI
+
+    c = make_client(ai=FakeAI(), demo_mode=False, ai_base_url="http://ai:9000")
+    assert c.app.state.hub.groq_stt.enabled is False
+    assert _post_audio(c).json()["engine"] == "faster-whisper:base"

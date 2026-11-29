@@ -10,6 +10,9 @@ const DoctorPage = lazy(() => import("./pages/DoctorPage"));
 const DisplayPage = lazy(() => import("./pages/DisplayPage"));
 const TrackPage = lazy(() => import("./pages/TrackPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
+const PharmacyPage = lazy(() => import("./pages/PharmacyPage"));
+const EmergencyPage = lazy(() => import("./pages/EmergencyPage"));
+const EmergencyBoardPage = lazy(() => import("./pages/EmergencyBoardPage"));
 
 function LegacyHtmlRedirect({ target }: { target: string }) {
   const { search } = useLocation();
@@ -32,6 +35,9 @@ export default function App() {
         <Route path="/web" element={<WebBookingPage />} />
         <Route path="/counter" element={<CounterPage />} />
         <Route path="/doctor" element={<DoctorPage />} />
+        <Route path="/pharmacy" element={<PharmacyPage />} />
+        <Route path="/emergency" element={<EmergencyPage />} />
+        <Route path="/emergency-board" element={<EmergencyBoardPage />} />
         <Route path="/display" element={<DisplayPage />} />
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/track" element={<TrackPage />} />
@@ -44,6 +50,9 @@ export default function App() {
         <Route path="/web.html" element={<LegacyHtmlRedirect target="/web" />} />
         <Route path="/counter.html" element={<LegacyHtmlRedirect target="/counter" />} />
         <Route path="/doctor.html" element={<LegacyHtmlRedirect target="/doctor" />} />
+        <Route path="/pharmacy.html" element={<LegacyHtmlRedirect target="/pharmacy" />} />
+        <Route path="/emergency.html" element={<LegacyHtmlRedirect target="/emergency" />} />
+        <Route path="/emergency-board.html" element={<LegacyHtmlRedirect target="/emergency-board" />} />
         <Route path="/display.html" element={<LegacyHtmlRedirect target="/display" />} />
         <Route path="/admin.html" element={<LegacyHtmlRedirect target="/admin" />} />
         <Route path="/track.html" element={<TrackPage />} />

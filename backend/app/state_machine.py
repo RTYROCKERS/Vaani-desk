@@ -807,18 +807,12 @@ def resolve_track(conn: sqlite3.Connection, slug: str) -> dict[str, Any] | None:
     if t["id"] != origin["id"]:
         referral = {"from_opd": get_token(conn, t["parent_token_id"])["opd_code"], "to_opd": t["opd_code"],
                     "next_day": bool(t["is_next_day_priority"]), "note_present": bool(t["referral_note"])}
-    pharmacy = conn.execute("SELECT status,fulfilment,delivery_address_json,delivery_charge,supplied_at,grand_total FROM pharmacy_orders WHERE token_id=?", (t["id"],)).fetchone()
-    pharmacy_info = None
-    if pharmacy:
-        pharmacy_info = {"status": pharmacy["status"], "fulfilment": pharmacy["fulfilment"],
-                         "delivery_address": _loads(pharmacy["delivery_address_json"], None),
-                         "delivery_charge": pharmacy["delivery_charge"], "supplied_at": pharmacy["supplied_at"],
-                         "grand_total": pharmacy["grand_total"]}
+    from .services import pharmacy  # local import: services import state_machine
     return {"stage": t["status"], "token_number": t["token_number"] or None, "room_number": t["room_number"],
             "opd_code": t["opd_code"], "opd_name_en": opd["name_en"], "opd_name_hi": opd["name_hi"],
             "wayfinding_hi": opd["wayfinding_hi"], "doctor_status": opd["doctor_status"],
             "patients_ahead": ahead, "next_stops": markers, "referral": referral,
-            "service_date": t["service_date"], "pharmacy": pharmacy_info}
+            "service_date": t["service_date"], "pharmacy": pharmacy.public_status(conn, t["id"])}
 
 
 def admin_metrics(conn: sqlite3.Connection, settings: Settings) -> dict[str, Any]:

@@ -260,7 +260,16 @@ def call_confirm_prompt_hi(transcript: str, age: int | None) -> str:
     return f"{said} सही होने पर 1 दबाइए। गलत होने पर 2 दबाइए। स्टाफ़ कॉल बैक के लिए 0 दबाइए।"
 
 
-def kiosk_done(ref_number: str) -> dict[str, str]:
+def kiosk_done(ref_number: str, opd: dict[str, Any] | None = None) -> dict[str, str]:
+    if opd:
+        return {
+            "text_hinglish": f"Aapki takleef ke hisaab se {opd['opd_name_en']} vibhaag, kamra {opd['room_number']}. "
+                             f"Pehle Counter 1 par jakar number {ref_number} batayein.",
+            "text_hi": f"आपकी तकलीफ के हिसाब से {opd['opd_name_hi']} विभाग, कमरा {opd['room_number']}। "
+                       f"पहले काउंटर 1 पर जाकर नंबर {ref_number} बताइए।",
+            "text_en": f"Based on what you said: {opd['opd_name_en']}, room {opd['room_number']}. "
+                       f"First go to Counter 1 and share reference number #{ref_number}.",
+        }
     return {
         "text_hinglish": f"Aapki jankari counter par bhej di gayi hai. Counter 1 par jakar number {ref_number} batayein.",
         "text_hi": f"आपकी जानकारी काउंटर पर भेज दी गई है। काउंटर 1 पर जाकर नंबर {ref_number} बताइए।",

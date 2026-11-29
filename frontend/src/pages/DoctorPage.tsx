@@ -5,6 +5,7 @@ import { Button } from "../components/common/Button";
 import { KvChip } from "../components/common/KvChip";
 import { SvgIcon } from "../components/common/SvgIcon";
 import { ReferModal } from "../components/doctor/ReferModal";
+import { PrescriptionEditor } from "../components/pharmacy/PrescriptionEditor";
 import { PageShell } from "../components/layout/PageShell";
 import { OPD_COLORS } from "../constants/opd";
 import { useAuth } from "../context/AuthContext";
@@ -19,6 +20,7 @@ import type {
   DoctorStateResponse,
   DoctorStatus,
   OpdInfo,
+  PharmacyRecord,
 } from "../types/api";
 import { errText, fmtPriority } from "../utils/format";
 
@@ -62,6 +64,8 @@ export default function DoctorPage() {
   const [selectedOpd, setSelectedOpd] = useState("MED");
   const [state, setState] = useState<DoctorStateResponse | null>(null);
   const [referOpen, setReferOpen] = useState(false);
+  const [rx, setRx] = useState<PharmacyRecord | null>(null);
+  const [rxOpen, setRxOpen] = useState(false);
 
   const selectedOpdRef = useRef(selectedOpd);
   selectedOpdRef.current = selectedOpd;
@@ -199,6 +203,19 @@ export default function DoctorPage() {
   }, [canCallNext, handleCallNext, referOpen]);
 
   const active = state?.active || null;
+  const activeTokenId = active?.token_id ?? null;
+  useEffect(() => {
+    setRx(null);
+    setRxOpen(false);
+    if (activeTokenId === null) return;
+    let cancelled = false;
+    api<PharmacyRecord>(`/api/doctor/token/${activeTokenId}/prescription`)
+      .then((r) => !cancelled && setRx(r))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTokenId]);
   const nextUp = state?.waiting[0] || null;
   const col = (state && OPD_COLORS[state.opd.code]?.color) || "#4ca3a8";
   const bg = (state && OPD_COLORS[state.opd.code]?.bg) || "rgba(76, 163, 168, 0.14)";
@@ -475,6 +492,23 @@ export default function DoctorPage() {
                       </div>
                     )}
                   </div>
+                </div>
+
+                {/* Prescription → goes straight to the medicine counter (/pharmacy) */}
+                <div className="rounded-xl border border-white/[0.07] bg-[#12171e] p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="text-[13px] font-semibold text-[#c9d1d9]">
+                      Prescription{rx && rx.items.length ? ` · ${rx.items.length} medicine${rx.items.length > 1 ? "s" : ""}` : ""}
+                    </div>
+                    <Button size="small" data-testid="btn-rx" onClick={() => setRxOpen((v) => !v)}>
+                      {rxOpen ? "Hide" : rx && rx.items.length ? "View / edit" : "Write prescription"}
+                    </Button>
+                  </div>
+                  {rxOpen && (
+                    <div className="mt-3">
+                      <PrescriptionEditor tokenId={active.token_id} endpoint="doctor" record={rx} onSaved={setRx} />
+                    </div>
+                  )}
                 </div>
 
                 {active.next_stops.length > 0 && (

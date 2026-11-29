@@ -15,6 +15,7 @@ import {
   speak,
   startRecording,
   stopSpeaking,
+  prefetchSpeech,
   toWav8k,
   unlockAudio,
   type RecorderHandle,
@@ -108,7 +109,10 @@ export default function CallPage() {
 
   useEffect(() => {
     loadConfig()
-      .then(setCfg)
+      .then((c) => {
+        setCfg(c);
+        prefetchSpeech([c.call_opening_hi]); // the greeting is ready before the caller presses Dial
+      })
       .catch(() => setStateText("Server unreachable"));
     return () => {
       const c = callRef.current;
@@ -199,8 +203,7 @@ export default function CallPage() {
           setEmgModal({ visible: true, hi, en });
           setStateText("EMERGENCY — dial 108");
           c.busy = false;
-          await speak(hi);
-          await speak(hi);
+          if ((await speak(hi)) !== "cancelled") await speak(hi); // repeat once unless the caller hung up
           hangup("Call ended — directed to 108 (no OPD slot booked)");
           return;
         }

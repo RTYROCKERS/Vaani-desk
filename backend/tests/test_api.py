@@ -308,7 +308,14 @@ def test_display_and_ws_expose_boot_id_and_staff_headroom(client):
     assert len(hub.bus.recent) >= 1
 
 
-def test_clean_frontend_routes_and_legacy_redirects(client):
+def test_clean_frontend_routes_and_legacy_redirects(make_client, tmp_path):
+    fdir = tmp_path / "frontend_dist"
+    for rel in ("index.html", "kiosk.html", "call.html", "web.html", "counter.html", "doctor.html", "display.html",
+                "admin.html", "track.html", "css/app.css", "js/config.js", "icons/icon.svg", "manifest.json", "sw.js"):
+        f = fdir / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("<!doctype html><div id=root></div>" if rel.endswith(".html") else "/* asset */")
+    client = make_client(frontend_dir=fdir)
     assert client.get("/api/info").status_code == 200
     for route in ("/", "/kiosk", "/call", "/web", "/counter", "/doctor", "/display", "/admin", "/track/AbCdEfGh1234"):
         r = client.get(route)

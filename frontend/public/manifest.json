@@ -2,14 +2,14 @@
   "name": "OPD Help-Desk Kiosk",
   "short_name": "OPD Kiosk",
   "description": "Assisted voice help-desk for OPD registration (demo).",
-  "start_url": "/kiosk",
-  "scope": "/",
+  "start_url": "./kiosk",
+  "scope": "./",
   "display": "fullscreen",
   "orientation": "any",
   "background_color": "#1b2028",
   "theme_color": "#161b22",
   "lang": "hi-IN",
   "icons": [
-    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]
 }

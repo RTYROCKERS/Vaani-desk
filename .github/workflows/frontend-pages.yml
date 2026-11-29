@@ -1,8 +1,8 @@
 name: frontend-pages
 
-# Builds the static frontend and deploys it to GitHub Pages (Settings → Pages → Source = "GitHub Actions").
+# Builds the React frontend (frontend/src → frontend/dist) and deploys it to GitHub Pages (Settings → Pages → Source = "GitHub Actions").
 # js/config.js is generated from the Actions VARIABLE API_PUBLIC_URL (never committed). Without it the
-# committed default (same host, port 8000) is kept and the site shows "SERVER OFFLINE" — nothing breaks.
+# same-origin default is kept and the site shows "SERVER OFFLINE" — nothing breaks.
 # Rollout order: deploy-ai → deploy-backend → frontend-pages. deploy-backend calls this workflow as its last job
 # (workflow_call) after a successful deploy on main, so config.js always points at the live API_PUBLIC_URL.
 # (Session 4: replaced the earlier `workflow_run` trigger, which never fired after the first backend deploys.)
@@ -27,13 +27,33 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4   # when called by deploy-backend: the commit that was just deployed
-      - name: Assemble site (without tests)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build React app (base = /<repo>/ for a project Pages site)
+        working-directory: frontend
+        env:
+          PAGES_BASE_URL: ${{ vars.PAGES_BASE_URL }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          if [ -n "${PAGES_BASE_URL:-}" ]; then
+            base="/$(printf '%s' "$PAGES_BASE_URL" | sed -E 's#^https?://[^/]+/?##; s#/*$##')/"
+            base="$(printf '%s' "$base" | sed -E 's#//+#/#g')"
+          else
+            base="/$REPO_NAME/"
+          fi
+          echo "VITE_BASE=$base"
+          npm ci --no-audit --no-fund
+          VITE_BASE="$base" npm run build
+      - name: Assemble site + config.js
         env:
           API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
         run: |
           set -euo pipefail
-          mkdir -p _site
-          tar -C frontend --exclude=./tests --exclude=node_modules -cf - . | tar -C _site -xf -
+          rm -rf _site && cp -r frontend/dist _site
           touch _site/.nojekyll
           if [ -n "${API_PUBLIC_URL:-}" ]; then
             case "$API_PUBLIC_URL" in https://*) ;; *) echo "::error::API_PUBLIC_URL must start with https:// (Pages is HTTPS; mixed content is blocked)"; exit 1;; esac
@@ -43,13 +63,16 @@ jobs:
             printf '/* Generated at deploy time from the Actions variable API_PUBLIC_URL. */\nwindow.OPD_CONFIG = { API_BASE: "%s", WS_BASE: "%s" };\n' "$api" "$ws" > _site/js/config.js
             echo "config.js generated from vars.API_PUBLIC_URL"
           else
-            echo "::warning::vars.API_PUBLIC_URL is not set — keeping the same-host:8000 default config.js"
+            echo "::warning::vars.API_PUBLIC_URL is not set — keeping the same-origin default config.js"
           fi
-      - name: Check /web page weight (< 100 KB uncompressed)
+      - name: Check /web page weight (gzip transfer < 150 KB)
         run: |
-          total=$(cat _site/web.html _site/css/app.css _site/js/config.js _site/js/api.js _site/js/ui.js _site/js/ws_client.js _site/js/pages/web.js _site/icons/icon.svg | wc -c)
-          echo "/web static bytes: $total"
-          test "$total" -lt 102400
+          set -euo pipefail
+          files="_site/web.html _site/js/config.js _site/css/app.css _site/icons/icon.svg $(ls _site/js/index-*.js _site/js/WebBookingPage-*.js)"
+          for f in $files; do test -s "$f" || { echo "::error::missing $f"; exit 1; }; done
+          total=$(for f in $files; do gzip -9c "$f" | wc -c; done | awk '{s+=$1} END {print s}')
+          echo "/web gzip bytes: $total"
+          test "$total" -lt 153600
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

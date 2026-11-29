@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -18,7 +19,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import clock, logging_setup
 from .config import Settings, get_settings
 from .hub import Hub
-from .routers import admin_api, counter_api, demo_api, display_api, doctor_api, intake_api, pages, pharmacy_api, system, ws
+from .routers import admin_api, counter_api, demo_api, display_api, doctor_api, emergency_api, intake_api, pages, pharmacy_api, system, ws
 from .services import retention_worker
 from .services.llm_worker import LlmWorker
 from .state_machine import DomainError
@@ -68,10 +69,6 @@ def create_app(settings: Settings | None = None, ai: Any | None = None) -> FastA
                 await hub.ai.close()
             if hasattr(hub.groq_stt, "close"):
                 await hub.groq_stt.close()
-            if hasattr(hub.sarvam_stt, "close"):
-                await hub.sarvam_stt.close()
-            if hasattr(hub.gemini_stt, "close"):
-                await hub.gemini_stt.close()
             log.info("shutdown")
 
     docs = settings.enable_docs
@@ -79,6 +76,7 @@ def create_app(settings: Settings | None = None, ai: Any | None = None) -> FastA
                   docs_url="/docs" if docs else None, redoc_url=None, openapi_url="/openapi.json" if docs else None)
     app.state.hub = hub
 
+    app.add_middleware(GZipMiddleware, minimum_size=1024)  # low-bandwidth phones: compress JSON + static assets
     app.add_middleware(
         CORSMiddleware, allow_origins=settings.origins, allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "OPTIONS"], allow_headers=["Content-Type", "X-Staff-Pin", "X-Request-ID"],
@@ -127,11 +125,13 @@ def create_app(settings: Settings | None = None, ai: Any | None = None) -> FastA
         errors = [{"loc": [str(x) for x in e.get("loc", ())], "msg": e.get("msg", "")} for e in exc.errors()]
         return _err(422, "validation_error", "Invalid request", request, details=errors)
 
-    for r in (system.router, intake_api.router, counter_api.router, doctor_api.router, pharmacy_api.router, pharmacy_api.patient_router, display_api.router,
+    for r in (system.router, intake_api.router, counter_api.router, doctor_api.router, emergency_api.patient_router,
+              emergency_api.router, pharmacy_api.router,
+              pharmacy_api.patient_router, display_api.router,
               admin_api.router, demo_api.router, ws.router, pages.router):
         app.include_router(r)
     fdir = settings.resolved_frontend_dir
-    if fdir:
+    if fdir:  # single-server mode (local dev / compose): FastAPI also serves the built frontend
         for asset in ("css", "js", "icons"):
             sub = fdir / asset
             if sub.is_dir():

@@ -29,6 +29,10 @@ class KioskSubmit(Demographics):
     consent: bool = True
 
 
+class KioskUnderstand(_Body):
+    text: str = Field(..., min_length=1, max_length=2000)
+
+
 class CallDtmf(_Body):
     intake_id: int
     call_token: str = Field(..., min_length=8, max_length=64)
@@ -134,6 +138,42 @@ class DispenseBody(_Body):
     discount: float = Field(0, ge=0, le=1000000)
 
 
+class EmergencyCaseCreate(_Body):
+    patient_name: str | None = Field(None, min_length=1, max_length=80)
+    phone: str | None = Field(None, min_length=7, max_length=20)
+    pickup_address: str = Field(..., min_length=5, max_length=500)
+    token_slug: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{8,32}$")
+
+
+class EmergencyAmbulanceCreate(_Body):
+    unit_code: str = Field(..., min_length=1, max_length=32)
+    eta: str = Field("", max_length=60)
+
+
+class EmergencyRoomCreate(_Body):
+    room_code: str = Field(..., min_length=1, max_length=40)
+    room_type: Literal["ICU", "WARD"] = "WARD"
+
+
+class EmergencyDoctorCreate(_Body):
+    name: str = Field(..., min_length=1, max_length=100)
+    specialty: str = Field(..., min_length=1, max_length=80)
+    phone: str = Field("", max_length=20)
+
+
+class EmergencyAddressUpdate(_Body):
+    pickup_address: str = Field(..., min_length=5, max_length=500)
+
+
+class EmergencyRoomAssign(_Body):
+    room_id: int = Field(..., ge=1)
+    status: Literal["PREPARING", "RESERVED"] = "PREPARING"
+
+
+class EmergencyDoctorAssign(_Body):
+    doctor_id: int = Field(..., ge=1)
+
+
 class TtsBody(_Body):
     text: str = Field(..., min_length=1, max_length=300)
 
@@ -174,7 +214,7 @@ class LlmBrief(BaseModel):
 
 # --------------------------------------------------------------------------- WS envelope
 
-EventType = Literal["pipeline_step", "queue_update", "emergency_alert", "display_announce", "client_presence",
+EventType = Literal["pipeline_step", "queue_update", "emergency_alert", "emergency_case_update", "display_announce", "client_presence",
                     "outage_toggle", "mode_toggle", "event_log", "llm_update", "hello", "pong"]
 
 

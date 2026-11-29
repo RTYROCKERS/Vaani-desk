@@ -20,7 +20,7 @@ export const API_BASE = (
 export const WS_BASE = (CFG.WS_BASE || API_BASE.replace(/^http/, "ws")).replace(/\/+$/, "");
 
 const PIN_KEY = "opd.staffPin";
-const STAFF_RE = /^\/api\/(counter|doctor|admin|demo)\//;
+const STAFF_RE = /^\/api\/(counter|doctor|admin|demo|emergency)\//;
 
 export class ApiError extends Error {
   status: number;
@@ -59,10 +59,12 @@ export interface ApiOptions {
   raw?: boolean;
   timeout?: number;
   headers?: Record<string, string>;
+  /** Caller-side cancellation (e.g. a newer voice prompt supersedes this one). */
+  signal?: AbortSignal;
 }
 
 export async function api<T = unknown>(path: string, options: ApiOptions = {}): Promise<T> {
-  const { method = "GET", json, form, raw = false, timeout = 20000, headers = {} } = options;
+  const { method = "GET", json, form, raw = false, timeout = 20000, headers = {}, signal } = options;
   const h: Record<string, string> = { ...headers };
   const pin = getPin();
   if (pin && STAFF_RE.test(path)) h["X-Staff-Pin"] = pin;
@@ -77,6 +79,11 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
 
   const ctl = new AbortController();
   const timer = window.setTimeout(() => ctl.abort(), timeout);
+  const onCallerAbort = () => ctl.abort();
+  if (signal) {
+    if (signal.aborted) ctl.abort();
+    else signal.addEventListener("abort", onCallerAbort, { once: true });
+  }
 
   let res: Response;
   try {
@@ -96,6 +103,7 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
     );
   } finally {
     window.clearTimeout(timer);
+    signal?.removeEventListener("abort", onCallerAbort);
   }
 
   if (!res.ok) {

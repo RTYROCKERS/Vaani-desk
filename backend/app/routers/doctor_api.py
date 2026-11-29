@@ -6,7 +6,10 @@ import json
 from fastapi import APIRouter, Depends, Path, Request
 
 from .. import clock, flows
+from .. import flows
+from ..services import pharmacy
 from .. import state_machine as sm
+from ..models import PrescriptionBody, ReferBody, StatusBody
 from ..models import PrescriptionBody, ReferBody, StatusBody
 from .deps import get_hub, require_staff
 
@@ -120,3 +123,16 @@ def get_prescription(token_id: int, request: Request):
             "SELECT * FROM pharmacy_items WHERE order_id=? ORDER BY id", (row["id"],)).fetchall()]
         return {"token_id": token_id, "order_id": row["id"], "doctor_name": row["doctor_name"],
                 "status": row["status"], "items": items}
+
+
+@router.put("/token/{token_id}/prescription")
+def save_prescription(token_id: int, body: PrescriptionBody, request: Request):
+    """Doctor writes / replaces the prescription; it reaches the pharmacy counter as a PENDING order."""
+    with get_hub(request).db.tx() as conn:
+        return pharmacy.save_prescription(conn, token_id, body.doctor_name, body.items)
+
+
+@router.get("/token/{token_id}/prescription")
+def get_prescription(token_id: int, request: Request):
+    with get_hub(request).db.read() as conn:
+        return pharmacy.staff_view(pharmacy.order(conn, token_id))

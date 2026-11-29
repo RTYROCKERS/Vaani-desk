@@ -55,8 +55,9 @@ test("kiosk text intake → counter confirm → doctor call next → display sho
   await kiosk.getByTestId("btn-consent").click();
   await kiosk.getByTestId("kiosk-complaint").fill("Mere ghutne mein teen din se dard hai, seedhi chadhne mein dikkat");
   await kiosk.getByTestId("btn-speak-next").click();
-  await kiosk.getByTestId("opt-category-haddi").click();
-  await kiosk.getByTestId("opt-duration-2_3_days").click();
+  // the complaint already answers "where" (knee → Ortho) and "since when" (3 days): those questions are skipped
+  await expect(kiosk.getByTestId("opd-guess")).toContainText("Orthopaedics");
+  await expect(kiosk.getByTestId("opt-category-haddi")).toHaveCount(0);
   await kiosk.getByTestId("opt-safety-no").click();
   await kiosk.getByTestId("opt-ortho_injury-gradual").click();
   await kiosk.getByTestId("kiosk-name").fill("Smoke Kiosk Patient");
@@ -66,6 +67,7 @@ test("kiosk text intake → counter confirm → doctor call next → display sho
   await expect(kiosk.getByTestId("readback-text")).toContainText("Age 62 years");
   await kiosk.getByTestId("btn-submit").click();
   await expect(kiosk.getByTestId("ref-number")).toHaveText(/^#\d+$/);
+  await expect(kiosk.getByTestId("done-opd")).toContainText("Orthopaedics");
   const ref = (await kiosk.getByTestId("ref-number").textContent()).trim();
 
   const counter = await context.newPage();
@@ -94,6 +96,22 @@ test("kiosk text intake → counter confirm → doctor call next → display sho
   await expect(display.getByTestId("board-ORTHO")).not.toContainText("Smoke Kiosk Patient"); // numbers + rooms only
 });
 
+test("kiosk: spoken/typed words decide the department even if 'something else' is tapped", async ({ page }) => {
+  await page.goto("/kiosk");
+  await page.getByTestId("btn-consent").click();
+  await page.getByTestId("kiosk-complaint").fill("my ears hurt");
+  await page.getByTestId("btn-speak-next").click();
+  await expect(page.getByTestId("opd-guess")).toContainText("ENT");
+  await page.getByTestId("opt-duration-2_3_days").click();
+  await page.getByTestId("opt-safety-no").click();
+  await page.getByTestId("opt-ent_discharge-no").click();
+  await page.getByTestId("kiosk-name").fill("Smoke Ear Patient");
+  await page.getByTestId("kiosk-age").fill("35");
+  await page.getByTestId("btn-demo-next").click();
+  await page.getByTestId("btn-submit").click();
+  await expect(page.getByTestId("done-opd")).toContainText("ENT");
+});
+
 test("track page (via /track/<slug>) shows N patients ahead", async ({ page, request }) => {
   const mk = async (name) => (await (await request.post(`${API}/api/counter/backfill`, {
     data: { opd_code: "ENT", patient_name: name, patient_age: 30, complaint: "kaan mein dard" } })).json());
@@ -106,6 +124,41 @@ test("track page (via /track/<slug>) shows N patients ahead", async ({ page, req
   await expect(page.getByTestId("track-token")).toHaveText(`Token ${second.token_number}`);
   await expect(page.getByTestId("track-doctor-status")).toContainText("Doctor in OPD");
   await expect(page.getByTestId("track-card")).not.toContainText("Smoke Ent Two"); // zero PII
+});
+
+test("pharmacy: doctor writes prescription → tracker shows status only → pharmacist hands over", async ({ context, request }) => {
+  const tok = await (await request.post(`${API}/api/counter/backfill`, {
+    data: { opd_code: "PAED", patient_name: "Smoke Rx Child", patient_age: 6, complaint: "bukhar" } })).json();
+  await request.post(`${API}/api/doctor/PAED/call-next`);
+
+  const doctor = await context.newPage();
+  await doctor.goto("/doctor?opd=PAED");
+  await expect(doctor.getByTestId("active-token")).toHaveText(String(tok.token_number));
+  await doctor.getByTestId("btn-rx").click();
+  await doctor.getByTestId("rx-doctor").fill("Dr. Smoke");
+  await doctor.getByTestId("rx-name-0").fill("Paracetamol syrup");
+  await doctor.getByTestId("rx-qty-0").fill("1");
+  await doctor.getByTestId("rx-save").click();
+  await expect(doctor.getByTestId("rx-editor")).toContainText("At medicine counter");
+
+  const track = await context.newPage();
+  await track.goto(`/track/${tok.track_slug}`);
+  await expect(track.getByTestId("track-pharmacy")).toContainText("Prescription ready at the medicine counter");
+  await expect(track.getByTestId("track-card")).not.toContainText("Paracetamol"); // no medicines on public page
+
+  const ph = await context.newPage();
+  await ph.goto("/pharmacy");
+  await ph.getByTestId("ph-token").fill(String(tok.token_number));
+  await ph.getByTestId("ph-opd").selectOption("PAED");
+  await ph.getByTestId("ph-lookup").click();
+  await expect(ph.getByTestId("ph-record")).toContainText("Smoke Rx Child");
+  await ph.getByTestId("ph-price-0").fill("45");
+  await expect(ph.getByTestId("ph-total")).toHaveText("₹45.00");
+  await ph.getByTestId("ph-confirm").click();
+  await expect(ph.getByTestId("ph-status")).toHaveText("Medicines supplied");
+  await expect(ph.getByTestId("ph-receipt")).toContainText("Total ₹45.00");
+  await track.reload();
+  await expect(track.getByTestId("track-pharmacy")).toContainText("Medicines supplied");
 });
 
 test("/web total transfer size is lean (gzipped < 100 KB)", async ({ page }) => {

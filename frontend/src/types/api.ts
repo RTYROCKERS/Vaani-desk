@@ -7,6 +7,7 @@ export type WsRole =
   | "web"
   | "counter"
   | "doctor"
+  | "pharmacy"
   | "display"
   | "track"
   | "admin";
@@ -47,6 +48,7 @@ export interface PublicConfig {
   call_opening: string;
   call_opening_hi: string;
   call_opening_en: string;
+  emergency_dispatch_phone?: string;
 }
 
 export interface WsEvent {
@@ -94,6 +96,38 @@ export interface KioskTranscribeResponse {
   latency_ms: number;
   engine?: string;
   red_flag_preview?: boolean;
+  understanding?: KioskUnderstanding | null;
+}
+
+/** Public OPD facts shown to the patient (no queue data). */
+export interface PatientOpdInfo {
+  opd_code: string;
+  opd_name_en: string;
+  opd_name_hi: string;
+  room_number: string;
+  wayfinding_hi: string;
+}
+
+/** What the kiosk could pre-fill from the patient's own words. */
+export interface KioskUnderstanding {
+  opd_code: string | null;
+  confident: boolean;
+  category: string | null;
+  duration: string | null;
+  age: number | null;
+  opd?: PatientOpdInfo | null;
+  red_flag?: boolean;
+}
+
+export interface KioskAnswerResponse {
+  question_id: string;
+  transcript: string;
+  stt_ok: boolean;
+  engine?: string;
+  code: string | null;
+  name: string | null;
+  age: number | null;
+  red_flag: boolean;
 }
 
 export interface KioskSubmitResponse {
@@ -101,6 +135,7 @@ export interface KioskSubmitResponse {
   ref_code: string;
   duplicate_warning?: boolean;
   speak: SpeakBlock;
+  suggested_opd?: PatientOpdInfo | null;
 }
 
 export interface CallAudioResponse {
@@ -341,6 +376,7 @@ export interface TrackResponse {
     next_day?: boolean;
   } | null;
   next_stops?: string[];
+  pharmacy?: TrackPharmacy | null;
 }
 
 export interface AdminQueueDepth {
@@ -387,4 +423,113 @@ export interface DemoScenario {
   title: string;
   channel: string;
   expect: string;
+}
+
+// ------------------------------------------------------------------------------------------------ pharmacy
+
+export interface RxItem {
+  id: number;
+  medicine_name: string;
+  dosage: string;
+  frequency: string;
+  duration: string;
+  prescribed_quantity: number;
+  dispensed_quantity: number;
+  doctor_notes: string;
+  availability: "AVAILABLE" | "OUT_OF_STOCK" | "SUBSTITUTED";
+  substitution_note: string;
+  unit_price: number;
+  tax_rate: number;
+  discount: number;
+}
+
+export interface DeliveryAddressInput {
+  house_flat: string;
+  street_area: string;
+  landmark: string;
+  city: string;
+  pin_code: string;
+  receiver_phone: string;
+}
+
+export type PharmacyStatus = "NONE" | "PENDING" | "OUT_FOR_DELIVERY" | "SUPPLIED";
+
+/** Staff view of one token's prescription / pharmacy order (PIN-protected endpoints). */
+export interface PharmacyRecord {
+  token: {
+    id: number;
+    token_number: number;
+    opd_code: string;
+    patient_name: string;
+    age: number | null;
+    gender: string;
+    phone: string;
+    doctor_name: string;
+    visit_date: string;
+  };
+  status: PharmacyStatus;
+  order: {
+    id: number;
+    status: PharmacyStatus;
+    fulfilment: "COUNTER_PICKUP" | "HOME_DELIVERY";
+    delivery_charge: number;
+    subtotal: number;
+    tax: number;
+    discount: number;
+    grand_total: number;
+    payment_status: "PENDING" | "PAID" | "COD";
+    payment_mode: "CASH" | "UPI" | "CARD" | null;
+    doctor_name: string;
+    supplied_at: string | null;
+    supplied_by: string | null;
+  } | null;
+  delivery_address: DeliveryAddressInput | null;
+  items: RxItem[];
+  locked: boolean;
+}
+
+export type EmergencyWhatsAppStatus = "QUEUED" | "SENT" | "FAILED";
+
+export interface EmergencyCaseRecord {
+  id: number;
+  case_ref: string;
+  token_id: number | null;
+  intake_id: number | null;
+  patient_name: string;
+  phone: string;
+  pickup_address: string;
+  status: "ACTIVE" | "RESOLVED";
+  ambulance_id: number | null;
+  ambulance_code: string | null;
+  ambulance_status: string | null;
+  ambulance_eta: string | null;
+  room_id: number | null;
+  room_code: string | null;
+  room_type: string | null;
+  room_status: string | null;
+  doctor_id: number | null;
+  doctor_name: string | null;
+  doctor_specialty: string | null;
+  doctor_phone: string | null;
+  whatsapp_status: EmergencyWhatsAppStatus;
+  whatsapp_message_id: string | null;
+  whatsapp_error: string | null;
+  whatsapp_updated_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmergencyResources {
+  ambulances: Array<{ id: number; unit_code: string; status: string; eta: string }>;
+  rooms: Array<{ id: number; room_code: string; room_type: "ICU" | "WARD"; status: string }>;
+  doctors: Array<{ id: number; name: string; specialty: string; phone: string; status: string }>;
+}
+
+/** What the public tracker shows about medicines: status only. */
+export interface TrackPharmacy {
+  status: PharmacyStatus;
+  fulfilment: "COUNTER_PICKUP" | "HOME_DELIVERY";
+  payment_status: "PENDING" | "PAID" | "COD";
+  amount_due: number | null;
+  delivery_requested: boolean;
 }

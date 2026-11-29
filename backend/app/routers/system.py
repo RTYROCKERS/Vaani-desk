@@ -68,8 +68,8 @@ def feature_status(hub, ai_health: dict[str, bool] | None = None) -> dict[str, s
         ai = dict.fromkeys(("stt", "tts", "llm"), "not_configured")
     else:
         ai = {k: "live" if (ai_health or {}).get(k) else "unavailable" for k in ("stt", "tts", "llm")}
-    if not hub.runtime.demo_mode and (hub.gemini_stt.enabled or hub.sarvam_stt.enabled or hub.groq_stt.enabled):
-        ai["stt"] = "live"
+    if not hub.runtime.demo_mode and hub.groq_stt.enabled:
+        ai["stt"] = "live"   # Groq cloud STT configured (AI-box Whisper stays as fallback)
     if s.staff_pin:
         pin = "set"
     else:
@@ -87,6 +87,7 @@ async def public_config(request: Request):
             "features": feature_status(hub, ai_health), "app_env": hub.settings.app_env,
             "staff_auth": hub.settings.staff_auth_enabled, "demo_otp_visible": hub.settings.demo_otp_visible,
             "hospital_name_hi": hub.settings.hospital_name_hi, "retention_days": hub.settings.retention_days,
+            "emergency_dispatch_phone": hub.settings.emergency_dispatch_phone,
             "opds": opds, "version": hub.settings.app_version,
             "call_opening": question_scripts.PROMPTS["call_opening"].format(hospital=hub.settings.hospital_name_hi),
             "call_opening_hi": question_scripts.PROMPTS["call_opening_hi"].format(hospital=hub.settings.hospital_name_hi),

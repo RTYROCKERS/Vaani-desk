@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { OpdDot } from "../components/common/OpdDot";
+import { TrackPharmacyCard } from "../components/pharmacy/TrackPharmacyCard";
 import { PageShell } from "../components/layout/PageShell";
 import { OPD_COLORS } from "../constants/opd";
 import { usePageMeta } from "../hooks/useBodyClass";
@@ -261,6 +262,16 @@ export default function TrackPage() {
                 </div>
               )}
 
+              {data.pharmacy && <TrackPharmacyCard slug={slug} pharmacy={data.pharmacy} onChange={() => void fetchTrack()} />}
+
+              <Link
+                to={`/emergency?token=${encodeURIComponent(slug)}`}
+                data-testid="track-emergency-dial"
+                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#e05d5d]/40 bg-[#a62020] px-4 py-2 text-[14px] font-bold text-white no-underline hover:bg-[#be2626]"
+              >
+                Emergency Dial · Request ambulance
+              </Link>
+
               <div className="border-t border-white/[0.06] pt-3 text-[12px] text-[#656d76]">
                 Updates automatically — no need to refresh
               </div>
@@ -269,7 +280,7 @@ export default function TrackPage() {
         </section>
 
         <p className="mt-4 text-center text-[12.5px] leading-relaxed text-[#656d76]">
-          No medical details, no personal names, and no time estimates are shown on this page. Keep this link
+          No medical details, no personal names, no medicines and no time estimates are shown on this page. Keep this link
           private.
         </p>
       </main>

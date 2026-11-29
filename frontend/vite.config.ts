@@ -4,32 +4,22 @@ import tailwindcss from "@tailwindcss/vite";
 import fs from "node:fs";
 import path from "node:path";
 
-const ROUTE_HTML_FILES = [
-  "index.html",
-  "kiosk.html",
-  "call.html",
-  "web.html",
-  "counter.html",
-  "doctor.html",
-  "display.html",
-  "admin.html",
-  "track.html",
-];
+const ROUTES = ["kiosk", "call", "web", "counter", "doctor", "pharmacy", "emergency", "emergency-board", "display", "admin", "track"];
 
-const SPA_ROUTE_RE = /^\/($|(kiosk|call|web|counter|doctor|display|admin|track)(\/|$|\?)|[a-z]+\.html(\?|$))/;
+const SPA_ROUTE_RE = /^\/($|(kiosk|call|web|counter|doctor|pharmacy|emergency|emergency-board|display|admin|track)(\/|$|\?)|[a-z]+\.html(\?|$))/;
 
 /**
- * Keeps Vite's source template at src/entry.html while syncing production builds
- * to the exact static layout FastAPI (backend/app/main.py + pages.py), nginx,
- * and GitHub Pages expect — with zero backend changes.
+ * The app is one SPA (src/entry.html). For static hosts (GitHub Pages, nginx) every route also gets a real
+ * HTML file so deep links and refreshes work without a server: dist/<route>.html, dist/<route>/index.html,
+ * dist/index.html and dist/404.html (404 also covers /track/<slug>). Build output stays in dist/ (gitignored).
  */
-function vaaniStaticCompatPlugin(): Plugin {
+function vaaniStaticRoutesPlugin(): Plugin {
   const rootDir = __dirname;
   const distDir = path.resolve(rootDir, "dist");
   const entryHtmlPath = path.resolve(rootDir, "src/entry.html");
 
   return {
-    name: "vaani-static-compat",
+    name: "vaani-static-routes",
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const url = req.url || "/";
@@ -66,45 +56,23 @@ function vaaniStaticCompatPlugin(): Plugin {
     closeBundle() {
       const builtEntry = path.join(distDir, "src", "entry.html");
       if (!fs.existsSync(builtEntry)) return;
-
       const html = fs.readFileSync(builtEntry, "utf-8");
-
-      // 1. Write root HTML files for every FastAPI / nginx / GitHub Pages route
-      for (const filename of ROUTE_HTML_FILES) {
-        fs.writeFileSync(path.join(rootDir, filename), html, "utf-8");
+      fs.writeFileSync(path.join(distDir, "index.html"), html, "utf-8");
+      fs.writeFileSync(path.join(distDir, "404.html"), html, "utf-8");
+      for (const route of ROUTES) {
+        fs.writeFileSync(path.join(distDir, `${route}.html`), html, "utf-8");
+        fs.mkdirSync(path.join(distDir, route), { recursive: true });
+        fs.writeFileSync(path.join(distDir, route, "index.html"), html, "utf-8");
       }
-
-      // 2. Sync built js/ and css/ directories cleanly to frontend/js and frontend/css
-      for (const dirName of ["js", "css", "icons"]) {
-        const srcSub = path.join(distDir, dirName);
-        const destSub = path.join(rootDir, dirName);
-        if (!fs.existsSync(srcSub)) continue;
-        fs.rmSync(destSub, { recursive: true, force: true });
-        fs.cpSync(srcSub, destSub, { recursive: true });
-      }
-
-      // 3. Ensure /css/app.css always exists (required by backend/tests/test_api.py)
-      const cssDir = path.join(rootDir, "css");
-      if (fs.existsSync(cssDir) && !fs.existsSync(path.join(cssDir, "app.css"))) {
-        const firstCss = fs.readdirSync(cssDir).find((f) => f.endsWith(".css"));
-        if (firstCss) {
-          fs.copyFileSync(path.join(cssDir, firstCss), path.join(cssDir, "app.css"));
-        }
-      }
-
-      // 4. Sync root public metadata files
-      for (const meta of ["manifest.json", "sw.js", "404.html"]) {
-        const srcFile = path.join(distDir, meta);
-        if (fs.existsSync(srcFile)) {
-          fs.copyFileSync(srcFile, path.join(rootDir, meta));
-        }
-      }
+      fs.rmSync(path.join(distDir, "src"), { recursive: true, force: true });
     },
   };
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), vaaniStaticCompatPlugin()],
+  // VITE_BASE=/Vaani-desk/ for GitHub Pages project sites; "/" for nginx / FastAPI / dev.
+  base: process.env.VITE_BASE || "/",
+  plugins: [react(), tailwindcss(), vaaniStaticRoutesPlugin()],
   publicDir: "public",
   server: {
     host: "0.0.0.0",

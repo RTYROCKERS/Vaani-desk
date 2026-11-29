@@ -59,6 +59,7 @@ Settings → Secrets and variables → Actions.
 |---|---|---|---|
 | `SECRETKEY` | secret | deploy-ai, deploy-backend, ops | Private key (.pem) of the AWS key pair on both boxes |
 | `STAFF_PIN` | secret | deploy-backend (→ `/opt/vaani/backend.env`), prod-verify, ops (leak check only) | Staff PIN, ≥ 4 chars, no spaces/quotes/`$`/`\` |
+| `GROQ_API_KEY` | secret (optional) | deploy-backend (→ `/opt/vaani/backend.env`) | Groq Whisper API key. Set: speech-to-text tries Groq first (8 s timeout) and falls back to faster-whisper on the AI box. Unset: AI box only. Patient audio is sent to Groq when set. |
 | `BACKEND_HOST` | variable | deploy-*, ops | Backend Elastic IP |
 | `AI_PRIVATE_IP` | variable | deploy-*, ops | AI box **private** IP |
 | `EC2_USER` | variable | deploy-*, ops | `ubuntu` |

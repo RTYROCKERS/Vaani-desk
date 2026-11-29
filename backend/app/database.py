@@ -150,6 +150,54 @@ CREATE TABLE IF NOT EXISTS pharmacy_items (
 );
 CREATE INDEX IF NOT EXISTS idx_pharmacy_items_order ON pharmacy_items(order_id);
 
+CREATE TABLE IF NOT EXISTS emergency_ambulances (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    unit_code TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'AVAILABLE',
+    eta TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS emergency_rooms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_code TEXT NOT NULL UNIQUE,
+    room_type TEXT NOT NULL DEFAULT 'WARD',
+    status TEXT NOT NULL DEFAULT 'AVAILABLE',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS emergency_doctors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    specialty TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'AVAILABLE',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS emergency_cases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_ref TEXT NOT NULL UNIQUE,
+    token_id INTEGER REFERENCES tokens(id) ON DELETE SET NULL,
+    intake_id INTEGER REFERENCES intakes(id) ON DELETE SET NULL,
+    patient_name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    pickup_address TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ACTIVE',
+    ambulance_id INTEGER REFERENCES emergency_ambulances(id) ON DELETE SET NULL,
+    room_id INTEGER REFERENCES emergency_rooms(id) ON DELETE SET NULL,
+    doctor_id INTEGER REFERENCES emergency_doctors(id) ON DELETE SET NULL,
+    whatsapp_status TEXT NOT NULL DEFAULT 'QUEUED',
+    whatsapp_message_id TEXT,
+    whatsapp_error TEXT,
+    whatsapp_attempt_id TEXT,
+    whatsapp_updated_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    resolved_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_emergency_cases_status ON emergency_cases(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_emergency_ambulances_status ON emergency_ambulances(status, id);
+CREATE INDEX IF NOT EXISTS idx_emergency_rooms_status ON emergency_rooms(status, id);
+CREATE INDEX IF NOT EXISTS idx_emergency_doctors_status ON emergency_doctors(status, id);
+
 CREATE TABLE IF NOT EXISTS web_otps (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     phone               TEXT NOT NULL,
@@ -200,7 +248,9 @@ OPD_SEED = [
 ]
 OPD_CODES = tuple(o[0] for o in OPD_SEED)
 
-ALL_TABLES = ("system_events", "audio_clips", "web_otps", "pharmacy_items", "pharmacy_orders", "tokens", "intakes", "patients", "opd_config", "meta")
+ALL_TABLES = ("system_events", "audio_clips", "web_otps", "emergency_cases", "emergency_doctors",
+              "emergency_rooms", "emergency_ambulances", "pharmacy_items", "pharmacy_orders", "tokens",
+              "intakes", "patients", "opd_config", "meta")
 
 
 class Database:

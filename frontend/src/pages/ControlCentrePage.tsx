@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { appUrl } from "../utils/base";
 import { Button } from "../components/common/Button";
 import { FeatureRows } from "../components/common/FeatureBadge";
 import { Modal } from "../components/common/Modal";
@@ -89,6 +90,24 @@ const STATIONS: StationDef[] = [
     routeLabel: "/doctor",
     unit: "Attendant",
     desc: "3-line structured brief & Call Next",
+    group: "ops",
+  },
+  {
+    role: "pharmacy",
+    path: "/pharmacy",
+    name: "Medicine Counter",
+    routeLabel: "/pharmacy",
+    unit: "Pharmacist",
+    desc: "Prescription, payment & home delivery",
+    group: "ops",
+  },
+  {
+    role: "emergency",
+    path: "/emergency-board",
+    name: "Emergency Dispatch Board",
+    routeLabel: "/emergency-board",
+    unit: "Emergency Team",
+    desc: "Live cases, ambulances, beds & specialist assignment",
     group: "ops",
   },
   {
@@ -439,7 +458,7 @@ export default function ControlCentrePage() {
           <div className="min-w-0">
             {s.path ? (
               <a
-                href={s.path}
+                href={appUrl(s.path)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#e6edf3] no-underline transition group-hover:text-[#5bb3b8]"

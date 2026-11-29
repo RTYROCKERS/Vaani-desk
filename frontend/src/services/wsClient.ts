@@ -1,7 +1,7 @@
 import { WS_BASE, getPin } from "./api";
 import type { WsEvent, WsRole } from "../types/api";
 
-const STAFF_ROLES = new Set<WsRole>(["counter", "doctor", "admin"]);
+const STAFF_ROLES = new Set<WsRole>(["counter", "doctor", "pharmacy", "admin"]);
 const OFFLINE_GRACE_MS = 4000;
 
 export interface ConnectionState {

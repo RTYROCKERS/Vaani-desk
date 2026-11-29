@@ -31,28 +31,26 @@ class Settings(BaseSettings):
     service_day_end: str = "23:59"
     checkin_window_hours: float = 3.0    # pre-booked lapse after this many hours (capped at day end)
     hospital_name_hi: str = "SRN Aspatal"
+    emergency_dispatch_phone: str = "108"
+    meta_whatsapp_phone_number_id: str = ""
+    meta_whatsapp_access_token: str = ""
+    meta_whatsapp_template: str = "emergency_dispatch_update"
+    meta_whatsapp_language: str = "en"
+    meta_whatsapp_api_version: str = "v27.0"
 
     # AI box (private). Empty AI_BASE_URL => no AI, deterministic fallbacks only.
     demo_mode: bool = True
     ai_base_url: str = ""
     whisper_model: str = "base"
     ollama_model: str = "qwen2.5:3b"
-    # Google Gemini multimodal STT (free tier via AI Studio, all Indian languages + English)
-    gemini_api_key: str = ""
-    gemini_stt_model: str = "gemini-3.8-flash"
-    gemini_base_url: str = "https://generativelanguage.googleapis.com"
-    # Sarvam AI Speech-to-Text (22 Indian languages + English)
-    sarvam_api_key: str = ""
-    sarvam_stt_model: str = "saaras:v4"
-    sarvam_stt_language: str = "unknown"
-    sarvam_stt_mode: str = "transcribe"
-    sarvam_base_url: str = "https://api.sarvam.ai"
-    # Groq Audio Transcription API (optional cloud STT)
+    # Groq Audio Transcription API (optional cloud STT). When GROQ_API_KEY is set, STT tries Groq first and
+    # falls back to faster-whisper on the AI box if Groq fails, times out or is rate-limited.
     groq_api_key: str = ""
     groq_stt_model: str = "whisper-large-v3"
-    groq_stt_language: str = ""
-    groq_stt_prompt: str = ""
+    groq_stt_language: str = ""          # optional ISO-639-1 code (e.g. hi); empty = auto-detect
+    groq_stt_prompt: str = ""            # optional Whisper prompt to bias script/vocabulary
     groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_stt_timeout_s: float = 8.0      # kept short so the local fallback still answers in time
     llm_timeout_s: float = 8.0
     stt_timeout_s: float = 20.0
     tts_timeout_s: float = 8.0
@@ -61,7 +59,7 @@ class Settings(BaseSettings):
     max_audio_bytes: int = 5 * 1024 * 1024
 
     # Web / security
-    frontend_dir: Path | None = None     # defaults to ../frontend (repo root) or ./frontend (container)
+    frontend_dir: Path | None = None     # defaults to ../frontend/dist (after `npm run build`) or ./frontend
     allowed_origins: str = "http://localhost:8000,http://127.0.0.1:8000,http://localhost:8080,http://127.0.0.1:8080"
     frontend_base_url: str = "http://localhost:8000"
     staff_pin: str = ""                  # required in production; empty => staff auth disabled outside production
@@ -93,8 +91,8 @@ class Settings(BaseSettings):
     def resolved_frontend_dir(self) -> Path | None:
         if self.frontend_dir is not None:
             return self.frontend_dir if self.frontend_dir.is_dir() else None
-        for cand in (BACKEND_DIR.parent / "frontend", BACKEND_DIR / "frontend"):
-            if cand.is_dir():
+        for cand in (BACKEND_DIR.parent / "frontend" / "dist", BACKEND_DIR / "frontend"):
+            if (cand / "index.html").is_file():
                 return cand
         return None
 
