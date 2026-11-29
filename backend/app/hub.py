@@ -74,7 +74,8 @@ class Hub:
             settings.whatsapp_token, settings.whatsapp_phone_number_id,
             api_version=settings.whatsapp_api_version, base_url=settings.whatsapp_base_url,
             country_code=settings.whatsapp_country_code, otp_template=settings.whatsapp_otp_template,
-            booking_template=settings.whatsapp_booking_template, timeout_s=settings.whatsapp_timeout_s,
+            booking_template=settings.whatsapp_booking_template,
+            emergency_template=settings.whatsapp_emergency_template, timeout_s=settings.whatsapp_timeout_s,
         )
         self.runtime = Runtime(demo_mode=settings.demo_mode)
         self.limiter = RateLimiter()

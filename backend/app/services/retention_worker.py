@@ -51,6 +51,8 @@ def run_once(hub) -> dict[str, int]:
                                            (clock.ts(clock.now() - timedelta(days=1)),)).rowcount
         out["events_pruned"] = conn.execute("DELETE FROM system_events WHERE created_at < ?",
                                             (clock.ts(clock.now() - timedelta(days=s.retention_days)),)).rowcount
+        from . import accounts  # local import: accounts imports state_machine
+        out["sessions_purged"] = accounts.purge_sessions(conn)
         # home-delivery addresses are personal data: keep them only for the retention window
         out["addresses_cleared"] = conn.execute(
             "UPDATE pharmacy_orders SET delivery_address_json=NULL WHERE delivery_address_json IS NOT NULL "

@@ -8,6 +8,7 @@ export type WsRole =
   | "counter"
   | "doctor"
   | "pharmacy"
+  | "emergency"
   | "display"
   | "track"
   | "admin";
@@ -28,7 +29,7 @@ export interface FeatureFlags {
   tts?: string;
   llm?: string;
   sms_otp?: string;
-  staff_pin?: "set" | "not_set_open_demo" | "not_set_locked" | string;
+  accounts?: "demo_accounts" | "ready" | "no_admin" | string;
   telephony?: string;
   [key: string]: string | undefined;
 }
@@ -39,8 +40,9 @@ export interface PublicConfig {
   ai_configured: boolean;
   features: FeatureFlags;
   app_env: string;
-  staff_auth: boolean;
   demo_otp_visible: boolean;
+  /** demo logins (only outside production) */
+  demo_accounts?: Array<{ code: string; label: string; password: string }> | null;
   hospital_name_hi: string;
   retention_days: number;
   opds: OpdInfo[];
@@ -499,4 +501,137 @@ export interface TrackPharmacy {
   payment_status: "PENDING" | "PAID" | "COD";
   amount_due: number | null;
   delivery_requested: boolean;
+}
+
+// ------------------------------------------------------------------ accounts
+
+export type UserRole = "CLIENT" | "DOCTOR" | "STAFF" | "ADMIN";
+export type Desk = "COUNTER" | "PHARMACY" | "EMERGENCY";
+
+export interface FamilyMember {
+  id: number;
+  name: string;
+  age: number | null;
+  gender: string | null;
+}
+
+export interface User {
+  id: number;
+  user_code: string;
+  role: UserRole;
+  name: string;
+  phone: string | null;
+  opd_code: string | null;
+  desks: Desk[];
+  on_call: boolean;
+  active: boolean;
+  created_at?: string;
+  last_login_at?: string | null;
+  family?: FamilyMember[];
+}
+
+export interface AuthResponse {
+  user: User;
+  token: string;
+  expires_in_s: number;
+}
+
+export interface Visit {
+  ref_code: string;
+  patient_name: string | null;
+  opd_code: string | null;
+  service_date: string;
+  stage: string;
+  token_number: number | null;
+  track_slug: string | null;
+}
+
+// ------------------------------------------------------------------ emergency ambulance
+
+export type TripStatus = "DISPATCHED" | "ON_THE_WAY" | "ARRIVED_AT_PICKUP" | "TRANSPORTING" | "AT_HOSPITAL";
+export const TRIP_STEPS: TripStatus[] = ["DISPATCHED", "ON_THE_WAY", "ARRIVED_AT_PICKUP", "TRANSPORTING", "AT_HOSPITAL"];
+
+export interface EmergencyCreated {
+  case_ref: string;
+  slug: string;
+  status: string;
+  status_url: string;
+  dispatch_phone: string;
+}
+
+/** /api/emergency/case/{slug} — no names, phones or address */
+export interface EmergencyPublic {
+  case_ref: string;
+  status: "ACTIVE" | "RESOLVED" | string;
+  trip_status: TripStatus | null;
+  ambulance_code: string | null;
+  eta_minutes: number | null;
+  room_ready: boolean;
+  room_status: string | null;
+  doctor_assigned: boolean;
+  updated_at: string;
+  dispatch_phone: string;
+}
+
+export interface EmergencyCard {
+  id: number;
+  case_ref: string;
+  public_slug: string;
+  status: string;
+  patient_name: string;
+  phone: string;
+  pickup_address: string;
+  acknowledged_at: string | null;
+  ambulance_id: number | null;
+  ambulance_code: string | null;
+  trip_status: TripStatus | null;
+  eta_minutes: number | null;
+  room_id: number | null;
+  room_code: string | null;
+  room_type: string | null;
+  room_status: string | null;
+  doctor_user_id: number | null;
+  doctor_code: string | null;
+  doctor_name: string | null;
+  whatsapp_status: string;
+  whatsapp_error: string | null;
+  created_at: string;
+}
+
+export interface EmergencyResources {
+  ambulances: Array<{ id: number; unit_code: string; status: string }>;
+  rooms: Array<{ id: number; room_code: string; room_type: string; status: string }>;
+  doctors: Array<{ id: number; user_code: string; name: string; opd_code: string | null; status: string }>;
+}
+
+export interface DoctorEmergency {
+  id: number;
+  case_ref: string;
+  trip_status: TripStatus | null;
+  eta_minutes: number | null;
+  ambulance_code: string | null;
+  room_code: string | null;
+  room_type: string | null;
+  room_status: string | null;
+  pickup_address: string;
+  created_at: string;
+}
+
+// ------------------------------------------------------------------ voice commands
+
+export interface SpeakText {
+  key: string;
+  vars?: Record<string, string | number | null>;
+}
+
+export interface VoiceResult {
+  transcript: string;
+  stt: { engine: string; confidence: number; ok: boolean };
+  page: string;
+  intent: string;
+  params: Record<string, unknown>;
+  needs_confirm: boolean;
+  confirm_text: SpeakText | null;
+  speak: SpeakText | null;
+  examples: string[];
 }

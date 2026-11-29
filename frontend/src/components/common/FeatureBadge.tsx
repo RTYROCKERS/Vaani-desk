@@ -20,16 +20,16 @@ const VALUE_MAP: Record<string, { dot: string; textCls: string; label: string }>
     textCls: "text-(--c-f09090)",
     label: "AI box unavailable — fallback in use",
   },
-  set: { dot: "bg-(--c-46b980)", textCls: "text-(--c-c9d1d9)", label: "PIN set" },
-  not_set_open_demo: {
+  demo_accounts: {
     dot: "bg-(--c-d8a648)/80",
     textCls: "text-(--c-8b949e)",
-    label: "PIN not set — open demo",
+    label: "demo logins active (password demo1234)",
   },
-  not_set_locked: {
+  ready: { dot: "bg-(--c-46b980)", textCls: "text-(--c-c9d1d9)", label: "accounts ready" },
+  no_admin: {
     dot: "bg-(--c-e05d5d)",
     textCls: "text-(--c-f09090)",
-    label: "PIN not set — staff screens locked",
+    label: "no admin yet — set ADMIN_INITIAL_PASSWORD",
   },
   browser_simulator: {
     dot: "bg-(--c-7ea9d1)/80",

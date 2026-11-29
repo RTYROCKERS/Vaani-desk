@@ -49,7 +49,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   stt: "Speech-to-text (faster-whisper)",
   tts: "Text-to-speech (Piper)",
   llm: "LLM brief (Ollama)",
-  sms_otp: "SMS OTP",
-  staff_pin: "Staff PIN",
+  sms_otp: "WhatsApp OTP",
+  accounts: "Staff accounts",
   telephony: "Telephony",
 };

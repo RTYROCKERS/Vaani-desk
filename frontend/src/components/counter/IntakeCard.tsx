@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { OPD_COLORS, PRIO_OPTIONS, SRC_LABELS } from "../../constants/opd";
 import type { CounterIntakeItem, FamilyMember, OpdInfo } from "../../types/api";
 import { fmtTime } from "../../utils/format";
@@ -22,6 +22,10 @@ interface IntakeCardProps {
   linkedMember: FamilyMember | null;
   onConfirm: (item: CounterIntakeItem, edit: IntakeDraftEdit) => Promise<void>;
   onDiscard: (item: CounterIntakeItem) => Promise<void>;
+  /** the card voice commands act on */
+  selected?: boolean;
+  /** voice: "priority senior" / "confirm" for the selected card (seq changes per command) */
+  command?: { seq: number; id: number; kind: "priority" | "confirm"; reason?: string } | null;
 }
 
 export function IntakeCard({
@@ -30,6 +34,8 @@ export function IntakeCard({
   linkedMember,
   onConfirm,
   onDiscard,
+  selected = false,
+  command = null,
 }: IntakeCardProps) {
   const t = useT();
   const [edit, setEdit] = useState<IntakeDraftEdit>(() => ({
@@ -56,10 +62,21 @@ export function IntakeCard({
     }
   };
 
+  const cmdSeq = command?.seq;
+  const seen = useRef(command?.seq ?? 0); // never replay a command issued before this card mounted
+  useEffect(() => {
+    if (!command || command.id !== item.id || command.seq <= seen.current) return;
+    seen.current = command.seq;
+    if (command.kind === "priority" && command.reason) setEdit((e) => ({ ...e, prio: true, reason: command.reason as string }));
+    if (command.kind === "confirm") void handleConfirmClick();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cmdSeq]);
+
   return (
     <article
       data-testid={`card-${item.ref_code}`}
-      className={`flex flex-col gap-4 rounded-xl border p-5 transition ${
+      data-selected={selected ? "1" : "0"}
+      className={`flex flex-col gap-4 rounded-xl border p-5 transition ${selected ? "ring-2 ring-(--c-4ca3a8)/60 " : ""}${
         flagged
           ? "border-(--c-d8a648)/35 bg-(--c-1b1914)"
           : "border-(--c-ov)/[0.08] bg-(--c-161b22)"

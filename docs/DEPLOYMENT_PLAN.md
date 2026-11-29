@@ -1,5 +1,9 @@
 # OPD Intake & Flow Hub — Deployment Plan & Session Roadmap
 
+> **Superseded auth:** this plan describes the original shared `STAFF_PIN`. It was replaced by personal accounts
+> (roles, sessions, `ADMIN_INITIAL_PASSWORD` for the first admin) — see the README section *Who uses what* and
+> `docs/DEPLOYMENT.md`. The rest of the plan is unchanged history.
+
 This file is the single source of truth carried between development sessions.
 Each session must read it first and update the **Progress Log** at the end.
 

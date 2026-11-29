@@ -1,4 +1,4 @@
-"""Registration counter (staff PIN). The ONLY place phone-number family lookup is allowed."""
+"""Registration counter (STAFF with the COUNTER desk). The ONLY place phone-number family lookup is allowed."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -8,9 +8,9 @@ from .. import flows
 from .. import state_machine as sm
 from ..models import BackfillBody, ConfirmBody, NoteBody
 from ..state_machine import DomainError
-from .deps import get_hub, require_staff
+from .deps import get_hub, require_desk
 
-router = APIRouter(prefix="/api/counter", dependencies=[Depends(require_staff)])
+router = APIRouter(prefix="/api/counter", dependencies=[Depends(require_desk("COUNTER"))])
 
 _MEDIA = {"wav": "audio/wav", "webm": "audio/webm", "ogg": "audio/ogg", "mp3": "audio/mpeg", "m4a": "audio/mp4"}
 

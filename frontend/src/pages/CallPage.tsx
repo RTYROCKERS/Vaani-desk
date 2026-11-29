@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EmergencyOverlay } from "../components/common/EmergencyOverlay";
+import { AmbulanceLink } from "../components/emergency/Call108";
 import { SimPill } from "../components/common/FeatureBadge";
 import { SvgIcon } from "../components/common/SvgIcon";
 import { PageShell } from "../components/layout/PageShell";
@@ -820,6 +821,7 @@ export default function CallPage() {
         >
           {t("Call 108 Emergency")}
         </a>
+        <AmbulanceLink phone={caller} />
         <button
           type="button"
           onClick={() => setEmgModal((m) => ({ ...m, visible: false }))}

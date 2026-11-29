@@ -4,7 +4,8 @@ const BANNER_TEXT = "SERVER OFFLINE — USE PAPER TOKEN BOOK (MANUAL FALLBACK)";
 
 export function OfflineBanner() {
   const conn = useConnectionState();
-  const hidden = !conn.outage && (conn.online || conn.reconnecting);
+  // only pages with a live connection can tell (a page without one is not "offline")
+  const hidden = !conn.outage && (!conn.watching || conn.online || conn.reconnecting);
 
   return (
     <div

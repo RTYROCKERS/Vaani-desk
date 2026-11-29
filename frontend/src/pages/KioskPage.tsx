@@ -3,6 +3,7 @@ import { appUrl, BASE_URL } from "../utils/base";
 import { Badge, type BadgeTone } from "../components/common/Badge";
 import { Button } from "../components/common/Button";
 import { EmergencyOverlay } from "../components/common/EmergencyOverlay";
+import { AmbulanceLink } from "../components/emergency/Call108";
 import { SimPill } from "../components/common/FeatureBadge";
 import { SvgIcon } from "../components/common/SvgIcon";
 import { PageShell } from "../components/layout/PageShell";
@@ -1236,6 +1237,13 @@ export default function KioskPage() {
           )}
         </div>
         <p className="text-[13.5px] opacity-85">{t("Counter staff have received an immediate Casualty Alert. No OPD token was created.")}</p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <a href="tel:108" data-testid="kiosk-tel-108"
+            className="inline-flex min-h-14 items-center justify-center rounded-xl bg-(--c-fff2f2) px-7 text-[18px] font-bold text-(--c-8c1616) no-underline">
+            📞 {t("Call 108")}
+          </a>
+          <AmbulanceLink name={draft.name} phone={draft.phone} />
+        </div>
         <button
           type="button"
           onClick={newPatient}

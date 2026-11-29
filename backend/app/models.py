@@ -45,7 +45,7 @@ class OtpRequest(_Body):
 
 class WebSubmit(_Body):
     phone: str = Field(..., max_length=20)
-    otp: str = Field(..., pattern=r"^\d{4}$")
+    otp: str | None = Field(None, pattern=r"^\d{4}$")   # not needed when a patient account is logged in
     patient_name: str = Field(..., min_length=1, max_length=80)
     patient_age: int = Field(..., ge=0, le=120)
     gender: Gender | None = None
@@ -138,12 +138,112 @@ class DispenseBody(_Body):
     discount: float = Field(0, ge=0, le=1000000)
 
 
+# --------------------------------------------------------------------------- emergency ambulance
+
+TripStatus = Literal["DISPATCHED", "ON_THE_WAY", "ARRIVED_AT_PICKUP", "TRANSPORTING", "AT_HOSPITAL"]
+
+
+class EmergencyCaseCreate(_Body):
+    patient_name: str | None = Field(None, max_length=80)
+    phone: str | None = Field(None, max_length=20)
+    pickup_address: str = Field(..., min_length=5, max_length=600)
+    token_slug: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{8,32}$")
+
+
+class EmergencyAmbulanceCreate(_Body):
+    unit_code: str = Field(..., min_length=1, max_length=32)
+
+
+class EmergencyRoomCreate(_Body):
+    room_code: str = Field(..., min_length=1, max_length=40)
+    room_type: Literal["ICU", "WARD"] = "WARD"
+
+
+class EmergencyAddressUpdate(_Body):
+    pickup_address: str = Field(..., min_length=5, max_length=600)
+
+
+class EmergencyAmbulanceAssign(_Body):
+    ambulance_id: int | None = Field(None, ge=1)     # empty = first free unit
+    eta_minutes: int | None = Field(None, ge=0, le=240)
+
+
+class EmergencyTripUpdate(_Body):
+    trip_status: TripStatus | None = None
+    eta_minutes: int | None = Field(None, ge=0, le=240)
+
+
+class EmergencyRoomAssign(_Body):
+    room_id: int | None = Field(None, ge=1)          # empty = first free room
+    status: Literal["PREPARING", "RESERVED"] = "PREPARING"
+
+
+class EmergencyDoctorAssign(_Body):
+    doctor_user_id: int | None = Field(None, ge=1)   # empty = first free on-call doctor
+
+
 class TtsBody(_Body):
     text: str = Field(..., min_length=1, max_length=300)
 
 
-class PinCheck(_Body):
-    pin: str = Field(..., max_length=64)
+# --------------------------------------------------------------------------- accounts
+
+Role = Literal["CLIENT", "DOCTOR", "STAFF", "ADMIN"]
+Desk = Literal["COUNTER", "PHARMACY", "EMERGENCY"]
+Otp = Field(..., pattern=r"^\d{4}$")
+
+
+class PhoneBody(_Body):
+    phone: str = Field(..., max_length=20)
+
+
+class RegisterBody(_Body):
+    phone: str = Field(..., max_length=20)
+    otp: str = Otp
+    name: str = Field(..., min_length=1, max_length=80)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class LoginBody(_Body):
+    login: str = Field(..., min_length=1, max_length=40)      # user code (C0001 / D0002 …) or phone
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class OtpLoginBody(_Body):
+    phone: str = Field(..., max_length=20)
+    otp: str = Otp
+
+
+class ResetBody(_Body):
+    phone: str = Field(..., max_length=20)
+    otp: str = Otp
+    new_password: str = Field(..., min_length=1, max_length=128)
+
+
+class UserCreate(_Body):
+    role: Role
+    name: str = Field(..., min_length=1, max_length=80)
+    password: str = Field(..., min_length=1, max_length=128)
+    phone: str | None = Field(None, max_length=20)
+    opd_code: OpdCode | None = None
+    desks: list[Desk] = Field(default_factory=list, max_length=3)
+    on_call: bool = False
+
+
+class UserPatch(_Body):
+    name: str | None = Field(None, max_length=80)
+    phone: str | None = Field(None, max_length=20)
+    opd_code: OpdCode | None = None
+    desks: list[Desk] | None = Field(None, max_length=3)
+    on_call: bool | None = None
+    active: bool | None = None
+    password: str | None = Field(None, min_length=1, max_length=128)
+
+
+class FamilyMember(_Body):
+    name: str = Field(..., min_length=1, max_length=80)
+    age: int | None = Field(None, ge=0, le=120)
+    gender: Gender | None = None
 
 
 class ModeBody(_Body):
@@ -178,7 +278,8 @@ class LlmBrief(BaseModel):
 
 # --------------------------------------------------------------------------- WS envelope
 
-EventType = Literal["pipeline_step", "queue_update", "emergency_alert", "display_announce", "client_presence",
+EventType = Literal["pipeline_step", "queue_update", "emergency_alert", "emergency_case_update", "emergency_status",
+                    "display_announce", "client_presence",
                     "outage_toggle", "mode_toggle", "event_log", "llm_update", "hello", "pong"]
 
 

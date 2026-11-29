@@ -7,7 +7,7 @@ import { IntakeCard, type IntakeDraftEdit } from "../components/counter/IntakeCa
 import { PaperBackfillModal } from "../components/counter/PaperBackfillModal";
 import { TokenSlipModal } from "../components/counter/TokenSlipModal";
 import { PageShell } from "../components/layout/PageShell";
-import { useAuth } from "../context/AuthContext";
+import { VoiceCommand } from "../components/voice/VoiceCommand";
 import { useToast } from "../context/ToastContext";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { useDebouncedCallback } from "../hooks/useDebouncedCallback";
@@ -20,6 +20,7 @@ import type {
   CounterQueueResponse,
   FamilyMember,
   OpdInfo,
+  VoiceResult,
 } from "../types/api";
 import { errText } from "../utils/format";
 import { useT } from "../i18n";
@@ -30,7 +31,6 @@ export default function CounterPage() {
   const t = useT();
   usePageMeta("OPD Registration Counter", undefined, "en");
   const toast = useToast();
-  const { ensureStaff } = useAuth();
 
   const [ready, setReady] = useState(false);
   const [opds, setOpds] = useState<OpdInfo[]>([]);
@@ -43,6 +43,8 @@ export default function CounterPage() {
     null
   );
   const [backfillOpen, setBackfillOpen] = useState(false);
+  const [sel, setSel] = useState(0);
+  const [command, setCommand] = useState<{ seq: number; id: number; kind: "priority" | "confirm"; reason?: string } | null>(null);
 
   const soundOnRef = useRef(false);
   soundOnRef.current = soundOn;
@@ -76,7 +78,6 @@ export default function CounterPage() {
         const c = await loadConfig();
         if (!active) return;
         setOpds(c.opds || []);
-        await ensureStaff(c);
         if (!active) return;
         setReady(true);
         void fetchQueue();
@@ -88,7 +89,7 @@ export default function CounterPage() {
     return () => {
       active = false;
     };
-  }, [ensureStaff, fetchQueue, toast]);
+  }, [fetchQueue, toast]);
 
   useWebSocket(
     "counter",
@@ -194,23 +195,31 @@ export default function CounterPage() {
       })
     : rawItems;
 
+  const selIdx = filteredItems.length ? Math.min(sel, filteredItems.length - 1) : 0;
+  const onVoice = (r: VoiceResult) => {
+    if (r.intent === "search") {
+      setFilterText(String(r.params.query || ""));
+      setSel(0);
+      return undefined;
+    }
+    if (!filteredItems.length) return { key: "Nothing waiting in this tab." };
+    if (r.intent === "next") setSel((selIdx + 1) % filteredItems.length);
+    if (r.intent === "priority" || r.intent === "confirm") {
+      setCommand((c) => ({ seq: (c?.seq || 0) + 1, id: filteredItems[selIdx].id, kind: r.intent as "priority" | "confirm",
+        reason: r.params.priority_reason as string | undefined }));
+    }
+    return undefined;
+  };
+
   return (
     <PageShell
-      title={t("Counter")}
+      title="Registration counter"
+      actions={<VoiceCommand page="counter" onIntent={onVoice} />}
       topSlot={<EmergencyStrip emergencies={queue?.emergencies || []} onAck={(it) => void handleAck(it)} />}
     >
       <main className="mx-auto flex max-w-[1320px] flex-col gap-6 px-4 py-7 sm:px-6">
-        {/* Clean page header: title + desk utilities */}
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-(--c-e6edf3)">
-              {t("Registration counter")}
-            </h1>
-            <p className="text-[14px] text-(--c-8b949e)">
-              {t("Verify intake details, confirm OPD routing, and issue numeric tokens.")}
-            </p>
-          </div>
-
+        {/* desk utilities (the page title is in the top bar) */}
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant={soundOn ? "ok" : "ghost"}
@@ -223,7 +232,7 @@ export default function CounterPage() {
               }}
             >
               <SvgIcon name="bell" size={15} />
-              {soundOn ? "Alarm on" : "Enable alarm"}
+              {soundOn ? t("Alarm on") : t("Enable alarm")}
             </Button>
 
             <Button
@@ -232,7 +241,7 @@ export default function CounterPage() {
               data-testid="btn-backfill"
               onClick={() => setBackfillOpen(true)}
             >
-              <SvgIcon name="clipboard" size={15} /> Paper backfill
+              <SvgIcon name="clipboard" size={15} /> {t("Paper backfill")}
             </Button>
           </div>
         </div>
@@ -307,13 +316,15 @@ export default function CounterPage() {
               ) : filteredItems.length === 0 ? (
                 <div className="rounded-xl border border-(--c-ov)/[0.07] bg-(--c-161b22) px-6 py-12 text-center text-[14px] text-(--c-656d76)">
                   {filterText.trim()
-                    ? `No matching records for “${filterText.trim()}”.`
-                    : "Nothing waiting in this tab."}
+                    ? t("Nothing matches “{q}”. Clear the filter to see everyone.", { q: filterText.trim() })
+                    : t("Nothing waiting. New kiosk, phone and web patients appear here by themselves.")}
                 </div>
               ) : (
-                filteredItems.map((it) => (
+                filteredItems.map((it, i) => (
                   <IntakeCard
                     key={it.id}
+                    selected={i === selIdx}
+                    command={command}
                     item={it}
                     opds={opds}
                     linkedMember={linked}

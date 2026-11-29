@@ -1,13 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import { Button } from "../components/common/Button";
 import { EmergencyOverlay } from "../components/common/EmergencyOverlay";
+import { AmbulanceLink } from "../components/emergency/Call108";
 import { OpdDot } from "../components/common/OpdDot";
 import { PageShell } from "../components/layout/PageShell";
 import { OPD_COLORS } from "../constants/opd";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { api, loadConfig } from "../services/api";
-import type { FeatureFlags, WebOtpResponse, WebSubmitResponse } from "../types/api";
+import type { FamilyMember, FeatureFlags, WebOtpResponse, WebSubmitResponse } from "../types/api";
 
 import { opdName, useI18n, wayfinding } from "../i18n";
 const GENDER_OPTIONS: Array<{ value: string; labelEn: string }> = [
@@ -30,7 +33,14 @@ export default function WebBookingPage() {
   useWebSocket("web");
 
   const [features, setFeatures] = useState<FeatureFlags>({});
+  const { user, ready: authReady, refresh: refreshUser } = useAuth();
+  // a logged-in patient account books for its household: phone verified at registration, no OTP step
+  const client = user?.role === "CLIENT" ? user : null;
+  const [params] = useSearchParams();
   const [step, setStep] = useState<WebStep>("phone");
+  const [memberId, setMemberId] = useState<number | "me" | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [newMember, setNewMember] = useState({ name: "", age: "", gender: "" });
 
   const [phone, setPhone] = useState("");
   const [phoneErr, setPhoneErr] = useState<{ hi?: string; en: string } | null>(null);
@@ -59,6 +69,55 @@ export default function WebBookingPage() {
       .then((c) => setFeatures(c.features || {}))
       .catch(() => {});
   }, []);
+
+  const pickMember = (id: number | "me", list: FamilyMember[] = client?.family || []) => {
+    setMemberId(id);
+    if (id === "me") {
+      setName(client?.name || "");
+      setAge("");
+      setGender("");
+      return;
+    }
+    const m = list.find((x) => x.id === id);
+    if (m) {
+      setName(m.name);
+      setAge(m.age === null || m.age === undefined ? "" : String(m.age));
+      setGender(m.gender || "");
+    }
+  };
+
+  // logged in: straight to the details step, prefilled (voice "book for Ravi, ear pain" passes ?for= & ?complaint=)
+  useEffect(() => {
+    if (!authReady || !client || step !== "phone") return;
+    setPhone(client.phone || "");
+    setStep("book");
+    const forId = Number(params.get("for"));
+    pickMember(forId && (client.family || []).some((m) => m.id === forId) ? forId : "me");
+    const c = params.get("complaint");
+    if (c) setComplaint(c.slice(0, 1000));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, client]);
+
+  const addMember = async () => {
+    const parsed = parseInt(newMember.age, 10);
+    if (!newMember.name.trim()) return;
+    try {
+      const m = await api<FamilyMember>("/api/me/family", {
+        method: "POST",
+        json: {
+          name: newMember.name.trim(),
+          age: Number.isFinite(parsed) ? parsed : null,
+          gender: newMember.gender || null,
+        },
+      });
+      await refreshUser();
+      setAddOpen(false);
+      setNewMember({ name: "", age: "", gender: "" });
+      pickMember(m.id, [...(client?.family || []), m]);
+    } catch (e: unknown) {
+      setBookErr({ en: (e as { message?: string })?.message || "Could not save" });
+    }
+  };
 
   const requestOtp = async () => {
     const digits = phone.replace(/\D/g, "");
@@ -113,7 +172,7 @@ export default function WebBookingPage() {
     const parsedAge = parseInt(age.trim(), 10);
     const trimmedComplaint = complaint.trim();
 
-    if (!/^\d{4}$/.test(trimmedOtp)) {
+    if (!client && !/^\d{4}$/.test(trimmedOtp)) {
       setBookErr({
         en: "Please enter the 4-digit OTP.",
       });
@@ -150,7 +209,7 @@ export default function WebBookingPage() {
         method: "POST",
         json: {
           phone,
-          otp: trimmedOtp,
+          otp: client ? null : trimmedOtp,
           patient_name: trimmedName,
           patient_age: parsedAge,
           gender: gender || null,
@@ -180,7 +239,7 @@ export default function WebBookingPage() {
 
   const handleCloseBlock = () => {
     setBlocked108(false);
-    setStep("phone");
+    setStep(client ? "book" : "phone");
     setOtp("");
     setLastDemoOtp("");
     setOtpBanner("");
@@ -188,9 +247,10 @@ export default function WebBookingPage() {
   };
 
   const handleReset = () => {
-    setPhone("");
+    setPhone(client?.phone || "");
     setPhoneErr(null);
-    setStep("phone");
+    setStep(client ? "book" : "phone");
+    setMemberId(client ? "me" : null);
     setOtpBanner("");
     setLastDemoOtp("");
     setOtp("");
@@ -320,6 +380,12 @@ export default function WebBookingPage() {
                 <span className="text-[13.5px] text-(--c-656d76)">{t("Patient details")}</span>
               </div>
 
+              {client ? (
+                <span data-testid="web-verified" className="text-[13px] text-(--c-8fd3ae)">
+                  ✓ {t("Booking as {code}", { code: client.user_code })} ·{" "}
+                  <span dir="ltr" className="font-mono">{phone}</span>
+                </span>
+              ) : (
               <div className="flex items-center gap-3 text-[13px] text-(--c-8b949e)">
                 <span className="font-mono text-(--c-c9d1d9)">{phone}</span>
                 <button
@@ -342,7 +408,68 @@ export default function WebBookingPage() {
                   {t("Resend OTP")}
                 </button>
               </div>
+              )}
             </div>
+
+            {client && (
+              <section data-testid="family-picker" className="flex flex-col gap-2.5">
+                <span className="text-[14px] font-medium text-(--c-c9d1d9)">{t("Who is the visit for?")}</span>
+                <div className="flex flex-wrap gap-2">
+                  {[{ id: "me" as const, label: t("Me ({name})", { name: client.name }) },
+                    ...(client.family || []).map((m) => ({ id: m.id, label: m.name }))].map((m) => (
+                    <button
+                      key={String(m.id)}
+                      type="button"
+                      data-testid={`member-${m.id}`}
+                      aria-pressed={memberId === m.id}
+                      onClick={() => pickMember(m.id)}
+                      className={`min-h-11 cursor-pointer rounded-full border px-4 text-[15px] font-medium ${
+                        memberId === m.id
+                          ? "border-(--c-4ca3a8) bg-(--c-4ca3a8)/15 text-(--c-e6edf3)"
+                          : "border-(--c-ov)/[0.1] bg-(--c-12171e) text-(--c-8b949e)"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    data-testid="member-add"
+                    onClick={() => setAddOpen((v) => !v)}
+                    className="min-h-11 cursor-pointer rounded-full border border-dashed border-(--c-ov)/[0.2] bg-transparent px-4 text-[15px] text-(--c-5bb3b8)"
+                  >
+                    + {t("Add family member")}
+                  </button>
+                </div>
+                {addOpen && (
+                  <div className="grid grid-cols-1 gap-2 rounded-xl border border-(--c-ov)/[0.08] bg-(--c-12171e) p-3 sm:grid-cols-[1fr_90px_auto]">
+                    <input
+                      aria-label={t("Name")}
+                      data-testid="member-name"
+                      placeholder={t("Name")}
+                      maxLength={80}
+                      value={newMember.name}
+                      onChange={(e) => setNewMember({ ...newMember, name: e.target.value })}
+                      className="vaani-input h-11"
+                    />
+                    <input
+                      aria-label={t("Age")}
+                      data-testid="member-age"
+                      placeholder={t("Age")}
+                      type="number"
+                      min={0}
+                      max={120}
+                      value={newMember.age}
+                      onChange={(e) => setNewMember({ ...newMember, age: e.target.value })}
+                      className="vaani-input h-11"
+                    />
+                    <Button variant="primary" size="big" data-testid="member-save" onClick={() => void addMember()}>
+                      {t("Save")}
+                    </Button>
+                  </div>
+                )}
+              </section>
+            )}
 
             <form
               onSubmit={handleBookSubmit}
@@ -376,7 +503,8 @@ export default function WebBookingPage() {
               )}
 
               {/* Row 1: Compact 4-digit OTP + Patient Name */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-[140px_1fr]">
+              <div className={`grid grid-cols-1 gap-4 ${client ? "" : "sm:grid-cols-[140px_1fr]"}`}>
+                {!client && (
                 <div>
                   <label htmlFor="otp" className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">
                     4-digit OTP <span className="text-(--c-e05d5d)">*</span>
@@ -398,6 +526,7 @@ export default function WebBookingPage() {
                     className="vaani-input h-10 font-mono text-[16px] tracking-[0.2em]"
                   />
                 </div>
+                )}
 
                 <div>
                   <label htmlFor="name" className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">
@@ -645,6 +774,7 @@ export default function WebBookingPage() {
         >
           {t("Call 108 Now")}
         </a>
+        <AmbulanceLink name={name} phone={phone} />
         <button
           type="button"
           onClick={handleCloseBlock}

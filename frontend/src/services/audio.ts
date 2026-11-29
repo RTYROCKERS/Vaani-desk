@@ -378,6 +378,8 @@ export interface ListenOptions {
   /** hard cap on one utterance */
   maxMs?: number;
   signal?: AbortSignal;
+  /** stop now but KEEP what was said (push-to-talk released); `signal` instead discards it */
+  stopSignal?: AbortSignal;
   /** 0..1 input level, for the on-screen meter */
   onLevel?: (level: number) => void;
   onSpeechStart?: () => void;
@@ -385,7 +387,7 @@ export interface ListenOptions {
 
 /** Record one utterance. Resolves with the audio, or null when nobody spoke / it was cancelled. */
 export async function listen(opts: ListenOptions = {}): Promise<Blob | null> {
-  const { waitForSpeechMs = 7000, silenceMs = 1300, maxMs = 15000, signal, onLevel, onSpeechStart } = opts;
+  const { waitForSpeechMs = 7000, silenceMs = 1300, maxMs = 15000, signal, stopSignal, onLevel, onSpeechStart } = opts;
   if (signal?.aborted) return null;
   const stream = await ensureMic();
   const c = audioCtx();
@@ -432,6 +434,7 @@ export async function listen(opts: ListenOptions = {}): Promise<Blob | null> {
     };
     const onAbort = () => finish(false);
     signal?.addEventListener("abort", onAbort, { once: true });
+    stopSignal?.addEventListener("abort", () => finish(true), { once: true });
     const timer = window.setInterval(() => {
       const now = performance.now();
       let rms = 0;

@@ -11,7 +11,7 @@ import {
 } from "../components/control/LivePipelineSvg";
 import { SplitFrameDrawer } from "../components/control/SplitFrameDrawer";
 import { PageShell } from "../components/layout/PageShell";
-import { useAuth } from "../context/AuthContext";
+import { VoiceCommand } from "../components/voice/VoiceCommand";
 import { useToast } from "../context/ToastContext";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { useDebouncedCallback } from "../hooks/useDebouncedCallback";
@@ -103,6 +103,15 @@ const STATIONS: StationDef[] = [
     group: "ops",
   },
   {
+    role: "emergency",
+    path: "/emergency-board",
+    name: "Emergency Desk",
+    routeLabel: "/emergency-board",
+    unit: "Desk PC",
+    desc: "Ambulance requests, trip status & on-call doctor",
+    group: "ops",
+  },
+  {
     role: "display",
     path: "/display",
     name: "Lobby TV",
@@ -182,7 +191,6 @@ export default function ControlCentrePage() {
   const t = useT();
   usePageMeta("OPD Hub — Control Centre", undefined, "en");
   const toast = useToast();
-  const { ensureStaff } = useAuth();
 
   const [cfg, setCfg] = useState<PublicConfig | null>(null);
   const [cfgError, setCfgError] = useState("");
@@ -373,7 +381,6 @@ export default function ControlCentrePage() {
 
   const staffCall = async (fn: () => Promise<void>) => {
     try {
-      await ensureStaff(cfgRef.current);
       if (!scenariosLoadedRef.current) {
         await loadScenarios();
         refreshSnapshots();
@@ -528,7 +535,7 @@ export default function ControlCentrePage() {
   };
 
   return (
-    <PageShell title="Control Centre" showHome={false}>
+    <PageShell title="Control Centre" actions={<VoiceCommand page="control" />}>
       <main id="app" className="mx-auto max-w-[1320px] space-y-8 px-4 py-7 sm:px-6 sm:py-8">
         {/* 1. Clean Masthead + Integrated Ops Bar */}
         <section className="space-y-5">

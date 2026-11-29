@@ -2,13 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "../components/common/Button";
 import { PageShell } from "../components/layout/PageShell";
+import { VoiceCommand } from "../components/voice/VoiceCommand";
 import { PrescriptionEditor } from "../components/pharmacy/PrescriptionEditor";
-import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { useT } from "../i18n";
-import { api, loadConfig } from "../services/api";
+import { api } from "../services/api";
 import type { DeliveryAddressInput, PharmacyRecord, RxItem } from "../types/api";
 import { errText } from "../utils/format";
 
@@ -36,7 +36,6 @@ export default function PharmacyPage() {
   const t = useT();
   usePageMeta("Medicine Counter · Pharmacy", undefined, "en");
   const toast = useToast();
-  const { ensureStaff } = useAuth();
   const [ready, setReady] = useState(false);
   useWebSocket(ready ? "pharmacy" : null);
   const [params] = useSearchParams();
@@ -52,17 +51,17 @@ export default function PharmacyPage() {
   const [payStatus, setPayStatus] = useState<"PENDING" | "PAID" | "COD">("PAID");
   const [payMode, setPayMode] = useState<"" | "CASH" | "UPI" | "CARD">("CASH");
   const [busy, setBusy] = useState(false);
+  const [highlight, setHighlight] = useState("");
 
   useEffect(() => {
     (async () => {
       try {
-        await ensureStaff(await loadConfig());
         setReady(true);
       } catch (e) {
         if ((e as { message?: string })?.message !== "staff_locked") toast(`Server unreachable — ${errText(e)}`, "bad");
       }
     })();
-  }, [ensureStaff, toast]);
+  }, [toast]);
 
   const load = useCallback((r: PharmacyRecord) => {
     setRecord(r);
@@ -82,9 +81,9 @@ export default function PharmacyPage() {
     setAddr(r.delivery_address ? { ...EMPTY_ADDR, ...r.delivery_address } : EMPTY_ADDR);
   }, []);
 
-  const lookup = async (e?: React.FormEvent) => {
+  const lookup = async (e?: React.FormEvent, spoken?: number) => {
     e?.preventDefault();
-    const n = parseInt(query.trim(), 10);
+    const n = spoken ?? parseInt(query.trim(), 10);
     if (!Number.isFinite(n) || n < 1) return toast(t("Enter the token number"), "bad");
     setBusy(true);
     try {
@@ -161,7 +160,30 @@ export default function PharmacyPage() {
   const panel = "rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) p-5";
 
   return (
-    <PageShell title="Medicine counter">
+    <PageShell
+      title="Medicine counter"
+      actions={
+        <VoiceCommand
+          page="pharmacy"
+          onIntent={async (r) => {
+            if (r.intent === "find_token") {
+              const n = Number(r.params.token_number);
+              setQuery(String(n));
+              await lookup(undefined, n);
+            } else if (r.intent === "find_medicine") {
+              const q = String(r.params.query || "").toLowerCase();
+              const hit = record?.items.find((x) => x.medicine_name.toLowerCase().includes(q));
+              setHighlight(hit ? hit.medicine_name : "");
+              if (!hit) return { key: "{q} is not on this prescription.", vars: { q } };
+            } else if (r.intent === "mark_supplied") {
+              if (!record) return { key: "Look up a token first." };
+              await dispense();
+            }
+            return undefined;
+          }}
+        />
+      }
+    >
       <div className="mx-auto max-w-[1000px] space-y-5 px-4 py-6">
         <form onSubmit={lookup} className={`${panel} no-print flex flex-wrap items-end gap-3`}>
           <div className="min-w-[200px] flex-1">
@@ -225,7 +247,7 @@ export default function PharmacyPage() {
               <section className={`${panel} no-print space-y-4`} data-testid="ph-dispense">
                 <h2 className="text-[16px] font-semibold text-(--c-e6edf3)">{t("Availability, billing & hand-over")}</h2>
                 {record.items.map((it, i) => (
-                  <div key={it.id} className="grid grid-cols-2 gap-2 rounded-lg border border-(--c-ov)/[0.06] bg-(--c-12171e) p-3 sm:grid-cols-[2fr_1fr_90px_100px_1.4fr]">
+                  <div key={it.id} data-highlight={highlight === it.medicine_name ? "1" : "0"} className={`grid grid-cols-2 gap-2 rounded-lg border bg-(--c-12171e) p-3 sm:grid-cols-[2fr_1fr_90px_100px_1.4fr] ${highlight === it.medicine_name ? "border-(--c-e5bc69) ring-2 ring-(--c-d8a648)/40" : "border-(--c-ov)/[0.06]"}`}>
                     <div className="col-span-2 sm:col-span-1">
                       <div className="font-semibold text-(--c-e6edf3)">{it.medicine_name}</div>
                       <div className="text-[12.5px] text-(--c-8b949e)">
