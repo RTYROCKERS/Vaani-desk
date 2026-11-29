@@ -12,7 +12,7 @@
     var p = location.pathname, m = p.match(/^(.*)\/track\/([A-Za-z0-9_-]{8,32})\/?$/);
     if (m) { location.replace(m[1] + "/track.html?s=" + m[2]); return; }
     var base = p.replace(/\/[^/]*$/, "/");
-    var r = p.match(/^(.*)\/(kiosk|call|web|counter|doctor|display|admin)\/?$/);
+    var r = p.match(/^(.*)\/(kiosk|call|web|counter|doctor|pharmacy|display|admin)\/?$/);
     if (r) { location.replace(r[1] + "/" + r[2] + ".html" + location.search); return; }
     document.addEventListener("DOMContentLoaded", function () {
       document.getElementById("home").href = base + "index.html";

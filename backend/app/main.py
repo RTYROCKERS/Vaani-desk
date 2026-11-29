@@ -18,7 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import clock, logging_setup
 from .config import Settings, get_settings
 from .hub import Hub
-from .routers import admin_api, counter_api, demo_api, display_api, doctor_api, intake_api, pages, system, ws
+from .routers import admin_api, counter_api, demo_api, display_api, doctor_api, intake_api, pages, pharmacy_api, system, ws
 from .services import retention_worker
 from .services.llm_worker import LlmWorker
 from .state_machine import DomainError
@@ -81,7 +81,7 @@ def create_app(settings: Settings | None = None, ai: Any | None = None) -> FastA
 
     app.add_middleware(
         CORSMiddleware, allow_origins=settings.origins, allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type", "X-Staff-Pin", "X-Request-ID"],
+        allow_methods=["GET", "POST", "PUT", "OPTIONS"], allow_headers=["Content-Type", "X-Staff-Pin", "X-Request-ID"],
         expose_headers=["X-Request-ID", "X-TTS-Fallback", "X-TTS-Lang"], max_age=600)
 
     @app.middleware("http")
@@ -127,7 +127,7 @@ def create_app(settings: Settings | None = None, ai: Any | None = None) -> FastA
         errors = [{"loc": [str(x) for x in e.get("loc", ())], "msg": e.get("msg", "")} for e in exc.errors()]
         return _err(422, "validation_error", "Invalid request", request, details=errors)
 
-    for r in (system.router, intake_api.router, counter_api.router, doctor_api.router, display_api.router,
+    for r in (system.router, intake_api.router, counter_api.router, doctor_api.router, pharmacy_api.router, pharmacy_api.patient_router, display_api.router,
               admin_api.router, demo_api.router, ws.router, pages.router):
         app.include_router(r)
     fdir = settings.resolved_frontend_dir

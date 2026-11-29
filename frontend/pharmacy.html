@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medicine Counter · VaaniDesk</title>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/staff.css">
+<script src="/js/config.js"></script>
+</head>
+<body><main class="wrap pharmacy-wrap">
+  <div class="row counter-head no-print"><div class="grow"><h1>Medicine counter</h1><p class="small muted">Look up a patient token, verify the prescription, and record dispensing or delivery.</p></div><a class="btn" href="/counter">Registration counter</a></div>
+  <section class="panel stack no-print">
+    <form id="lookup" class="row"><label>Lookup by <select id="lookup-kind"><option value="id">Token ID</option><option value="number">Token number</option></select></label><input id="token-query" type="search" inputmode="numeric" required placeholder="Scan or enter token" aria-label="Token ID or number"><select id="opd"><option value="">Select OPD if token number is ambiguous</option><option>MED</option><option>ORTHO</option><option>ENT</option><option>GYN</option><option>PAED</option></select><button class="btn primary">Load token</button></form>
+  </section>
+  <div id="message" class="alert info" hidden></div><section id="workspace" class="stack" hidden></section>
+</main><script type="module" src="/js/pages/pharmacy.js"></script></body></html>

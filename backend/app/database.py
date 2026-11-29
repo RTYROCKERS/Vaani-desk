@@ -113,6 +113,43 @@ CREATE TABLE IF NOT EXISTS tokens (
 CREATE INDEX IF NOT EXISTS idx_tokens_opd_status ON tokens(opd_code, status);
 CREATE INDEX IF NOT EXISTS idx_tokens_parent ON tokens(parent_token_id);
 
+CREATE TABLE IF NOT EXISTS pharmacy_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_id INTEGER NOT NULL UNIQUE REFERENCES tokens(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    fulfilment TEXT NOT NULL DEFAULT 'COUNTER_PICKUP',
+    delivery_address_json TEXT,
+    delivery_charge REAL NOT NULL DEFAULT 0,
+    subtotal REAL NOT NULL DEFAULT 0,
+    tax REAL NOT NULL DEFAULT 0,
+    discount REAL NOT NULL DEFAULT 0,
+    grand_total REAL NOT NULL DEFAULT 0,
+    payment_status TEXT NOT NULL DEFAULT 'PENDING',
+    payment_mode TEXT,
+    doctor_name TEXT NOT NULL DEFAULT '',
+    supplied_at TEXT,
+    supplied_by TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pharmacy_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES pharmacy_orders(id) ON DELETE CASCADE,
+    medicine_name TEXT NOT NULL,
+    dosage TEXT NOT NULL DEFAULT '',
+    frequency TEXT NOT NULL DEFAULT '',
+    duration TEXT NOT NULL DEFAULT '',
+    prescribed_quantity INTEGER NOT NULL DEFAULT 1,
+    dispensed_quantity INTEGER NOT NULL DEFAULT 0,
+    doctor_notes TEXT NOT NULL DEFAULT '',
+    availability TEXT NOT NULL DEFAULT 'AVAILABLE',
+    substitution_note TEXT NOT NULL DEFAULT '',
+    unit_price REAL NOT NULL DEFAULT 0,
+    tax_rate REAL NOT NULL DEFAULT 0,
+    discount REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_pharmacy_items_order ON pharmacy_items(order_id);
+
 CREATE TABLE IF NOT EXISTS web_otps (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     phone               TEXT NOT NULL,
@@ -163,7 +200,7 @@ OPD_SEED = [
 ]
 OPD_CODES = tuple(o[0] for o in OPD_SEED)
 
-ALL_TABLES = ("system_events", "audio_clips", "web_otps", "tokens", "intakes", "patients", "opd_config", "meta")
+ALL_TABLES = ("system_events", "audio_clips", "web_otps", "pharmacy_items", "pharmacy_orders", "tokens", "intakes", "patients", "opd_config", "meta")
 
 
 class Database:

@@ -17,6 +17,7 @@ PAGE_MAP: dict[str, str] = {
     "web": "web.html",
     "counter": "counter.html",
     "doctor": "doctor.html",
+    "pharmacy": "pharmacy.html",
     "display": "display.html",
     "admin": "admin.html",
     "track": "track.html",
@@ -73,6 +74,11 @@ def doctor_page(request: Request):
     return _page(request, "doctor.html")
 
 
+@router.get("/pharmacy")
+def pharmacy_page(request: Request):
+    return _page(request, "pharmacy.html")
+
+
 @router.get("/display")
 def display_page(request: Request):
     return _page(request, "display.html")
@@ -120,7 +126,7 @@ def legacy_index():
 
 
 @router.get("/{page}.html")
-def legacy_html_redirect(request: Request, page: str = FPath(..., pattern=r"^(kiosk|call|web|counter|doctor|display|admin|track)$")):
+def legacy_html_redirect(request: Request, page: str = FPath(..., pattern=r"^(kiosk|call|web|counter|doctor|pharmacy|display|admin|track)$")):
     if page == "track":
         slug = (request.query_params.get("s") or "").strip()
         if slug:
