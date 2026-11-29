@@ -47,6 +47,7 @@ jobs:
           fi
           echo "VITE_BASE=$base"
           npm ci --no-audit --no-fund
+          npm run check:i18n   # every UI string translated in all 12 languages
           VITE_BASE="$base" npm run build
       - name: Assemble site + config.js
         env:

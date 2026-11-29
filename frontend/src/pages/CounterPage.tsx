@@ -213,22 +213,13 @@ export default function CounterPage() {
 
   return (
     <PageShell
-      title={t("Counter")}
+      title="Registration counter"
       actions={<VoiceCommand page="counter" onIntent={onVoice} />}
       topSlot={<EmergencyStrip emergencies={queue?.emergencies || []} onAck={(it) => void handleAck(it)} />}
     >
       <main className="mx-auto flex max-w-[1320px] flex-col gap-6 px-4 py-7 sm:px-6">
-        {/* Clean page header: title + desk utilities */}
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-(--c-e6edf3)">
-              {t("Registration counter")}
-            </h1>
-            <p className="text-[14px] text-(--c-8b949e)">
-              {t("Verify intake details, confirm OPD routing, and issue numeric tokens.")}
-            </p>
-          </div>
-
+        {/* desk utilities (the page title is in the top bar) */}
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant={soundOn ? "ok" : "ghost"}
@@ -241,7 +232,7 @@ export default function CounterPage() {
               }}
             >
               <SvgIcon name="bell" size={15} />
-              {soundOn ? "Alarm on" : "Enable alarm"}
+              {soundOn ? t("Alarm on") : t("Enable alarm")}
             </Button>
 
             <Button
@@ -250,7 +241,7 @@ export default function CounterPage() {
               data-testid="btn-backfill"
               onClick={() => setBackfillOpen(true)}
             >
-              <SvgIcon name="clipboard" size={15} /> Paper backfill
+              <SvgIcon name="clipboard" size={15} /> {t("Paper backfill")}
             </Button>
           </div>
         </div>
@@ -325,8 +316,8 @@ export default function CounterPage() {
               ) : filteredItems.length === 0 ? (
                 <div className="rounded-xl border border-(--c-ov)/[0.07] bg-(--c-161b22) px-6 py-12 text-center text-[14px] text-(--c-656d76)">
                   {filterText.trim()
-                    ? `No matching records for “${filterText.trim()}”.`
-                    : "Nothing waiting in this tab."}
+                    ? t("Nothing matches “{q}”. Clear the filter to see everyone.", { q: filterText.trim() })
+                    : t("Nothing waiting. New kiosk, phone and web patients appear here by themselves.")}
                 </div>
               ) : (
                 filteredItems.map((it, i) => (

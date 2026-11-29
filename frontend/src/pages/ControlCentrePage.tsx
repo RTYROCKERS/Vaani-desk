@@ -103,6 +103,15 @@ const STATIONS: StationDef[] = [
     group: "ops",
   },
   {
+    role: "emergency",
+    path: "/emergency-board",
+    name: "Emergency Desk",
+    routeLabel: "/emergency-board",
+    unit: "Desk PC",
+    desc: "Ambulance requests, trip status & on-call doctor",
+    group: "ops",
+  },
+  {
     role: "display",
     path: "/display",
     name: "Lobby TV",

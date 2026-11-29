@@ -58,7 +58,8 @@ Settings → Secrets and variables → Actions.
 | Name | Kind | Used by | Value |
 |---|---|---|---|
 | `SECRETKEY` | secret | deploy-ai, deploy-backend, ops | Private key (.pem) of the AWS key pair on both boxes |
-| `STAFF_PIN` | secret | deploy-backend (→ `/opt/vaani/backend.env`), prod-verify, ops (leak check only) | Staff PIN, ≥ 4 chars, no spaces/quotes/`$`/`\` |
+| `ADMIN_INITIAL_PASSWORD` | secret | deploy-backend (→ `/opt/vaani/backend.env`), ops (leak check only) | Creates admin `A0001` on startup **only when no admin exists**; ≥ 8 chars, no spaces/quotes/`$`/`\`. Optional `ADMIN_INITIAL_PHONE` (secret) lets the admin reset the password by WhatsApp OTP. |
+| `VERIFY_PASSWORD` (+ variable `VERIFY_LOGIN`, default `A0001`) | secret | prod-verify | Password of an ADMIN account used by the live checks |
 | `GROQ_API_KEY` | secret (optional) | deploy-backend (→ `/opt/vaani/backend.env`) | Groq Whisper API key. Set: speech-to-text tries Groq first (8 s timeout) and falls back to faster-whisper on the AI box. Unset: AI box only. Patient audio is sent to Groq when set. |
 | `BACKEND_HOST` | variable | deploy-*, ops | Backend Elastic IP |
 | `AI_PRIVATE_IP` | variable | deploy-*, ops | AI box **private** IP |
@@ -71,7 +72,7 @@ On the boxes (written by the workflows, never committed):
 
 | File | Content | Mode |
 |---|---|---|
-| `/opt/vaani/backend.env` | `STAFF_PIN`, `AI_BASE_URL=http://<AI_PRIVATE_IP>:9000` | 600 |
+| `/opt/vaani/backend.env` | `ADMIN_INITIAL_PASSWORD` (+ optional phone, WhatsApp, Groq keys), `AI_BASE_URL=http://<AI_PRIVATE_IP>:9000` | 600 |
 | `/opt/vaani/deploy.env` | `SITE_HOST=<host of API_PUBLIC_URL>` | 600 |
 | `/opt/vaani/ai.env` | `AI_BIND_IP=<AI private IP>` | 600 |
 
@@ -124,7 +125,7 @@ that check fails.
 
 ## 7. Changing settings
 
-* **Secret or variable** (`STAFF_PIN`, `API_PUBLIC_URL`, IPs): edit it in Settings, then run **deploy-backend**. It
+* **Secret or variable** (`ADMIN_INITIAL_PASSWORD`, `API_PUBLIC_URL`, IPs): edit it in Settings, then run **deploy-backend**. It
   rewrites `/opt/vaani/backend.env` and `deploy.env` and re-publishes Pages. Changing `API_PUBLIC_URL` to a new host
   makes Caddy request a new certificate on the next start.
 * **New AI private IP** (box replaced, or stopped and started without a fixed IP): update `AI_PRIVATE_IP`, run
@@ -180,7 +181,7 @@ afterwards.
 | Mic does not work | Pages is HTTPS, so mic access is allowed. The browser must have permission (lock icon → Microphone → Allow). In the control centre's split frames the iframes now allow the mic. If permission is denied, the call page sends demo audio and says so. |
 | Call keypad "does nothing" | Fixed in Session 4: keys and mic now work while the IVR is still speaking (barge-in). Keys only act when 1/2/0 are highlighted, i.e. after you speak; otherwise the screen shows a hint. |
 | Banner "SERVER OFFLINE — USE PAPER TOKEN BOOK" | (1) **Simulated outage left on**: control centre → toggle outage off (status bar says "Simulated outage"). (2) Real disconnect for > 4 s (deploy restart, Wi-Fi, phone screen lock). The client reconnects automatically and at once when the tab becomes visible. (3) Pages built without `API_PUBLIC_URL`: re-run frontend-pages. (4) Backend restarting: check restarts/OOM in **ops**. |
-| HTTP 401 on staff screens | Wrong/missing PIN. The PIN is stored per browser tab (sessionStorage), so log in again after changing `STAFF_PIN` + deploy-backend. |
+| HTTP 401 on staff screens | Not logged in, or the session expired (12 h for staff). Log in again with your own ID (`S0001`, `D0002` …). Nobody can log in on a fresh server until `ADMIN_INITIAL_PASSWORD` was set before its first start; the admin then creates staff under **Admin → People**. Forgotten password: `/forgot` (WhatsApp OTP to the account's phone) or the admin resets it. |
 | HTTP 429 | **PIN**: 10 wrong PINs per client IP in 5 min locks that IP for 5 min (also for the right PIN). Wait, or restart the backend. **Intake**: kiosk STT 30/min, web OTP 10 per 10 min per IP; devices behind one NAT share these. |
 | WebSocket closes 4403 | The page's Origin is not in `ALLOWED_ORIGINS` (prod: only `https://rtyrockers.github.io`). Local tests from another origin are refused by design. 4401 = staff role without/with a wrong PIN. |
 | CORS error in the console | Same Origin rule. `ALLOWED_ORIGINS` must contain the scheme + host, without a path. |
@@ -213,7 +214,7 @@ The deployment is **repo-agnostic**: deploy-backend derives the Pages origin fro
 
 **Moving to a new repository** (the new repo's *owner* must do the starred steps; collaborators can't):
 1. Push the full history: `git push <new-remote> <branch>`, then merge it to `main` via a PR.
-2. ★ Settings → Secrets and variables → Actions: re-create `SECRETKEY`, `STAFF_PIN` (secrets) and `BACKEND_HOST`,
+2. ★ Settings → Secrets and variables → Actions: re-create `SECRETKEY`, `ADMIN_INITIAL_PASSWORD`, `VERIFY_PASSWORD` (secrets) and `BACKEND_HOST`,
    `AI_PRIVATE_IP`, `EC2_USER`, `API_PUBLIC_URL`, `BACKEND_SSH_FINGERPRINT`, `AI_SSH_FINGERPRINT` (variables).
    GitHub never shows secret values again, so copy them from your own safe store, never from a PDF or chat.
    Recommended: put the secrets in **Settings → Environments → `production`** with *Required reviewers* = the lead.

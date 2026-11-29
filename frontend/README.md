@@ -12,12 +12,12 @@ Who serves `dist/`: GitHub Pages (built in the `frontend-pages` workflow with `V
 | `/kiosk` | `KioskPage.tsx` | **Voice-first**: one tap, then the kiosk speaks and listens hands-free (voice-activity detection). The complaint (`/api/kiosk/transcribe`, or typed → `/api/kiosk/understand`) pre-fills department + duration; only open questions are asked, answered by voice (`/api/kiosk/answer`) or by tapping; name/age by voice; spoken read-back “सही है?”; ticket shows the likely department + room. Taps/typing interrupt the voice loop; a newer prompt always cancels an older one. |
 | `/call` | `CallPage.tsx` | Phone bezel UI, DTMF keypad + keyboard input, timer, opening 108 prompt, 8 kHz narrowband WAV (`/api/call/audio` + `/api/call/dtmf`), barge-in |
 | `/web` | `WebBookingPage.tsx` | Family booking, demo OTP banner + auto-fill, 108 blocker (`tel:108`), success ticket with QR + live tracker link |
-| `/counter` | `CounterPage.tsx` | Staff PIN gated, sticky casualty strip + alarm + ack, 3 queue tabs, editable intake cards, protected audio blob player (`X-Staff-Pin`), family phone lookup, printable slip, paper backfill |
-| `/pharmacy` | `PharmacyPage.tsx` | Staff PIN gated medicine counter: token lookup, prescription (paper entry too), availability/substitution, billing, counter pickup or home delivery (address from the patient's tracker request), receipt |
-| `/doctor` | `DoctorPage.tsx` | Prescription editor for the active token (→ /pharmacy).  Staff PIN gated, OPD selector (`?opd=` / `localStorage`), status toggle, 3-block brief + disclaimer, Call Next (`N` shortcut) / Absent / Recall / Complete / Refer modal |
+| `/counter` | `CounterPage.tsx` | STAFF + COUNTER desk, sticky casualty strip + alarm + ack, 3 queue tabs, editable intake cards, protected audio blob player (Bearer session), family phone lookup, printable slip, paper backfill |
+| `/pharmacy` | `PharmacyPage.tsx` | STAFF + PHARMACY desk medicine counter: token lookup, prescription (paper entry too), availability/substitution, billing, counter pickup or home delivery (address from the patient's tracker request), receipt |
+| `/doctor` | `DoctorPage.tsx` | Prescription editor for the active token (→ /pharmacy).  DOCTOR (own OPD; only an admin gets the OPD selector), status toggle, 3-block brief + disclaimer, Call Next (`N` shortcut) / Absent / Recall / Complete / Refer modal |
 | `/display` | `DisplayPage.tsx` | Lobby TV (zero PII — tokens & rooms only), Enable Audio overlay, serialized FIFO announcements (chime → Hindi TTS ×2 → 4 s gap, `boot_id` dedupe) |
 | `/track/:slug` | `TrackPage.tsx` | Zero-PII mobile queue tracker (`/track/:slug` or `/track?s=:slug`), live via `/ws/track`, follows referrals & next stops |
-| `/admin` | `AdminPage.tsx` | Staff PIN gated, `/api/admin/metrics`, KPI cards, queue depth stacked bars, channel/red-flag breakdowns, override rate, retention monitor + purge |
+| `/admin` | `AdminPage.tsx` | ADMIN: People tab (accounts) + `/api/admin/metrics`, KPI cards, queue depth stacked bars, channel/red-flag breakdowns, override rate, retention monitor + purge |
 
 ## Development & Build
 
