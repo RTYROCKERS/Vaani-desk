@@ -89,14 +89,14 @@ def seed_demo(hub) -> dict[str, Any]:
     hub.db.reset()
     s = hub.settings
     people = [
-        ("MED", "KIOSK", "Sunita Devi", 45, "F", "Do din se bukhar aur badan dard", {"category": "bukhar", "duration": "2_3_days", "safety": "no"}, None),
-        ("MED", "KIOSK", "Ram Prasad", 67, "M", "Sugar badhi hui hai, kamzori lagti hai", {"category": "bukhar", "duration": "week_plus", "safety": "no"}, None),
-        ("MED", "WEB", "Meena Kumari", 38, "F", "Pet mein dard aur ulti 2 din se", {"category": "pet", "duration": "2_3_days"}, "9000000101"),
-        ("MED", "KIOSK", "Arjun Singh", 29, "M", "Khansi aur halka bukhar", {"category": "bukhar", "duration": "today", "safety": "no"}, None),
-        ("ORTHO", "KIOSK", "Kamla Devi", 62, "F", "Ghutne mein dard, seedhi chadhne mein dikkat", {"category": "haddi", "duration": "week_plus", "safety": "no"}, None),
-        ("ORTHO", "PHONE", "Mohd. Irfan", 41, "M", "Kamar dard 5 din se", {}, "9000000102"),
-        ("ENT", "KIOSK", "Pooja", 24, "F", "Kaan mein dard aur sunai kam", {"category": "ent", "duration": "2_3_days", "safety": "no"}, None),
-        ("PAED", "KIOSK", "Baby of Rekha", 3, "F", "Bacche ko bukhar aur khansi", {"category": "baccha", "duration": "2_3_days", "safety": "no"}, None),
+        ("MED", "KIOSK", "Sunita Devi", 45, "F", "दो दिन से बुखार और बदन दर्द है", {"category": "bukhar", "duration": "2_3_days", "safety": "no"}, None),
+        ("MED", "KIOSK", "Ram Prasad", 67, "M", "शुगर बढ़ी हुई है, कमज़ोरी लगती है", {"category": "bukhar", "duration": "week_plus", "safety": "no"}, None),
+        ("MED", "WEB", "Meena Kumari", 38, "F", "पेट में दर्द और उल्टी 2 दिन से है", {"category": "pet", "duration": "2_3_days"}, "9000000101"),
+        ("MED", "KIOSK", "Arjun Singh", 29, "M", "खांसी और हल्का बुखार है", {"category": "bukhar", "duration": "today", "safety": "no"}, None),
+        ("ORTHO", "KIOSK", "Kamla Devi", 62, "F", "घुटने में दर्द है, सीढ़ी चढ़ने में दिक्कत होती है", {"category": "haddi", "duration": "week_plus", "safety": "no"}, None),
+        ("ORTHO", "PHONE", "Mohd. Irfan", 41, "M", "कमर में दर्द 5 दिन से है", {}, "9000000102"),
+        ("ENT", "KIOSK", "Pooja", 24, "F", "कान में दर्द और सुनाई कम देता है", {"category": "ent", "duration": "2_3_days", "safety": "no"}, None),
+        ("PAED", "KIOSK", "Baby of Rekha", 3, "F", "बच्चे को बुखार और खांसी है", {"category": "baccha", "duration": "2_3_days", "safety": "no"}, None),
     ]
     issued = []
     with hub.tx() as conn:
@@ -113,8 +113,8 @@ def seed_demo(hub) -> dict[str, Any]:
         sm.call_next(conn, "MED")
         # waiting at the counter
         for src, name, age, text, ans in [
-            ("KIOSK", "Shyam Lal", 71, "Chakkar aate hain aur kamzori", {"category": "bukhar", "duration": "week_plus", "safety": "no"}),
-            ("WEB", "Geeta", 30, "Periods mein bahut dard", {"category": "mahila"}),
+            ("KIOSK", "Shyam Lal", 71, "चक्कर आते हैं और कमज़ोरी लगती है", {"category": "bukhar", "duration": "week_plus", "safety": "no"}),
+            ("WEB", "Geeta", 30, "माहवारी में बहुत दर्द हो रहा है", {"category": "mahila"}),
         ]:
             i = sm.create_intake(conn, s, source=src, raw_transcript=text, answers=ans, name=name, age=age,
                                  phone="9000000103" if src == "WEB" else None)

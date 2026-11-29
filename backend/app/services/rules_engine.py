@@ -398,16 +398,27 @@ def route_opd(text: str | None, category: str | None = None, age: int | None = N
             if span:
                 scores[code] += pat.weight
                 matched[code].append(" ".join(tokens[span[0]: span[1] + 1]))
-    cat_opd = question_scripts.category_to_opd(category)
-    if cat_opd:
-        scores[cat_opd] += CATEGORY_BOOST
-        matched[cat_opd].append(f"category:{category}")
+    # "Kuch aur / something else" is not a vote for any department.
+    cat_opd = None if category == "other" else question_scripts.category_to_opd(category)
 
     if age is not None and 0 <= age <= 14:
+        if cat_opd:
+            scores[cat_opd] += CATEGORY_BOOST
+            matched[cat_opd].append(f"category:{category}")
         return RouteResult("PAED", scores, False, matched, "age<=14")
 
     ranked = sorted(OPD_PRIORITY, key=lambda c: (-scores[c], OPD_PRIORITY.index(c)))
     top, second = ranked[0], ranked[1]
+    words_decide = scores[top] > 0 and scores[top] != scores[second]
+    if cat_opd:
+        if words_decide and cat_opd != top:
+            # The patient's own words win over a tapped button; the clerk reviews the disagreement.
+            matched[cat_opd].append(f"category:{category} (overruled by spoken words)")
+            return RouteResult(top, scores, True, matched, f"spoken {top} vs tapped {cat_opd} -> {top}, review")
+        scores[cat_opd] += CATEGORY_BOOST
+        matched[cat_opd].append(f"category:{category}")
+        ranked = sorted(OPD_PRIORITY, key=lambda c: (-scores[c], OPD_PRIORITY.index(c)))
+        top, second = ranked[0], ranked[1]
     if scores[top] == 0:
         return RouteResult("MED", scores, True, matched, "no keywords -> MED default")
     if scores[top] == scores[second]:

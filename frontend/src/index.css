@@ -1,0 +1,242 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0f1318;
+  --color-panel: #161b22;
+  --color-surface-2: #1c222b;
+  --color-surface-3: #242b36;
+  --color-ink: #e6edf3;
+  --color-muted: #8b949e;
+  --color-subtle: #656d76;
+  --color-line: rgba(255, 255, 255, 0.08);
+  --color-line-strong: rgba(255, 255, 255, 0.14);
+
+  --color-brand: #4ca3a8;
+  --color-brand-hover: #5bb3b8;
+  --color-brand-ink: #081315;
+
+  --color-ok: #46b980;
+  --color-warn: #d8a648;
+  --color-bad: #e05d5d;
+  --color-bad-solid: #a62020;
+  --color-info: #7ea9d1;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Devanagari", "Nirmala UI", "Kohinoor Devanagari", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: #0f1318;
+    color: #e6edf3;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.55;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body.kiosk {
+    font-size: 17px;
+  }
+
+  body.tv {
+    background-color: #0d1117;
+  }
+
+  a {
+    color: #5bb3b8;
+    text-underline-offset: 3px;
+  }
+
+  a:hover {
+    color: #7cc9cd;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid #4ca3a8;
+    outline-offset: 2px;
+  }
+}
+
+/* Custom keyframe animations */
+@keyframes flash {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.62;
+  }
+}
+
+@keyframes pipePulse {
+  0% {
+    stroke-width: 3.5;
+  }
+  100% {
+    stroke-width: 1.25;
+  }
+}
+
+@keyframes pttPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 8px rgba(224, 93, 93, 0.2), 0 8px 24px rgba(0, 0, 0, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 0 20px rgba(224, 93, 93, 0.06), 0 8px 28px rgba(0, 0, 0, 0.35);
+  }
+}
+
+@keyframes callFlash {
+  from {
+    background-color: #161b22;
+  }
+  to {
+    background-color: #172a23;
+  }
+}
+
+.animate-flash {
+  animation: flash 1.2s ease-in-out infinite;
+}
+
+.animate-ptt-pulse {
+  animation: pttPulse 1.1s ease-in-out infinite;
+}
+
+.animate-call-flash {
+  border-color: #46b980 !important;
+  box-shadow: 0 0 0 2px rgba(70, 185, 128, 0.3), 0 12px 32px rgba(0, 0, 0, 0.4);
+  animation: callFlash 0.75s ease-in-out 6 alternate;
+}
+
+/* Pipeline SVG node states — restrained dark-slate craft */
+.pipe-node rect {
+  fill: #1b212a;
+  stroke: rgba(255, 255, 255, 0.11);
+  stroke-width: 1.25;
+  transition: fill 0.25s ease, stroke 0.25s ease;
+}
+.pipe-node text {
+  text-anchor: middle;
+  font-size: 12.5px;
+  font-weight: 600;
+  fill: #e6edf3;
+}
+.pipe-node text.sub {
+  font-weight: 500;
+  font-size: 11px;
+  fill: #8b949e;
+}
+.pipe-node text.lat {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 500;
+  fill: #656d76;
+}
+.pipe-node.pass rect {
+  fill: rgba(70, 185, 128, 0.12);
+  stroke: #46b980;
+}
+.pipe-node.pass text.lat {
+  fill: #46b980;
+}
+.pipe-node.async rect {
+  fill: rgba(216, 166, 72, 0.12);
+  stroke: #d8a648;
+}
+.pipe-node.async text.lat {
+  fill: #d8a648;
+}
+.pipe-node.block rect {
+  fill: rgba(224, 93, 93, 0.16);
+  stroke: #e05d5d;
+}
+.pipe-node.block text {
+  fill: #ffd6d6;
+}
+.pipe-node.pulse rect {
+  animation: pipePulse 0.75s ease-out 2;
+}
+
+/* Form control baseline */
+.vaani-input {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: #12171e;
+  color: #e6edf3;
+  font-size: 0.9rem;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.vaani-input::placeholder {
+  color: #656d76;
+}
+.vaani-input:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.vaani-input:focus {
+  border-color: #4ca3a8;
+  background: #0f1318;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Printable thermal / A5 slip — always crisp black on white */
+@media print {
+  body {
+    background: #fff !important;
+    color: #111 !important;
+    color-scheme: light !important;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+    color: #111 !important;
+  }
+  .print-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: 340px;
+    padding: 8px;
+    background: #fff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

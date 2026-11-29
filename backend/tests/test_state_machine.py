@@ -273,3 +273,35 @@ def test_pick_is_pure_and_preview_matches_calls(client):
         preview = [t["id"] for t in sm.preview_order(conn, "MED")]
     actual = [call_next(client)["token_id"] for _ in range(len(preview))]
     assert preview == actual
+
+
+def test_two_hop_referral_preserves_intermediate_next_stops(client):
+    t = walkin_token(client, "bukhar aur ghutne aur kaan mein dard")
+    call_next(client, "MED")
+    r1 = client.post(f"/api/doctor/token/{t['token_id']}/refer",
+                     json={"target_opd": "ORTHO", "next_stops": ["LAB"]}, headers=STAFF).json()
+    ortho = r1["referral"]["token"]
+    call_next(client, "ORTHO")
+    r2 = client.post(f"/api/doctor/token/{ortho['id']}/refer",
+                     json={"target_opd": "ENT", "next_stops": ["XRAY"]}, headers=STAFF).json()
+    ent = r2["referral"]["token"]
+    call_next(client, "ENT")
+    client.post(f"/api/doctor/token/{ent['id']}/refer", json={"next_stops": ["PHARMACY"]}, headers=STAFF)
+    tr = client.get(f"/api/track/{t['track_slug']}").json()
+    assert tr["opd_code"] == "ENT"
+    assert tr["next_stops"] == [
+        "Next: Lab — Counter 4",
+        "Next: X-Ray — Room 05",
+        "Next: Pharmacy — Ground Floor",
+    ]
+
+
+def test_backfill_duplicate_token_rejected_and_seq_advances(client):
+    r1 = client.post("/api/counter/backfill", json={"opd_code": "ENT", "patient_name": "Paper One",
+                                                    "complaint": "kaan dard", "paper_token_number": 305}, headers=STAFF)
+    assert r1.status_code == 200 and r1.json()["token_number"] == 305
+    dup = client.post("/api/counter/backfill", json={"opd_code": "ENT", "patient_name": "Paper Dup",
+                                                     "complaint": "kaan dard", "paper_token_number": 305}, headers=STAFF)
+    assert dup.status_code == 409 and dup.json()["error"]["code"] == "duplicate_token"
+    nxt = walkin_token(client, "kaan dard", opd="ENT")
+    assert nxt["token_number"] == 306

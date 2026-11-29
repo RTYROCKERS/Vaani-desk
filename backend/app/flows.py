@@ -14,9 +14,8 @@ from typing import Any
 from . import clock
 from . import state_machine as sm
 from .hub import Hub
-from .services import qr_service
+from .services import qr_service, stt_service, tts_service, voice_answers
 from .services import question_scripts as qs
-from .services import stt_service, tts_service
 from .state_machine import DomainError
 
 OTP_TTL_S = 300
@@ -30,6 +29,7 @@ def _ms(t0: float) -> int:
 
 
 def track_url(hub: Hub, slug: str) -> str:
+    # track.html?s= works everywhere: static GitHub Pages, nginx, and FastAPI (which redirects to /track/<slug>)
     return f"{hub.settings.frontend_base_url.rstrip('/')}/track.html?s={slug}"
 
 
@@ -63,6 +63,20 @@ def _validate_audio(hub: Hub, data: bytes) -> tuple[str, str]:
 # --------------------------------------------------------------------------- kiosk
 
 
+def _opd_info(hub: Hub, code: str | None) -> dict[str, Any] | None:
+    """Public OPD facts for the patient screen (no queue data, no PII)."""
+    if not code:
+        return None
+    with hub.db.read() as conn:
+        try:
+            o = sm.get_opd(conn, code)
+        except DomainError:
+            return None
+    return {"opd_code": o["code"], "opd_name_en": o["name_en"], "opd_name_hi": o["name_hi"],
+            "room_number": o["room_number"], "wayfinding_hi": o["wayfinding_hi"]}
+
+
+
 async def kiosk_transcribe(hub: Hub, data: bytes, *, consent: bool, hint: str | None = None,
                            force_hint: bool = False) -> dict[str, Any]:
     if not consent:
@@ -81,9 +95,52 @@ async def kiosk_transcribe(hub: Hub, data: bytes, *, consent: bool, hint: str | 
                           + ("" if stt.ok else " — STT unavailable, clerk will listen"),
                           severity="INFO" if stt.ok else "WARN", latency_ms=stt.latency_ms,
                           payload={"engine": stt.engine, "ok": stt.ok})
+    understanding = voice_answers.understand(stt.text) if stt.text else None
+    if understanding:
+        understanding["opd"] = _opd_info(hub, understanding["opd_code"])
     return {"audio_ref": ref, "transcript": stt.text, "confidence": stt.confidence, "latency_ms": stt.latency_ms,
             "engine": stt.engine, "stt_ok": stt.ok, "red_flag_preview": preview.is_red_flag,
-            "low_confidence": stt.confidence < hub.settings.stt_low_confidence}
+            "low_confidence": stt.confidence < hub.settings.stt_low_confidence, "understanding": understanding}
+
+
+def kiosk_understand(hub: Hub, text: str) -> dict[str, Any]:
+    """Typed complaint → same pre-fill the kiosk gets from a spoken one (department, category, duration)."""
+    u = voice_answers.understand(text)
+    u["opd"] = _opd_info(hub, u["opd_code"])
+    u["red_flag"] = sm.evaluate(text, {}, None)["red_flag"].is_red_flag
+    return u
+
+
+VOICE_ANSWER_KINDS = frozenset({"demographics", "confirm"})
+
+
+async def kiosk_answer(hub: Hub, data: bytes, *, question_id: str, consent: bool,
+                       hint: str | None = None) -> dict[str, Any]:
+    """Hands-free answer to one kiosk question. The clip is transcribed and DISCARDED (only the complaint
+    recording is kept for the clerk). Returns the matched option code, or null so the kiosk asks again."""
+    if not consent:
+        raise DomainError("consent_required", "Voice answers need consent — tap the answer instead.", 400)
+    if question_id not in qs.ALL_QUESTIONS and question_id not in VOICE_ANSWER_KINDS:
+        raise DomainError("unknown_question", "Unknown question", 422)
+    ctype, ext = _validate_audio(hub, data)
+    stt = await stt_service.transcribe(hub, data, ctype, ext, hint)
+    # the demo mock "hears" a fixed knee-pain sentence; that is not an answer to this question
+    text = "" if stt.engine == "demo-mock" and not hint else stt.text
+    out: dict[str, Any] = {"question_id": question_id, "transcript": text, "stt_ok": stt.ok, "engine": stt.engine,
+                           "latency_ms": stt.latency_ms, "code": None, "name": None, "age": None,
+                           "red_flag": bool(text) and sm.evaluate(text, {}, None)["red_flag"].is_red_flag}
+    if question_id == "demographics":
+        out["name"] = voice_answers.extract_name(text)
+        out["age"] = voice_answers.extract_age_loose(text)
+    elif question_id == "confirm":
+        out["code"] = voice_answers.match_answer("safety", text) if text else None
+    else:
+        out["code"] = voice_answers.match_answer(question_id, text)
+    await hub.bus.publish("pipeline_step", "KIOSK", "STT",
+                          f"[/kiosk] voice answer '{question_id}' → {out['code'] or ('name/age' if question_id == 'demographics' else 'unclear')} "
+                          f"({stt.latency_ms} ms, {stt.engine})", latency_ms=stt.latency_ms,
+                          severity="INFO" if stt.ok else "WARN", payload={"engine": stt.engine, "ok": stt.ok})
+    return out
 
 
 async def kiosk_submit(hub: Hub, body: Any) -> dict[str, Any]:
@@ -115,7 +172,8 @@ async def kiosk_submit(hub: Hub, body: Any) -> dict[str, Any]:
     if intake["status"] == sm.EMERGENCY:
         await _emergency(hub, intake, "KIOSK", rules_ms)
         return {"status": sm.EMERGENCY, "emergency": True, "ref_code": intake["ref_code"],
-                "speak": {"text_hinglish": qs.PROMPTS["kiosk_emergency"], "text_hi": qs.PROMPTS["kiosk_emergency_hi"]},
+                "speak": {"text_hinglish": qs.PROMPTS["kiosk_emergency"], "text_hi": qs.PROMPTS["kiosk_emergency_hi"],
+                          "text_en": qs.PROMPTS["kiosk_emergency_en"]},
                 "rules_latency_ms": rules_ms}
     await hub.bus.publish("pipeline_step", "KIOSK", "RULES",
                           f"[/kiosk] Rules passed ({rules_ms} ms) → Draft {intake['ref_code']} pushed to /counter "
@@ -123,10 +181,12 @@ async def kiosk_submit(hub: Hub, body: Any) -> dict[str, Any]:
                           payload={"intake_id": intake["id"], "ref_code": intake["ref_code"]})
     await _queue_changed(hub, None, "draft_created")
     hub.llm.schedule(intake["id"])
+    # The suggested department is shown to the patient as guidance; the counter clerk still confirms it.
+    suggested = _opd_info(hub, intake["suggested_opd"]) if not intake["needs_review"] else None
     return {"status": intake["status"], "emergency": False, "ref_code": intake["ref_code"], "ref_number": ref_number,
             "readback": qs.readback(transcript, qs.validate_answers(answers), intake["patient_age"]),
-            "speak": qs.kiosk_done(ref_number), "duplicate_warning": bool(intake["duplicate_warning"]),
-            "rules_latency_ms": rules_ms}
+            "speak": qs.kiosk_done(ref_number, suggested), "duplicate_warning": bool(intake["duplicate_warning"]),
+            "suggested_opd": suggested, "rules_latency_ms": rules_ms}
 
 
 async def _emergency(hub: Hub, intake: dict[str, Any], channel: str, latency: int, *, alert_counter: bool = True) -> None:
@@ -194,14 +254,16 @@ async def call_audio(hub: Hub, data: bytes, *, intake_id: int | None, call_token
     if intake["status"] == sm.EMERGENCY:
         await _emergency(hub, intake, "PHONE", ms)
         return {"intake_id": intake["id"], "call_token": secret, "emergency": True, "status": sm.EMERGENCY,
-                "speak": {"text_hinglish": qs.PROMPTS["call_emergency"], "text_hi": qs.PROMPTS["call_emergency_hi"]},
+                "speak": {"text_hinglish": qs.PROMPTS["call_emergency"], "text_hi": qs.PROMPTS["call_emergency_hi"],
+                          "text_en": qs.PROMPTS["call_emergency_en"]},
                 "action": "DIAL_108"}
     rb = qs.readback(stt.text, {}, intake["patient_age"])["text_hinglish"] if stt.text else \
         "Maaf kijiye, awaaz saaf nahi aayi."
     return {"intake_id": intake["id"], "call_token": secret, "emergency": False, "status": intake["status"],
             "transcript": stt.text, "confidence": stt.confidence, "engine": stt.engine,
             "speak": {"text_hinglish": qs.call_confirm_prompt(rb),
-                      "text_hi": qs.call_confirm_prompt_hi(stt.text, intake["patient_age"])}, "expect_dtmf": ["1", "2", "0"],
+                      "text_hi": qs.call_confirm_prompt_hi(stt.text, intake["patient_age"]),
+                      "text_en": qs.call_confirm_prompt_en(stt.text, intake["patient_age"])}, "expect_dtmf": ["1", "2", "0"],
             "retry_count": intake["retry_count"]}
 
 
@@ -231,10 +293,15 @@ async def call_dtmf(hub: Hub, *, intake_id: int, call_token: str, digit: str) ->
         await _queue_changed(hub, None, "prebooked")
         hub.llm.schedule(intake_id)
         cutoff = intake["checkin_cutoff_at"][11:16]
+        opd = _opd_info(hub, intake["suggested_opd"]) if not intake["needs_review"] else None
+        dept_hi = f" आपकी बात के हिसाब से {opd['opd_name_hi']} विभाग, कमरा {opd['room_number']}।" if opd else ""
+        dept_en = f" Based on what you said: {opd['opd_name_en']}, room {opd['room_number']}." if opd else ""
         return {"status": sm.PRE_BOOKED, "ref_code": intake["ref_code"], "checkin_cutoff_at": intake["checkin_cutoff_at"],
+                "suggested_opd": opd,
                 "track_slug": intake["track_slug"], "track_url": track_url(hub, intake["track_slug"]),
                 "speak": {"text_hinglish": qs.call_booked(intake["ref_code"], cutoff),
-                          "text_hi": qs.call_booked_hi(intake["ref_code"], cutoff)}, "hangup": True}
+                          "text_hi": qs.call_booked_hi(intake["ref_code"], cutoff) + dept_hi,
+                          "text_en": qs.call_booked_en(intake["ref_code"], cutoff) + dept_en}, "hangup": True}
     if intake["status"] == sm.ESCALATED:
         await hub.bus.publish("pipeline_step", "PHONE", "COUNTER",
                               f"[/call] {intake['ref_code']} → Manual escalation (callback list, audio attached)",
@@ -243,10 +310,12 @@ async def call_dtmf(hub: Hub, *, intake_id: int, call_token: str, digit: str) ->
         await _queue_changed(hub, None, "escalated")
         hub.llm.schedule(intake_id)
         return {"status": sm.ESCALATED, "ref_code": intake["ref_code"],
-                "speak": {"text_hinglish": qs.PROMPTS["call_escalated"], "text_hi": qs.PROMPTS["call_escalated_hi"]},
+                "speak": {"text_hinglish": qs.PROMPTS["call_escalated"], "text_hi": qs.PROMPTS["call_escalated_hi"],
+                          "text_en": qs.PROMPTS["call_escalated_en"]},
                 "hangup": True}
     return {"status": intake["status"], "retry_count": intake["retry_count"], "record_again": True,
-            "speak": {"text_hinglish": qs.PROMPTS["call_retry"], "text_hi": qs.PROMPTS["call_retry_hi"]}}
+            "speak": {"text_hinglish": qs.PROMPTS["call_retry"], "text_hi": qs.PROMPTS["call_retry_hi"],
+                      "text_en": qs.PROMPTS["call_retry_en"]}}
 
 
 # --------------------------------------------------------------------------- web booking

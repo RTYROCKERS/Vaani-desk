@@ -29,6 +29,10 @@ class KioskSubmit(Demographics):
     consent: bool = True
 
 
+class KioskUnderstand(_Body):
+    text: str = Field(..., min_length=1, max_length=2000)
+
+
 class CallDtmf(_Body):
     intake_id: int
     call_token: str = Field(..., min_length=8, max_length=64)
@@ -88,6 +92,50 @@ class ReferBody(_Body):
 
 class StatusBody(_Body):
     status: DoctorStatus
+
+
+class PrescriptionItem(_Body):
+    medicine_name: str = Field(..., min_length=1, max_length=120)
+    dosage: str = Field("", max_length=80)
+    frequency: str = Field("", max_length=80)
+    duration: str = Field("", max_length=80)
+    quantity: int = Field(..., ge=1, le=10000)
+    doctor_notes: str = Field("", max_length=500)
+
+
+class PrescriptionBody(_Body):
+    doctor_name: str = Field(..., min_length=1, max_length=100)
+    items: list[PrescriptionItem] = Field(..., min_length=1, max_length=50)
+
+
+class DispenseItem(_Body):
+    item_id: int
+    availability: Literal["AVAILABLE", "OUT_OF_STOCK", "SUBSTITUTED"]
+    dispensed_quantity: int = Field(..., ge=0, le=10000)
+    substitution_note: str = Field("", max_length=160)
+    unit_price: float = Field(..., ge=0, le=1000000)
+    tax_rate: float = Field(0, ge=0, le=100)
+    discount: float = Field(0, ge=0, le=1000000)
+
+
+class DeliveryAddress(_Body):
+    house_flat: str = Field(..., min_length=1, max_length=100)
+    street_area: str = Field(..., min_length=1, max_length=120)
+    landmark: str = Field("", max_length=100)
+    city: str = Field(..., min_length=1, max_length=80)
+    pin_code: str = Field(..., pattern=r"^\d{6}$")
+    receiver_phone: str = Field(..., pattern=r"^[0-9+() -]{7,20}$")
+
+
+class DispenseBody(_Body):
+    fulfilment: Literal["COUNTER_PICKUP", "HOME_DELIVERY"] = "COUNTER_PICKUP"
+    delivery_address: DeliveryAddress | None = None
+    delivery_charge: float = Field(0, ge=0, le=100000)
+    items: list[DispenseItem] = Field(..., min_length=1, max_length=50)
+    payment_status: Literal["PAID", "COD", "PENDING"] = "PENDING"
+    payment_mode: Literal["CASH", "UPI", "CARD"] | None = None
+    tax: float = Field(0, ge=0, le=1000000)
+    discount: float = Field(0, ge=0, le=1000000)
 
 
 class TtsBody(_Body):

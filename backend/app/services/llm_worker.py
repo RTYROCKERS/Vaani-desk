@@ -106,7 +106,7 @@ def template_brief(intake: dict[str, Any]) -> dict[str, Any]:
         chief = "As described: " + " ".join(words[:8]) + ("…" if len(words) > 8 else "")
     else:
         chief = "Complaint not captured — ask patient"
-    details = [p for p in qs.answers_text(answers).split("; ") if p and not p.startswith(("category", "duration"))]
+    details = [f"{it['label']}: {it['value']}" for it in qs.answers_items(answers) if it["key"] not in ("category", "duration")]
     age = intake["patient_age"]
     if age is not None:
         details.append(f"Age {age}")

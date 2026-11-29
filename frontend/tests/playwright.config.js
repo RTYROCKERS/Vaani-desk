@@ -1,4 +1,4 @@
-// Smoke tests run against a running stack (docker compose up): frontend :8080, backend :8000.
+// Smoke tests run against the single-server FastAPI app on :8000 (override via BASE_URL / API_URL).
 const { defineConfig, devices } = require("@playwright/test");
 
 module.exports = defineConfig({
@@ -11,7 +11,7 @@ module.exports = defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
-    baseURL: process.env.BASE_URL || "http://localhost:8080",
+    baseURL: process.env.BASE_URL || "http://localhost:8000",
     trace: "off",
     ...devices["Desktop Chrome"],
     launchOptions: process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {},
