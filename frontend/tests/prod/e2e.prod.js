@@ -48,8 +48,8 @@ test("kiosk → counter confirm → doctor call next → display + brief", async
   await kiosk.getByTestId("btn-consent").click();
   await kiosk.getByTestId("kiosk-complaint").fill("Mere ghutne mein teen din se dard hai, seedhi chadhne mein dikkat");
   await kiosk.getByTestId("btn-speak-next").click();
-  await kiosk.getByTestId("opt-category-haddi").click();
-  await kiosk.getByTestId("opt-duration-2_3_days").click();
+  // voice-first kiosk: the complaint already answers "where" (knee → Ortho) and "since when" (3 days)
+  await expect(kiosk.getByTestId("opd-guess")).toContainText("Orthopaedics");
   await kiosk.getByTestId("opt-safety-no").click();
   await kiosk.getByTestId("opt-ortho_injury-gradual").click();
   await kiosk.getByTestId("kiosk-name").fill("Prod E2E Kiosk");
@@ -58,6 +58,7 @@ test("kiosk → counter confirm → doctor call next → display + brief", async
   await kiosk.getByTestId("btn-submit").click();
   await expect(kiosk.getByTestId("ref-number")).toHaveText(/^#\d+$/);
   const ref = (await kiosk.getByTestId("ref-number").textContent()).trim();
+  await expect(kiosk.getByTestId("done-opd")).toContainText("Orthopaedics");
 
   const counter = await context.newPage();
   await withPin(counter);

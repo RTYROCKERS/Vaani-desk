@@ -101,7 +101,22 @@ ROUTES = [
     ("", "mahila", None, "GYN"),
     ("", "ent", None, "ENT"),
     ("kuch samajh nahi aa raha", None, None, "MED"),
+    # spoken words beat a tapped category; "kuch aur" (other) is not a vote for MED
+    ("my ears hurt", "other", None, "ENT"),
+    ("kaan mein dard hai", "other", None, "ENT"),
+    ("मेरे कान में दर्द है", "other", None, "ENT"),
+    ("मेरे कान में दर्द है", "pet", None, "ENT"),
+    ("ghutne mein dard", "bukhar", None, "ORTHO"),
+    ("", "other", None, "MED"),
+    ("dard hai", "ent", None, "ENT"),
 ]
+
+
+def test_tapped_category_that_contradicts_speech_is_flagged_for_review():
+    r = rules.route_opd("मेरे कान में दर्द है", "pet")
+    assert r.opd == "ENT" and r.needs_review
+    agree = rules.route_opd("kaan mein dard", "ent")
+    assert agree.opd == "ENT" and not agree.needs_review
 
 
 @pytest.mark.parametrize("text,rule", RED_FLAGS)

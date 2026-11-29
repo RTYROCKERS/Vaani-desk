@@ -11,8 +11,8 @@ from .deps import check_pin, client_ip, get_hub, rate_limit
 router = APIRouter()
 
 
-@router.get("/")
-def root(request: Request):
+@router.get("/api/info")
+def api_info(request: Request):
     hub = get_hub(request)
     return {"service": "OPD Intake & Flow Hub API", "version": hub.settings.app_version,
             "frontend": hub.settings.frontend_base_url, "health": "/healthz", "ready": "/readyz"}
@@ -89,7 +89,8 @@ async def public_config(request: Request):
             "hospital_name_hi": hub.settings.hospital_name_hi, "retention_days": hub.settings.retention_days,
             "opds": opds, "version": hub.settings.app_version,
             "call_opening": question_scripts.PROMPTS["call_opening"].format(hospital=hub.settings.hospital_name_hi),
-            "call_opening_hi": question_scripts.PROMPTS["call_opening_hi"].format(hospital=hub.settings.hospital_name_hi)}
+            "call_opening_hi": question_scripts.PROMPTS["call_opening_hi"].format(hospital=hub.settings.hospital_name_hi),
+            "call_opening_en": question_scripts.PROMPTS["call_opening_en"].format(hospital=hub.settings.hospital_name_hi)}
 
 
 @router.get("/api/opds")

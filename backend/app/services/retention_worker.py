@@ -1,4 +1,4 @@
-"""Retention + expiry worker: 30-day audio purge, orphan clip cleanup, end-of-day token expiry, log pruning."""
+"""Retention + expiry worker: 30-day audio + delivery-address purge, orphan clip cleanup, end-of-day token expiry, log pruning."""
 from __future__ import annotations
 
 import asyncio
@@ -30,7 +30,7 @@ def run_once(hub) -> dict[str, int]:
     audio_dir = s.resolved_audio_dir
     now = clock.ts()
     orphan_cut = clock.ts(clock.now() - timedelta(hours=s.orphan_audio_hours))
-    out = {"audio_deleted": 0, "orphans_deleted": 0, "tokens_expired": 0, "otps_deleted": 0, "events_pruned": 0}
+    out = {"audio_deleted": 0, "orphans_deleted": 0, "tokens_expired": 0, "otps_deleted": 0, "events_pruned": 0, "addresses_cleared": 0}
     with hub.tx() as conn:
         rows = conn.execute("SELECT ref, path, intake_id FROM audio_clips WHERE expires_at < ? "
                             "OR (intake_id IS NULL AND created_at < ?)", (now, orphan_cut)).fetchall()
@@ -51,6 +51,10 @@ def run_once(hub) -> dict[str, int]:
                                            (clock.ts(clock.now() - timedelta(days=1)),)).rowcount
         out["events_pruned"] = conn.execute("DELETE FROM system_events WHERE created_at < ?",
                                             (clock.ts(clock.now() - timedelta(days=s.retention_days)),)).rowcount
+        # home-delivery addresses are personal data: keep them only for the retention window
+        out["addresses_cleared"] = conn.execute(
+            "UPDATE pharmacy_orders SET delivery_address_json=NULL WHERE delivery_address_json IS NOT NULL "
+            "AND updated_at < ?", (clock.ts(clock.now() - timedelta(days=s.retention_days)),)).rowcount
         known = {r["path"] for r in conn.execute("SELECT path FROM audio_clips").fetchall()}
     # stray files on disk (e.g. crash between write and insert)
     if audio_dir.exists():

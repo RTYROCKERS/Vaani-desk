@@ -1,0 +1,339 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "../components/common/Button";
+import { SvgIcon } from "../components/common/SvgIcon";
+import { EmergencyStrip } from "../components/counter/EmergencyStrip";
+import { FamilyLookupSidebar } from "../components/counter/FamilyLookupSidebar";
+import { IntakeCard, type IntakeDraftEdit } from "../components/counter/IntakeCard";
+import { PaperBackfillModal } from "../components/counter/PaperBackfillModal";
+import { TokenSlipModal } from "../components/counter/TokenSlipModal";
+import { PageShell } from "../components/layout/PageShell";
+import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
+import { usePageMeta } from "../hooks/useBodyClass";
+import { useDebouncedCallback } from "../hooks/useDebouncedCallback";
+import { useWebSocket } from "../hooks/useWebSocket";
+import { api, loadConfig } from "../services/api";
+import { alarm, audioCtx } from "../services/audio";
+import type {
+  ConfirmTokenResponse,
+  CounterIntakeItem,
+  CounterQueueResponse,
+  FamilyMember,
+  OpdInfo,
+} from "../types/api";
+import { errText } from "../utils/format";
+
+type CounterTab = "drafts" | "prebooked" | "escalated";
+
+export default function CounterPage() {
+  usePageMeta("OPD Registration Counter", undefined, "en");
+  const toast = useToast();
+  const { ensureStaff } = useAuth();
+
+  const [ready, setReady] = useState(false);
+  const [opds, setOpds] = useState<OpdInfo[]>([]);
+  const [queue, setQueue] = useState<CounterQueueResponse | null>(null);
+  const [tab, setTab] = useState<CounterTab>("drafts");
+  const [filterText, setFilterText] = useState("");
+  const [soundOn, setSoundOn] = useState(false);
+  const [linked, setLinked] = useState<FamilyMember | null>(null);
+  const [slipData, setSlipData] = useState<{ result: ConfirmTokenResponse; refCode: string } | null>(
+    null
+  );
+  const [backfillOpen, setBackfillOpen] = useState(false);
+
+  const soundOnRef = useRef(false);
+  soundOnRef.current = soundOn;
+
+  const fetchQueue = useCallback(async () => {
+    try {
+      const q = await api<CounterQueueResponse>("/api/counter/queue");
+      setQueue(q);
+    } catch (e: unknown) {
+      if ((e as { status?: number })?.status !== 401) {
+        toast(`Queue refresh failed: ${errText(e)}`, "bad");
+      }
+    }
+  }, [toast]);
+
+  const refresh = useDebouncedCallback(fetchQueue, 250);
+
+  const refreshOpds = useCallback(async () => {
+    try {
+      const list = await api<OpdInfo[]>("/api/opds");
+      setOpds(list);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const c = await loadConfig();
+        if (!active) return;
+        setOpds(c.opds || []);
+        await ensureStaff(c);
+        if (!active) return;
+        setReady(true);
+        void fetchQueue();
+      } catch (e: unknown) {
+        if ((e as { message?: string })?.message === "staff_locked") return;
+        toast(`Server unreachable — ${errText(e)}`, "bad");
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [ensureStaff, fetchQueue, toast]);
+
+  useWebSocket(
+    "counter",
+    {
+      onOpen: () => {
+        refresh();
+        void refreshOpds();
+      },
+      onEvent: (e) => {
+        if (e.type === "emergency_alert") {
+          if (soundOnRef.current) alarm(4);
+          refresh();
+        }
+        if (e.type === "queue_update") {
+          if (e.payload && e.payload.kind === "doctor_status") void refreshOpds();
+          refresh();
+        }
+        if (e.type === "llm_update") refresh();
+      },
+    },
+    ready
+  );
+
+  const emergencyCount = queue?.emergencies.length || 0;
+  useEffect(() => {
+    if (!emergencyCount) return;
+    const id = window.setInterval(() => {
+      if (soundOnRef.current) alarm(2);
+    }, 8000);
+    return () => window.clearInterval(id);
+  }, [emergencyCount]);
+
+  const handleAck = async (it: CounterIntakeItem) => {
+    try {
+      await api(`/api/counter/emergency/${it.id}/ack`, {
+        method: "POST",
+        json: { note: "Escorted to casualty" },
+      });
+      refresh();
+    } catch (e) {
+      toast(errText(e), "bad");
+    }
+  };
+
+  const handleConfirm = async (it: CounterIntakeItem, ed: IntakeDraftEdit) => {
+    let attachId: number | null = null;
+    if (linked) {
+      if (!it.phone || it.phone !== linked.phone) {
+        if (
+          window.confirm(
+            `Attach linked family member "${linked.name}" (${linked.phone}) to ${it.ref_code}? Click Cancel to confirm without linking.`
+          )
+        ) {
+          attachId = linked.patient_id;
+        }
+      } else {
+        attachId = linked.patient_id;
+      }
+    }
+    const ageNum = parseInt(ed.age, 10);
+    const body: Record<string, unknown> = {
+      final_opd: ed.opd,
+      priority_reason: ed.prio ? ed.reason : "NONE",
+      patient_name: ed.name.trim() || null,
+      patient_age: Number.isFinite(ageNum) ? ageNum : null,
+    };
+    if (attachId) body.patient_id = attachId;
+    try {
+      const r = await api<ConfirmTokenResponse>(`/api/counter/confirm/${it.id}`, {
+        method: "POST",
+        json: body,
+      });
+      if (attachId) setLinked(null);
+      setSlipData({ result: r, refCode: it.ref_code });
+      refresh();
+    } catch (e) {
+      toast(errText(e), "bad");
+    }
+  };
+
+  const handleDiscard = async (it: CounterIntakeItem) => {
+    if (!window.confirm(`Discard ${it.ref_code}? (accidental / abandoned draft)`)) return;
+    try {
+      await api(`/api/counter/discard/${it.id}`, {
+        method: "POST",
+        json: { note: "Discarded at counter" },
+      });
+      refresh();
+    } catch (e) {
+      toast(errText(e), "bad");
+    }
+  };
+
+  const rawItems = queue ? queue[tab] || [] : [];
+  const filteredItems = filterText.trim()
+    ? rawItems.filter((it) => {
+        const q = filterText.trim().toLowerCase();
+        return (
+          String(it.ref_code || "").toLowerCase().includes(q) ||
+          String(it.patient_name || "").toLowerCase().includes(q) ||
+          String(it.phone || "").includes(q)
+        );
+      })
+    : rawItems;
+
+  return (
+    <PageShell
+      title="Counter"
+      topSlot={<EmergencyStrip emergencies={queue?.emergencies || []} onAck={(it) => void handleAck(it)} />}
+    >
+      <main className="mx-auto flex max-w-[1320px] flex-col gap-6 px-4 py-7 sm:px-6">
+        {/* Clean page header: title + desk utilities */}
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#e6edf3]">
+              Registration counter
+            </h1>
+            <p className="text-[14px] text-[#8b949e]">
+              Verify intake details, confirm OPD routing, and issue numeric tokens.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant={soundOn ? "ok" : "ghost"}
+              size="default"
+              title="Browsers need one click before alarm sounds can play"
+              onClick={() => {
+                audioCtx();
+                setSoundOn(true);
+                alarm(1);
+              }}
+            >
+              <SvgIcon name="bell" size={15} />
+              {soundOn ? "Alarm on" : "Enable alarm"}
+            </Button>
+
+            <Button
+              variant="default"
+              size="default"
+              data-testid="btn-backfill"
+              onClick={() => setBackfillOpen(true)}
+            >
+              <SvgIcon name="clipboard" size={15} /> Paper backfill
+            </Button>
+          </div>
+        </div>
+
+        {/* 2-Column Desk Workspace */}
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_330px]">
+          <section className="flex flex-col gap-4">
+            {/* Queue Tabs + Inline Search Filter directly above the queue it filters */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-0">
+              <div role="tablist" className="flex flex-wrap gap-1">
+                {(
+                  [
+                    ["drafts", "Kiosk Drafts"],
+                    ["prebooked", "Web & Phone Check-In"],
+                    ["escalated", "Escalated Callbacks"],
+                  ] as const
+                ).map(([key, label]) => {
+                  const selected = tab === key;
+                  const count = queue ? queue[key].length : 0;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      data-testid={`tab-${key}`}
+                      onClick={() => setTab(key)}
+                      className={`-mb-px inline-flex cursor-pointer items-center gap-2 border-0 border-b-2 bg-transparent px-3.5 py-2.5 text-[14px] font-medium transition ${
+                        selected
+                          ? "border-b-[#4ca3a8] text-[#e6edf3]"
+                          : "border-b-transparent text-[#8b949e] hover:text-[#e6edf3]"
+                      }`}
+                    >
+                      <span>{label}</span>
+                      <span
+                        className={`font-mono text-[12px] tabular-nums ${
+                          selected ? "text-[#5bb3b8]" : "text-[#656d76]"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative mb-2 w-full sm:w-[230px]">
+                <input
+                  type="search"
+                  placeholder="Filter #ref, name, phone…"
+                  aria-label="Filter queue"
+                  value={filterText}
+                  onChange={(e) => setFilterText(e.target.value)}
+                  className="vaani-input !h-8 !pr-7 !text-[13px]"
+                />
+                {filterText && (
+                  <button
+                    type="button"
+                    aria-label="Clear filter"
+                    onClick={() => setFilterText("")}
+                    className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer border-0 bg-transparent p-0 text-[12px] text-[#8b949e] hover:text-[#e6edf3]"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div data-testid="intake-list" className="flex flex-col gap-4">
+              {!queue ? (
+                <p className="py-10 text-center text-[14px] text-[#656d76]">Loading queue…</p>
+              ) : filteredItems.length === 0 ? (
+                <div className="rounded-xl border border-white/[0.07] bg-[#161b22] px-6 py-12 text-center text-[14px] text-[#656d76]">
+                  {filterText.trim()
+                    ? `No matching records for “${filterText.trim()}”.`
+                    : "Nothing waiting in this tab."}
+                </div>
+              ) : (
+                filteredItems.map((it) => (
+                  <IntakeCard
+                    key={it.id}
+                    item={it}
+                    opds={opds}
+                    linkedMember={linked}
+                    onConfirm={handleConfirm}
+                    onDiscard={handleDiscard}
+                  />
+                ))
+              )}
+            </div>
+          </section>
+
+          <FamilyLookupSidebar linked={linked} onSelectLinked={setLinked} />
+        </div>
+      </main>
+
+      <TokenSlipModal data={slipData} onClose={() => setSlipData(null)} />
+      <PaperBackfillModal
+        open={backfillOpen}
+        opds={opds}
+        onClose={() => setBackfillOpen(false)}
+        onSuccess={refresh}
+      />
+    </PageShell>
+  );
+}

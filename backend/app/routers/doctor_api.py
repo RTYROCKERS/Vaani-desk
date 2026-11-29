@@ -4,8 +4,9 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Path, Request
 
 from .. import flows
+from ..services import pharmacy
 from .. import state_machine as sm
-from ..models import ReferBody, StatusBody
+from ..models import PrescriptionBody, ReferBody, StatusBody
 from .deps import get_hub, require_staff
 
 router = APIRouter(prefix="/api/doctor", dependencies=[Depends(require_staff)])
@@ -61,3 +62,16 @@ async def refer(token_id: int, body: ReferBody, request: Request):
     ref = out.get("referral")
     return {"token": _tok(out["token"]), "next_stops": out["next_stops"],
             "referral": {"token": _tok(ref["token"]), "next_day": ref["next_day"]} if ref else None}
+
+
+@router.put("/token/{token_id}/prescription")
+def save_prescription(token_id: int, body: PrescriptionBody, request: Request):
+    """Doctor writes / replaces the prescription; it reaches the pharmacy counter as a PENDING order."""
+    with get_hub(request).db.tx() as conn:
+        return pharmacy.save_prescription(conn, token_id, body.doctor_name, body.items)
+
+
+@router.get("/token/{token_id}/prescription")
+def get_prescription(token_id: int, request: Request):
+    with get_hub(request).db.read() as conn:
+        return pharmacy.staff_view(pharmacy.order(conn, token_id))

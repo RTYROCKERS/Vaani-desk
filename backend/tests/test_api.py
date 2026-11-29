@@ -286,3 +286,48 @@ def test_scripts_and_config(client):
     assert "red_flag_codes" not in json.dumps(s)
     cfg = client.get("/api/config").json()
     assert len(cfg["opds"]) == 5 and "108" in cfg["call_opening"] and cfg["staff_auth"] is True
+
+
+def test_display_and_ws_expose_boot_id_and_staff_headroom(client):
+    hub = client.app.state.hub
+    st = client.get("/api/display/state").json()
+    assert st["boot_id"] == hub.runtime.boot_id and len(st["boot_id"]) == 12
+    with client.websocket_connect("/ws/display", headers={"origin": ORIGIN}) as ws:
+        hello = json.loads(ws.receive_text())
+        assert hello["type"] == "hello" and hello["payload"]["boot_id"] == hub.runtime.boot_id
+    # Staff / display headroom reserved when public trackers fill up
+    from app.event_bus import MAX_CLIENTS, STAFF_RESERVE
+    hub.bus.clients["track"] = {object() for _ in range(MAX_CLIENTS - STAFF_RESERVE)}
+    assert not hub.bus.can_accept("track")
+    assert hub.bus.can_accept("counter") and hub.bus.can_accept("display")
+    hub.bus.clients["track"].clear()
+    # Event rehydration restores persisted system_events after restart
+    kiosk(client, "bukhar")
+    hub.bus.recent.clear()
+    hub.bus.hydrate_recent()
+    assert len(hub.bus.recent) >= 1
+
+
+def test_clean_frontend_routes_and_legacy_redirects(make_client, tmp_path):
+    fdir = tmp_path / "frontend_dist"
+    for rel in ("index.html", "kiosk.html", "call.html", "web.html", "counter.html", "doctor.html", "display.html",
+                "admin.html", "track.html", "css/app.css", "js/config.js", "icons/icon.svg", "manifest.json", "sw.js"):
+        f = fdir / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("<!doctype html><div id=root></div>" if rel.endswith(".html") else "/* asset */")
+    client = make_client(frontend_dir=fdir)
+    assert client.get("/api/info").status_code == 200
+    for route in ("/", "/kiosk", "/call", "/web", "/counter", "/doctor", "/display", "/admin", "/track/AbCdEfGh1234"):
+        r = client.get(route)
+        assert r.status_code == 200, route
+        assert "text/html" in r.headers["content-type"]
+        assert r.headers["x-frame-options"] == "SAMEORIGIN"
+    for asset in ("/css/app.css", "/js/config.js", "/icons/icon.svg", "/manifest.json", "/sw.js"):
+        assert client.get(asset).status_code == 200, asset
+    # Legacy .html routes redirect cleanly while preserving query strings
+    r = client.get("/doctor.html?opd=ORTHO", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/doctor?opd=ORTHO"
+    r = client.get("/track.html?s=AbCdEfGh1234", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/track/AbCdEfGh1234"
+    r = client.get("/index.html", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/"
