@@ -40,7 +40,7 @@ export function TrackPharmacyCard({ slug, pharmacy, onChange }: { slug: string; 
 
   const input = "vaani-input h-10 text-[15px]";
   return (
-    <div data-testid="track-pharmacy" className="flex flex-col gap-2 border-t border-(--c-ov)/[0.07] pt-4 text-left">
+    <div data-testid="track-pharmacy" className="flex flex-col gap-2 border-t border-(--c-ov)/[0.07] pt-4 text-start">
       <div className="text-[11.5px] font-semibold uppercase tracking-[0.07em] text-(--c-656d76)">{t("Medicines")}</div>
       <div className="rounded-lg border border-(--c-7ea9d1)/25 bg-(--c-7ea9d1)/10 px-3.5 py-2.5">
         <div className="text-[15px] font-medium text-(--c-c9dcf0)">{t(labelKey)}</div>

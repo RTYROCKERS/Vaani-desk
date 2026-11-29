@@ -865,7 +865,7 @@ export default function KioskPage() {
                   type="button"
                   data-testid="btn-consent"
                   onClick={startVoice}
-                  className="group flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-(--c-4ca3a8) bg-(--c-4ca3a8) p-5 text-left text-(--c-081315) transition hover:bg-(--c-5bb3b8) active:translate-y-[1px]"
+                  className="group flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-(--c-4ca3a8) bg-(--c-4ca3a8) p-5 text-start text-(--c-081315) transition hover:bg-(--c-5bb3b8) active:translate-y-[1px]"
                 >
                   <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-(--c-081315)/12">
                     <SvgIcon name="mic" size={28} />
@@ -888,7 +888,7 @@ export default function KioskPage() {
                     goStep("noconsent");
                     void say(sessionRef.current, P.noConsent);
                   }}
-                  className="group flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-(--c-ov)/[0.1] bg-(--c-161b22) p-5 text-left text-(--c-e6edf3) transition hover:border-(--c-ov)/[0.2] hover:bg-(--c-1b222c) active:translate-y-[1px]"
+                  className="group flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-(--c-ov)/[0.1] bg-(--c-161b22) p-5 text-start text-(--c-e6edf3) transition hover:border-(--c-ov)/[0.2] hover:bg-(--c-1b222c) active:translate-y-[1px]"
                 >
                   <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-(--c-ov)/[0.05] text-(--c-8b949e)">
                     <SvgIcon name="clipboard" size={22} />
@@ -1281,7 +1281,7 @@ function VoicePanel({
       data-testid="voice-panel"
       data-state={state}
       className={`flex items-center gap-4 rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) ${
-        compact ? "mx-auto max-w-[560px] flex-row p-4 text-left" : "flex-col justify-center p-6 text-center"
+        compact ? "mx-auto max-w-[560px] flex-row p-4 text-start" : "flex-col justify-center p-6 text-center"
       }`}
     >
       <button

@@ -25,6 +25,16 @@ export const LANGS: LangInfo[] = [
   { code: "en", native: "English", english: "English", speech: "en-IN" },
   { code: "hi", native: "हिन्दी", english: "Hindi", speech: "hi-IN" },
   { code: "bn", native: "বাংলা", english: "Bengali", speech: "bn-IN" },
+  { code: "mr", native: "मराठी", english: "Marathi", speech: "mr-IN" },
+  { code: "ta", native: "தமிழ்", english: "Tamil", speech: "ta-IN" },
+  { code: "te", native: "తెలుగు", english: "Telugu", speech: "te-IN" },
+  { code: "gu", native: "ગુજરાતી", english: "Gujarati", speech: "gu-IN" },
+  { code: "kn", native: "ಕನ್ನಡ", english: "Kannada", speech: "kn-IN" },
+  { code: "ml", native: "മലയാളം", english: "Malayalam", speech: "ml-IN" },
+  { code: "pa", native: "ਪੰਜਾਬੀ", english: "Punjabi", speech: "pa-IN" },
+  { code: "or", native: "ଓଡ଼ିଆ", english: "Odia", speech: "or-IN" },
+  { code: "as", native: "অসমীয়া", english: "Assamese", speech: "as-IN" },
+  { code: "ur", native: "اردو", english: "Urdu", speech: "ur-IN", rtl: true },
 ];
 const CODES = new Set(LANGS.map((l) => l.code));
 export const langInfo = (code: string): LangInfo => LANGS.find((l) => l.code === code) || LANGS[0];
@@ -106,6 +116,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     const info = langInfo(lang);
     document.documentElement.lang = info.speech.split("-")[0];
     document.documentElement.dataset.lang = lang;
+    // Urdu reads right-to-left: flip the page direction (numbers, OPD codes and Latin terms stay LTR inside).
+    document.documentElement.dir = info.rtl ? "rtl" : "ltr";
     return () => {
       alive = false;
     };

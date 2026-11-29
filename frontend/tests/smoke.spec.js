@@ -182,6 +182,26 @@ test("language picker and theme toggle work on a page", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).not.toBe(before);
 });
 
+test("colour-vision palettes apply and persist; Urdu switches the page to right-to-left", async ({ page }) => {
+  await page.goto("/kiosk");
+  const okColour = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--c-46b980").trim());
+  const standard = await okColour();
+  for (const v of ["rg", "by", "hc"]) {
+    await page.getByTestId("vision-picker").selectOption(v);
+    expect(await page.evaluate(() => document.documentElement.dataset.vision)).toBe(v);
+    expect(await okColour()).not.toBe(standard);
+  }
+  await page.reload();
+  expect(await page.evaluate(() => document.documentElement.dataset.vision)).toBe("hc");
+  await page.getByTestId("vision-picker").selectOption("standard");
+  expect(await page.evaluate(() => document.documentElement.dataset.vision)).toBeUndefined();
+  await page.getByTestId("lang-picker").selectOption("ur");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(page.getByTestId("btn-consent")).toContainText("ہاں");
+  await page.getByTestId("lang-picker").selectOption("ta");
+  await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+});
+
 test("/web total transfer size is lean (gzipped < 100 KB)", async ({ page }) => {
   await page.goto("/web", { waitUntil: "networkidle" });
   await expect(page.getByTestId("server-status")).toContainText("Server Online");

@@ -1,6 +1,19 @@
 import { useEffect, useState } from "react";
 import { LANGS, useI18n } from "../../i18n";
-import { applyTheme, currentTheme, type Theme } from "../../services/theme";
+import {
+  applyTheme,
+  applyVision,
+  currentTheme,
+  currentVision,
+  isTheme,
+  isVision,
+  THEME_STORAGE_KEY,
+  VISION_LABELS,
+  VISION_STORAGE_KEY,
+  VISIONS,
+  type Theme,
+  type Vision,
+} from "../../services/theme";
 
 /** Language picker (native names) — every page has one, and each page remembers its own choice. */
 export function LanguagePicker({ className = "" }: { className?: string }) {
@@ -34,7 +47,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
   useEffect(() => {
     const on = (e: Event) => setTheme((e as CustomEvent<Theme>).detail);
     const onStorage = (e: StorageEvent) => {
-      if (e.key === "opd.theme" && (e.newValue === "light" || e.newValue === "dark")) applyTheme(e.newValue, false);
+      if (e.key === THEME_STORAGE_KEY && isTheme(e.newValue)) applyTheme(e.newValue, false);
     };
     window.addEventListener("opd:theme", on);
     window.addEventListener("storage", onStorage);
@@ -57,5 +70,43 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
     >
       <span aria-hidden="true">{theme === "dark" ? "☀" : "☾"}</span>
     </button>
+  );
+}
+
+/** Colour-vision palette (red-green safe, blue-yellow safe, high contrast). Works with light and dark. */
+export function VisionPicker({ className = "" }: { className?: string }) {
+  const { t } = useI18n();
+  const [vision, setVision] = useState<Vision>(() => currentVision());
+  useEffect(() => {
+    const on = (e: Event) => setVision((e as CustomEvent<Vision>).detail);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === VISION_STORAGE_KEY && isVision(e.newValue)) applyVision(e.newValue, false);
+    };
+    window.addEventListener("opd:vision", on);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("opd:vision", on);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+  return (
+    <label className={`inline-flex items-center gap-1.5 text-[13px] text-(--c-8b949e) ${className}`}>
+      <span aria-hidden="true" className="text-[15px] leading-none">👁</span>
+      <span className="sr-only">{t("Colours")}</span>
+      <select
+        data-testid="vision-picker"
+        aria-label={t("Colours")}
+        title={t("Colours")}
+        value={vision}
+        onChange={(e) => applyVision(e.target.value as Vision)}
+        className="h-8 max-w-[150px] cursor-pointer rounded-md border border-(--c-ov)/[0.12] bg-(--c-12171e) px-1.5 text-[13px] text-(--c-e6edf3)"
+      >
+        {VISIONS.map((v) => (
+          <option key={v} value={v}>
+            {t(VISION_LABELS[v])}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

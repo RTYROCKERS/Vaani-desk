@@ -197,7 +197,7 @@ export default function AdminPage() {
             {metrics && (
               <table className="w-full border-collapse text-[13.5px]">
                 <thead>
-                  <tr className="border-b border-(--c-ov)/[0.08] text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-(--c-656d76)">
+                  <tr className="border-b border-(--c-ov)/[0.08] text-start text-[11px] font-semibold uppercase tracking-[0.06em] text-(--c-656d76)">
                     <th className="py-2.5 pr-4">{t("OPD")}</th>
                     <th className="px-4 py-2.5">{t("Distribution")}</th>
                     <th className="px-4 py-2.5">{t("Avg wait (check-in → call)")}</th>

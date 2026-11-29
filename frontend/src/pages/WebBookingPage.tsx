@@ -228,7 +228,7 @@ export default function WebBookingPage() {
               <ol className="m-0 flex list-none flex-col gap-2.5 border-t border-(--c-ov)/[0.07] p-0 pt-4 text-[13.5px] text-(--c-8b949e)">
                 <li className="flex items-baseline gap-2.5">
                   <span className="font-mono text-[12px] text-(--c-5bb3b8)">01</span>
-                  <span>{t("Verify mobile number via 4-digit OTP (1 booking / phone / OPD / day)")}</span>
+                  <span>{t("Verify mobile number via 4-digit OTP")}</span>
                 </li>
                 <li className="flex items-baseline gap-2.5">
                   <span className="font-mono text-[12px] text-(--c-5bb3b8)">02</span>
