@@ -6,7 +6,7 @@ import shutil
 from fastapi import APIRouter, Depends, Path, Request
 
 from ..models import ModeBody, OutageBody
-from ..services import demo
+from ..services import demo, emergency
 from .deps import get_hub, require_roles
 
 router = APIRouter(prefix="/api/demo", dependencies=[Depends(require_roles("ADMIN"))])
@@ -28,6 +28,9 @@ async def reset(request: Request, seed: bool = True):
     hub.runtime.announcements.clear()
     hub.limiter.reset()
     out = demo.seed_demo(hub) if seed else (hub.db.reset() or {})
+    if hub.settings.demo_accounts_enabled:  # ambulances + rooms for the emergency desk demo
+        with hub.db.tx() as conn:
+            emergency.seed_demo_resources(conn)
     hub.bus.recent.clear()
     await hub.bus.publish("event_log", "SYSTEM", "QUEUE", "Demo DB reset" + (" + sample queues seeded" if seed else ""))
     await hub.bus.publish("queue_update", "SYSTEM", "QUEUE", "queue update: reset", payload={"opd_code": None, "kind": "reset"},

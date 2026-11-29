@@ -42,6 +42,7 @@ class WhatsAppClient:
         country_code: str = "91",
         otp_template: str = "",
         booking_template: str = "",
+        emergency_template: str = "",
         timeout_s: float = 10.0,
     ):
         self.token = token.strip().strip('"').strip("'")
@@ -51,6 +52,7 @@ class WhatsAppClient:
         self.country_code = country_code.strip() or "91"
         self.otp_template = otp_template.strip()
         self.booking_template = booking_template.strip()
+        self.emergency_template = emergency_template.strip()
         self.timeout_s = max(2.0, float(timeout_s))
         self._client: httpx.AsyncClient | None = None
 
@@ -218,5 +220,45 @@ class WhatsAppClient:
                 "to": to,
                 "type": "image",
                 "image": {"id": media_id, "caption": caption},
+            }
+        return await self._post_message(payload)
+
+    async def send_emergency_update(self, phone: str, *, lines: list[str], link: str,
+                                    hospital_name: str = "SRN Aspatal") -> dict[str, Any]:
+        """Ambulance / room / doctor status for an emergency case, with the live status link.
+
+        lines = [case_ref, trip status, ambulance unit, ETA, room, doctor assigned, link]. With
+        WHATSAPP_EMERGENCY_TEMPLATE set, they are the template's body parameters (approved Utility template);
+        otherwise a plain text message (works inside the 24-hour customer-service window / test numbers)."""
+        to = format_wa_phone(phone, self.country_code)
+        if self.emergency_template:
+            payload: dict[str, Any] = {
+                "messaging_product": "whatsapp",
+                "recipient_type": "individual",
+                "to": to,
+                "type": "template",
+                "template": {
+                    "name": self.emergency_template,
+                    "language": {"code": "en"},
+                    "components": [{"type": "body", "parameters": [{"type": "text", "text": v} for v in lines]}],
+                },
+            }
+        else:
+            ref, trip, unit, eta, room, doctor, _ = lines
+            body = (
+                f"*{hospital_name} — Emergency {ref}*\n\n"
+                f"एम्बुलेंस / Ambulance: {unit} · {trip}\n"
+                f"पहुँचने में / ETA: {eta}\n"
+                f"कमरा / Room: {room}\n"
+                f"डॉक्टर / Doctor assigned: {doctor}\n\n"
+                f"लाइव स्थिति / Live status:\n{link}\n\n"
+                "जान का खतरा हो तो तुरंत 108 पर कॉल करें। If life is in danger, call 108 now."
+            )
+            payload = {
+                "messaging_product": "whatsapp",
+                "recipient_type": "individual",
+                "to": to,
+                "type": "text",
+                "text": {"preview_url": False, "body": body},
             }
         return await self._post_message(payload)

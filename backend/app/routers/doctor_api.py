@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Path, Request
 
 from .. import flows
-from ..services import pharmacy
+from ..services import emergency, pharmacy
 from .. import state_machine as sm
 from ..models import PrescriptionBody, ReferBody, StatusBody
 from .deps import check_doctor_opd, get_hub, require_roles
@@ -46,6 +46,13 @@ async def status(body: StatusBody, request: Request, opd_code: str = Depends(own
                           payload={"opd_code": opd_code, "doctor_status": body.status})
     await flows._queue_changed(hub, opd_code, "doctor_status", doctor_status=body.status)
     return sm.opd_public(opd)
+
+
+@router.get("/me/emergencies")
+def my_emergencies(request: Request, user: dict = Depends(doctor_user)):
+    """Active ambulance cases this on-call doctor is assigned to (red banner + alert sound on /doctor)."""
+    with get_hub(request).db.read() as conn:
+        return {"cases": [emergency.doctor_view(c) for c in emergency.cases_for_doctor(conn, user["id"])]}
 
 
 def _tok(t: dict) -> dict:

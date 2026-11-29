@@ -4,6 +4,7 @@ import { Badge } from "../components/common/Badge";
 import { Button } from "../components/common/Button";
 import { KvChip } from "../components/common/KvChip";
 import { SvgIcon } from "../components/common/SvgIcon";
+import { EmergencyBanner } from "../components/doctor/EmergencyBanner";
 import { ReferModal } from "../components/doctor/ReferModal";
 import { PrescriptionEditor } from "../components/pharmacy/PrescriptionEditor";
 import { PageShell } from "../components/layout/PageShell";
@@ -62,6 +63,7 @@ export default function DoctorPage() {
   const { user } = useAuth();
   // a doctor works their own department; only an admin may switch between OPDs
   const ownOpd = user?.role === "DOCTOR" ? user.opd_code : null;
+  const [emSignal, setEmSignal] = useState(0);
 
   const [ready, setReady] = useState(false);
   const [opds, setOpds] = useState<OpdInfo[]>([]);
@@ -146,6 +148,7 @@ export default function DoctorPage() {
       },
       onEvent: (e) => {
         const code = e.payload?.opd_code as string | undefined;
+        if (e.type === "emergency_case_update" && e.payload?.doctor_user_id === user?.id) setEmSignal((n) => n + 1);
         if (e.type === "queue_update" && e.payload?.kind === "doctor_status") void refreshOpds();
         if (
           (e.type === "queue_update" && (!code || code === selectedOpdRef.current)) ||
@@ -240,6 +243,7 @@ export default function DoctorPage() {
   return (
     <PageShell title="Doctor / Attendant">
       <main className="mx-auto flex max-w-[1320px] flex-col gap-6 px-4 py-7 sm:px-6">
+        {user?.role === "DOCTOR" && <EmergencyBanner signal={emSignal} />}
         {/* Top OPD & Shift Control Bar — Room selector, availability toggle, live stats, and Call Next */}
         <div className="flex flex-wrap items-center gap-4 rounded-xl border border-(--c-ov)/[0.08] bg-(--c-161b22) px-4 py-3">
           <div className="flex items-center gap-2.5">

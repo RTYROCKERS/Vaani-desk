@@ -151,6 +151,52 @@ CREATE TABLE IF NOT EXISTS pharmacy_items (
 );
 CREATE INDEX IF NOT EXISTS idx_pharmacy_items_order ON pharmacy_items(order_id);
 
+-- ------------------------------------------------------------------ emergency ambulance (ported from f-santosh)
+CREATE TABLE IF NOT EXISTS emergency_ambulances (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    unit_code TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'AVAILABLE',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS emergency_rooms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_code TEXT NOT NULL UNIQUE,
+    room_type TEXT NOT NULL DEFAULT 'WARD',
+    status TEXT NOT NULL DEFAULT 'AVAILABLE',
+    updated_at TEXT NOT NULL
+);
+-- on-call doctors are users (role DOCTOR, on_call=1); their AVAILABLE/ASSIGNED state is users.emergency_status
+CREATE TABLE IF NOT EXISTS emergency_cases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_ref TEXT NOT NULL UNIQUE,
+    public_slug TEXT NOT NULL UNIQUE,
+    token_id INTEGER REFERENCES tokens(id) ON DELETE SET NULL,
+    intake_id INTEGER REFERENCES intakes(id) ON DELETE SET NULL,
+    user_id INTEGER,
+    patient_name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    pickup_address TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ACTIVE',
+    acknowledged_at TEXT,
+    ambulance_id INTEGER REFERENCES emergency_ambulances(id) ON DELETE SET NULL,
+    trip_status TEXT,
+    eta_minutes INTEGER,
+    trip_updated_at TEXT,
+    room_id INTEGER REFERENCES emergency_rooms(id) ON DELETE SET NULL,
+    doctor_user_id INTEGER,
+    whatsapp_status TEXT NOT NULL DEFAULT 'QUEUED',
+    whatsapp_message_id TEXT,
+    whatsapp_error TEXT,
+    whatsapp_attempt_id TEXT,
+    whatsapp_updated_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    resolved_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_emergency_cases_status ON emergency_cases(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_emergency_ambulances_status ON emergency_ambulances(status, id);
+CREATE INDEX IF NOT EXISTS idx_emergency_rooms_status ON emergency_rooms(status, id);
+
 CREATE TABLE IF NOT EXISTS web_otps (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     phone               TEXT NOT NULL,
@@ -245,7 +291,8 @@ OPD_CODES = tuple(o[0] for o in OPD_SEED)
 
 # Accounts survive a demo reset (otherwise the admin pressing "reset" would be signed out and lose staff logins).
 ACCOUNT_TABLES = ("sessions", "user_family", "users")
-ALL_TABLES = ("system_events", "audio_clips", "web_otps", "pharmacy_items", "pharmacy_orders", "tokens", "intakes",
+ALL_TABLES = ("system_events", "audio_clips", "web_otps", "emergency_cases", "emergency_rooms",
+              "emergency_ambulances", "pharmacy_items", "pharmacy_orders", "tokens", "intakes",
               "patients", *ACCOUNT_TABLES, "opd_config", "meta")
 
 # Columns added after the first release: CREATE TABLE IF NOT EXISTS does not add them to an existing database.
@@ -317,6 +364,8 @@ class Database:
                 conn.executescript(SCHEMA)
                 migrate_columns(conn)
                 seed_opds(conn)
+                if keep_accounts:  # emergency cases were wiped: every on-call doctor is free again
+                    conn.execute("UPDATE users SET emergency_status='AVAILABLE'")
             finally:
                 conn.close()
 

@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     whatsapp_country_code: str = "91"
     whatsapp_otp_template: str = ""
     whatsapp_booking_template: str = ""
+    whatsapp_emergency_template: str = ""   # optional approved template (7 body params); empty = plain text
     whatsapp_timeout_s: float = 10.0
     llm_timeout_s: float = 8.0
     stt_timeout_s: float = 20.0

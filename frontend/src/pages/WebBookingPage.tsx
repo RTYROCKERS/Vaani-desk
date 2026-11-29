@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Button } from "../components/common/Button";
 import { EmergencyOverlay } from "../components/common/EmergencyOverlay";
+import { AmbulanceLink } from "../components/emergency/Call108";
 import { OpdDot } from "../components/common/OpdDot";
 import { PageShell } from "../components/layout/PageShell";
 import { OPD_COLORS } from "../constants/opd";
@@ -773,6 +774,7 @@ export default function WebBookingPage() {
         >
           {t("Call 108 Now")}
         </a>
+        <AmbulanceLink name={name} phone={phone} />
         <button
           type="button"
           onClick={handleCloseBlock}

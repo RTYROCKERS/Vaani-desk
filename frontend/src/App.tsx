@@ -17,6 +17,9 @@ const DisplayPage = lazy(() => import("./pages/DisplayPage"));
 const TrackPage = lazy(() => import("./pages/TrackPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const PharmacyPage = lazy(() => import("./pages/PharmacyPage"));
+const EmergencyPage = lazy(() => import("./pages/EmergencyPage"));
+const EmergencyCasePage = lazy(() => import("./pages/EmergencyCasePage"));
+const EmergencyBoardPage = lazy(() => import("./pages/EmergencyBoardPage"));
 
 function LegacyHtmlRedirect({ target }: { target: string }) {
   const { search } = useLocation();
@@ -46,12 +49,15 @@ export default function App() {
         <Route path="/display" element={<DisplayPage />} />
         <Route path="/track" element={<TrackPage />} />
         <Route path="/track/:slug" element={<TrackPage />} />
+        <Route path="/emergency" element={<EmergencyPage />} />
+        <Route path="/emergency/case/:slug" element={<EmergencyCasePage />} />
 
         {/* one home per role */}
         <Route path="/home" element={guarded("/home", <PatientHomePage />)} />
         <Route path="/doctor" element={guarded("/doctor", <DoctorPage />)} />
         <Route path="/counter" element={guarded("/counter", <CounterPage />)} />
         <Route path="/pharmacy" element={guarded("/pharmacy", <PharmacyPage />)} />
+        <Route path="/emergency-board" element={guarded("/emergency-board", <EmergencyBoardPage />)} />
         <Route path="/control" element={guarded("/control", <ControlCentrePage />)} />
         <Route path="/admin" element={guarded("/admin", <AdminPage />)} />
 

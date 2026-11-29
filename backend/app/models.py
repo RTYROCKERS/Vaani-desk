@@ -138,6 +138,50 @@ class DispenseBody(_Body):
     discount: float = Field(0, ge=0, le=1000000)
 
 
+# --------------------------------------------------------------------------- emergency ambulance
+
+TripStatus = Literal["DISPATCHED", "ON_THE_WAY", "ARRIVED_AT_PICKUP", "TRANSPORTING", "AT_HOSPITAL"]
+
+
+class EmergencyCaseCreate(_Body):
+    patient_name: str | None = Field(None, max_length=80)
+    phone: str | None = Field(None, max_length=20)
+    pickup_address: str = Field(..., min_length=5, max_length=600)
+    token_slug: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{8,32}$")
+
+
+class EmergencyAmbulanceCreate(_Body):
+    unit_code: str = Field(..., min_length=1, max_length=32)
+
+
+class EmergencyRoomCreate(_Body):
+    room_code: str = Field(..., min_length=1, max_length=40)
+    room_type: Literal["ICU", "WARD"] = "WARD"
+
+
+class EmergencyAddressUpdate(_Body):
+    pickup_address: str = Field(..., min_length=5, max_length=600)
+
+
+class EmergencyAmbulanceAssign(_Body):
+    ambulance_id: int | None = Field(None, ge=1)     # empty = first free unit
+    eta_minutes: int | None = Field(None, ge=0, le=240)
+
+
+class EmergencyTripUpdate(_Body):
+    trip_status: TripStatus | None = None
+    eta_minutes: int | None = Field(None, ge=0, le=240)
+
+
+class EmergencyRoomAssign(_Body):
+    room_id: int | None = Field(None, ge=1)          # empty = first free room
+    status: Literal["PREPARING", "RESERVED"] = "PREPARING"
+
+
+class EmergencyDoctorAssign(_Body):
+    doctor_user_id: int | None = Field(None, ge=1)   # empty = first free on-call doctor
+
+
 class TtsBody(_Body):
     text: str = Field(..., min_length=1, max_length=300)
 
@@ -234,7 +278,8 @@ class LlmBrief(BaseModel):
 
 # --------------------------------------------------------------------------- WS envelope
 
-EventType = Literal["pipeline_step", "queue_update", "emergency_alert", "display_announce", "client_presence",
+EventType = Literal["pipeline_step", "queue_update", "emergency_alert", "emergency_case_update", "emergency_status",
+                    "display_announce", "client_presence",
                     "outage_toggle", "mode_toggle", "event_log", "llm_update", "hello", "pong"]
 
 

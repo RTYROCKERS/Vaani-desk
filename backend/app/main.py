@@ -19,8 +19,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import clock, logging_setup
 from .config import Settings, get_settings
 from .hub import Hub
-from .routers import admin_api, auth_api, counter_api, demo_api, display_api, doctor_api, intake_api, pages, pharmacy_api, system, ws
-from .services import accounts, retention_worker
+from .routers import admin_api, auth_api, counter_api, demo_api, display_api, doctor_api, emergency_api, intake_api, pages, pharmacy_api, system, ws
+from .services import accounts, emergency, retention_worker
 from .services.llm_worker import LlmWorker
 from .state_machine import DomainError
 
@@ -43,6 +43,8 @@ def create_app(settings: Settings | None = None, ai: Any | None = None, whatsapp
         hub.db.init()
         with hub.db.tx() as conn:
             boot = accounts.bootstrap(conn, settings)
+            if settings.demo_accounts_enabled:
+                emergency.seed_demo_resources(conn)
             no_admin = not conn.execute("SELECT 1 FROM users WHERE role='ADMIN' AND active=1").fetchone()
         if boot["created"]:
             log.info("accounts bootstrapped", extra={"accounts_created": boot["created"]})
@@ -134,7 +136,7 @@ def create_app(settings: Settings | None = None, ai: Any | None = None, whatsapp
         errors = [{"loc": [str(x) for x in e.get("loc", ())], "msg": e.get("msg", "")} for e in exc.errors()]
         return _err(422, "validation_error", "Invalid request", request, details=errors)
 
-    for r in (system.router, auth_api.router, intake_api.router, counter_api.router, doctor_api.router, pharmacy_api.router,
+    for r in (system.router, auth_api.router, emergency_api.public_router, emergency_api.router, intake_api.router, counter_api.router, doctor_api.router, pharmacy_api.router,
               pharmacy_api.patient_router, display_api.router,
               admin_api.router, demo_api.router, ws.router, pages.router):
         app.include_router(r)

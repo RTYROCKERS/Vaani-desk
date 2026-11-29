@@ -144,6 +144,56 @@ test("control centre renders with feature-status badges and live connection", as
   await ctx.close();
 });
 
+test("emergency: request ambulance (no login) → desk dispatches → family page shows ON_THE_WAY with ETA", async ({ page, browser, request }) => {
+  await page.goto("/");
+  await page.getByTestId("welcome-ambulance").click();
+  await expect(page.getByTestId("call-108")).toHaveAttribute("href", "tel:108");
+  await page.getByTestId("em-name").fill("Smoke Emergency");
+  await page.getByTestId("em-phone").fill(randPhone());
+  await page.getByTestId("em-address").fill("House 4, Station Road, near the water tank, Prayagraj");
+  await page.getByTestId("em-submit").click();
+  await expect(page).toHaveURL(/\/emergency\/case\/[A-Za-z0-9_-]+$/);
+  await expect(page.getByTestId("em-status")).toHaveAttribute("data-trip", "REQUESTED");
+  await expect(page.getByTestId("call-108")).toBeVisible(); // always visible
+  const ref = (await page.locator("[data-testid=em-status] span.font-mono").first().textContent()).trim();
+
+  const deskCtx = await signedIn(browser, request, "S0003");
+  const desk = await deskCtx.newPage();
+  await desk.goto("/");
+  await expect(desk).toHaveURL(/\/emergency-board$/); // the emergency desk's home
+  const card = desk.getByTestId(`em-case-${ref}`);
+  await expect(card).toContainText("Smoke Emergency");
+  await desk.getByTestId(`em-ack-${ref}`).click();
+  await desk.getByTestId(`em-eta-${ref}-15`).click();
+  await desk.getByTestId(`em-assign-${ref}`).click();
+  await expect(desk.getByTestId(`em-trip-${ref}`)).toContainText("Ambulance assigned");
+  await desk.getByTestId(`em-next-${ref}`).click(); // → On the way
+  await desk.getByTestId(`em-eta-${ref}-10`).click();
+  await desk.getByTestId(`em-room-${ref}`).click();
+  await desk.getByTestId(`em-doctor-${ref}`).click();
+  await expect(card).toContainText("Dr. Rao");
+
+  // the family's page updates live (WebSocket), with the ETA and no names
+  await expect(page.getByTestId("em-status")).toHaveAttribute("data-trip", "ON_THE_WAY");
+  await expect(page.getByTestId("em-eta")).toHaveText("About 10 minutes");
+  await expect(page.getByTestId("em-doctor")).toContainText("Doctor assigned");
+  await expect(page.getByTestId("em-room")).toContainText("Room getting ready");
+  await expect(page.getByTestId("em-status")).not.toContainText("Smoke Emergency");
+
+  // the on-call doctor's console shows the red banner
+  const docCtx = await signedIn(browser, request, "D0002");
+  const doc = await docCtx.newPage();
+  await doc.goto("/doctor");
+  await expect(doc.getByTestId("doctor-emergency")).toContainText(ref);
+  await doc.close();
+  desk.once("dialog", (d) => d.accept());
+  await desk.getByTestId(`em-resolve-${ref}`).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByTestId("em-status")).toContainText("The hospital has closed this case.");
+  await deskCtx.close();
+  await docCtx.close();
+});
+
 test("web red flag is blocked and shows the 108 screen", async ({ page }) => {
   await page.goto("/web");
   await page.getByTestId("web-phone").fill(randPhone());
@@ -159,6 +209,8 @@ test("web red flag is blocked and shows the 108 screen", async ({ page }) => {
   await expect(page.getByTestId("web-108")).toBeVisible();
   await expect(page.getByTestId("tel-108")).toHaveAttribute("href", "tel:108");
   await expect(page.getByTestId("web-success")).toBeHidden();
+  await page.getByTestId("request-ambulance").click(); // one tap: prefilled ambulance request
+  await expect(page.getByTestId("em-name")).toHaveValue("Demo Relative");
 });
 
 test("kiosk text intake → counter confirm → doctor call next → display shows token", async ({ context, browser, request }) => {
