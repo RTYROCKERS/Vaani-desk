@@ -90,6 +90,8 @@ jobs:
         env:
           STAFF_PIN: ${{ secrets.STAFF_PIN }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
+          WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
           SITE_HOST: ${{ steps.pre.outputs.site }}
           PAGES_BASE: ${{ steps.pre.outputs.pages_base }}
           PAGES_ORIGIN: ${{ steps.pre.outputs.pages_origin }}
@@ -100,6 +102,9 @@ jobs:
             printf 'AI_BASE_URL=http://%s:9000\n' "$AI_PRIVATE_IP"
             # optional cloud STT; unset secret => Groq disabled, AI-box Whisper only (if-form keeps set -e/pipefail happy)
             if [ -n "${GROQ_API_KEY:-}" ]; then printf 'GROQ_API_KEY=%s\n' "$GROQ_API_KEY"; fi
+            # optional WhatsApp OTP + booking QR; unset secrets => on-screen demo OTP
+            if [ -n "${WHATSAPP_TOKEN:-}" ]; then printf 'WHATSAPP_TOKEN=%s\n' "$WHATSAPP_TOKEN"; fi
+            if [ -n "${WHATSAPP_PHONE_NUMBER_ID:-}" ]; then printf 'WHATSAPP_PHONE_NUMBER_ID=%s\n' "$WHATSAPP_PHONE_NUMBER_ID"; fi
           } \
             | ssh vaani-backend 'umask 077 && cat > /opt/vaani/backend.env.new && chmod 600 /opt/vaani/backend.env.new && mv -f /opt/vaani/backend.env.new /opt/vaani/backend.env'
           printf 'SITE_HOST=%s\nALLOWED_ORIGINS=%s\nFRONTEND_BASE_URL=%s\n' "$SITE_HOST" "$PAGES_ORIGIN" "$PAGES_BASE" \

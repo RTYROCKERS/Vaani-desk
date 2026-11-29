@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 import time
 import uuid
@@ -16,7 +17,10 @@ from . import state_machine as sm
 from .hub import Hub
 from .services import qr_service, stt_service, tts_service, voice_answers
 from .services import question_scripts as qs
+from .services.whatsapp import WhatsAppError
 from .state_machine import DomainError
+
+log = logging.getLogger("opd.flows")
 
 OTP_TTL_S = 300
 OTP_MAX_ATTEMPTS = 5
@@ -340,11 +344,28 @@ async def web_otp_request(hub: Hub, raw_phone: str, client_ip: str) -> dict[str,
         conn.execute("INSERT INTO web_otps(phone, otp_hash, expires_at, created_at) VALUES(?,?,?,?)",
                      (phone, _otp_hash(hub, phone, code), clock.ts(clock.now() + timedelta(seconds=OTP_TTL_S)),
                       clock.ts()))
+
+    wa_sent = False
+    if hub.whatsapp.enabled:
+        try:
+            await hub.whatsapp.send_otp(phone, code, hospital_name=hub.settings.hospital_name_hi)
+            wa_sent = True
+        except WhatsAppError as exc:
+            log.warning("whatsapp_otp_failed", extra={"phone": sm.mask_phone(phone), "error": str(exc)})
+
+    if wa_sent:
+        await hub.bus.publish("pipeline_step", "WEB", "INTAKE", f"[/web] WhatsApp OTP sent to {sm.mask_phone(phone)}")
+        return {"sent": True, "expires_in_s": OTP_TTL_S, "channel": "whatsapp", "whatsapp_sent": True}
+
     await hub.bus.publish("pipeline_step", "WEB", "INTAKE", f"[/web] Demo OTP issued for {sm.mask_phone(phone)}")
-    out: dict[str, Any] = {"sent": True, "expires_in_s": OTP_TTL_S}
+    out: dict[str, Any] = {"sent": True, "expires_in_s": OTP_TTL_S, "channel": "demo", "whatsapp_sent": False}
     if hub.settings.demo_otp_visible:
         out["demo_otp"] = code
-        out["demo_note"] = "Demo mode: no SMS is sent. Use this OTP."
+        out["demo_note"] = (
+            "WhatsApp delivery failed — using demo OTP fallback."
+            if hub.whatsapp.enabled
+            else "Demo mode: no SMS/WhatsApp is sent. Use this OTP."
+        )
     return out
 
 
@@ -382,9 +403,6 @@ async def web_submit(hub: Hub, body: Any) -> dict[str, Any]:
         await _emergency(hub, intake, "WEB", _ms(t0), alert_counter=False)
         return {"result": "108_BLOCK", "booked": False, "message": qs.PROMPTS["web_108"], "tel": "108"}
     with hub.tx() as conn:
-        route = sm.evaluate(body.complaint, qs.validate_answers(answers), body.patient_age)["route"]
-        if sm.web_cap_reached(conn, phone, route.opd):
-            raise DomainError("daily_limit", "Only 1 online booking per phone number per OPD per day", 409)
         intake = sm.create_intake(conn, hub.settings, source="WEB", raw_transcript=body.complaint, answers=answers,
                                   name=body.patient_name, age=body.patient_age, gender=body.gender, phone=phone)
         opd = sm.get_opd(conn, intake["suggested_opd"])
@@ -395,13 +413,32 @@ async def web_submit(hub: Hub, body: Any) -> dict[str, Any]:
     await _queue_changed(hub, None, "prebooked")
     hub.llm.schedule(intake["id"])
     url = track_url(hub, intake["track_slug"])
+    wa_status = "not_configured"
+    if hub.whatsapp.enabled:
+        try:
+            cutoff_hhmm = str(intake["checkin_cutoff_at"] or "")[11:16] or "today"
+            await hub.whatsapp.send_booking_qr(
+                phone, ref_code=intake["ref_code"], opd_name_en=opd["name_en"], opd_name_hi=opd["name_hi"],
+                room_number=str(opd["room_number"]), wayfinding_hi=opd["wayfinding_hi"],
+                checkin_cutoff_hhmm=cutoff_hhmm, track_url=url, qr_png_bytes=qr_service.qr_png(url),
+                hospital_name=hub.settings.hospital_name_hi,
+            )
+            wa_status = "sent"
+            await hub.bus.publish("pipeline_step", "WEB", "INTAKE",
+                                  f"[/web] WhatsApp QR & tracker sent to {sm.mask_phone(phone)}",
+                                  payload={"intake_id": intake["id"], "ref_code": intake["ref_code"]})
+        except WhatsAppError as exc:
+            wa_status = "failed"
+            log.warning("whatsapp_booking_qr_failed",
+                        extra={"ref_code": intake["ref_code"], "phone": sm.mask_phone(phone), "error": str(exc)})
     # Zero medical history in the response: reference, routing/wayfinding and the tracker link only.
     return {"result": "PRE_BOOKED", "booked": True, "ref_code": intake["ref_code"],
             "opd": {"code": opd["code"], "name_en": opd["name_en"], "name_hi": opd["name_hi"],
                     "room_number": opd["room_number"], "wayfinding_hi": opd["wayfinding_hi"]},
             "checkin_cutoff_at": intake["checkin_cutoff_at"],
             "checkin_note": "Check in at the registration counter before the cutoff; unchecked bookings lapse.",
-            "track_slug": intake["track_slug"], "track_url": url, "qr_svg": qr_service.qr_data_uri(url)}
+            "track_slug": intake["track_slug"], "track_url": url, "qr_svg": qr_service.qr_data_uri(url),
+            "whatsapp_sent": wa_status == "sent", "whatsapp_status": wa_status}
 
 
 # --------------------------------------------------------------------------- counter

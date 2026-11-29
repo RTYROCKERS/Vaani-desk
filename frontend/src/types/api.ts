@@ -159,6 +159,9 @@ export interface CallDtmfResponse {
 
 export interface WebOtpResponse {
   demo_otp?: string;
+  demo_note?: string;
+  channel?: "whatsapp" | "demo";
+  whatsapp_sent?: boolean;
 }
 
 export interface WebSubmitResponse {
@@ -175,6 +178,8 @@ export interface WebSubmitResponse {
   checkin_note: string;
   qr_svg: string;
   track_url: string;
+  whatsapp_sent?: boolean;
+  whatsapp_status?: "sent" | "failed" | "not_configured";
 }
 
 export interface BriefFact {

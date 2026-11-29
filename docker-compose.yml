@@ -20,6 +20,10 @@ services:
       GROQ_API_KEY: ${GROQ_API_KEY:-}           # optional: Groq Whisper API for STT (AI box stays as fallback)
       GROQ_STT_MODEL: ${GROQ_STT_MODEL:-whisper-large-v3}
       GROQ_STT_LANGUAGE: ${GROQ_STT_LANGUAGE:-}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}       # optional: Meta WhatsApp Cloud API token (OTP + booking QR & tracker link)
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_OTP_TEMPLATE: ${WHATSAPP_OTP_TEMPLATE:-}
+      WHATSAPP_BOOKING_TEMPLATE: ${WHATSAPP_BOOKING_TEMPLATE:-}
       STAFF_PIN: ${STAFF_PIN:-}                 # empty => staff screens open (development only)
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:8080,http://127.0.0.1:8080}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8080}

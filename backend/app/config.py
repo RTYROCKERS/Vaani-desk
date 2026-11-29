@@ -45,6 +45,15 @@ class Settings(BaseSettings):
     groq_stt_prompt: str = ""            # optional Whisper prompt to bias script/vocabulary
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_stt_timeout_s: float = 8.0      # kept short so the local fallback still answers in time
+    # Meta WhatsApp Cloud API (optional: sends real WhatsApp OTP + booking QR PNG & tracker link)
+    whatsapp_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_api_version: str = "v21.0"
+    whatsapp_base_url: str = "https://graph.facebook.com"
+    whatsapp_country_code: str = "91"
+    whatsapp_otp_template: str = ""
+    whatsapp_booking_template: str = ""
+    whatsapp_timeout_s: float = 10.0
     llm_timeout_s: float = 8.0
     stt_timeout_s: float = 20.0
     tts_timeout_s: float = 8.0

@@ -42,7 +42,7 @@ test("web red flag is blocked and shows the 108 screen", async ({ page }) => {
   await page.getByTestId("web-phone").fill(randPhone());
   await page.getByTestId("web-otp-btn").click();
   const banner = page.getByTestId("otp-banner");
-  await expect(banner).toContainText("demo simulation — no SMS sent", { ignoreCase: true });
+  await expect(banner).toContainText("demo simulation — no SMS/WhatsApp sent", { ignoreCase: true });
   const otp = (await banner.textContent()).match(/(\d{4})\s*$/)[1];
   await page.getByTestId("web-otp").fill(otp);
   await page.getByTestId("web-name").fill("Demo Relative");

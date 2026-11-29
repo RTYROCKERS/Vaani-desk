@@ -164,15 +164,14 @@ def test_same_day_duplicate_warning(client):
     assert card["duplicate_warning"] is True
 
 
-def test_web_one_booking_per_phone_per_opd_per_day(client):
-    assert web_book(client, "9876500300", "bukhar hai").json()["result"] == "PRE_BOOKED"
-    r = web_book(client, "9876500300", "khansi aur bukhar")
-    assert r.status_code == 409 and r.json()["error"]["code"] == "daily_limit"
-    # a different OPD the same day is allowed
+def test_web_allows_multiple_bookings_same_phone_same_opd(client):
+    first = web_book(client, "9876500300", "bukhar hai")
+    assert first.status_code == 200 and first.json()["result"] == "PRE_BOOKED"
+    second = web_book(client, "9876500300", "khansi aur bukhar")
+    assert second.status_code == 200 and second.json()["result"] == "PRE_BOOKED"
+    assert second.json()["ref_code"] != first.json()["ref_code"]
+    # a different OPD the same day is also allowed
     assert web_book(client, "9876500300", "ghutne mein dard").json()["opd"]["code"] == "ORTHO"
-    # next day the cap resets
-    clock.advance(days=1)
-    assert web_book(client, "9876500300", "bukhar hai").json()["result"] == "PRE_BOOKED"
 
 
 def test_web_otp_required_and_single_use(client):
