@@ -17,6 +17,9 @@ services:
       APP_ENV: ${APP_ENV:-development}          # development = open demo when STAFF_PIN is empty; production fails closed
       DEMO_MODE: ${DEMO_MODE:-true}
       AI_BASE_URL: ${AI_BASE_URL:-}             # empty => no AI box, deterministic fallbacks
+      GROQ_API_KEY: ${GROQ_API_KEY:-}           # optional: Groq Whisper API for STT (AI box stays as fallback)
+      GROQ_STT_MODEL: ${GROQ_STT_MODEL:-whisper-large-v3}
+      GROQ_STT_LANGUAGE: ${GROQ_STT_LANGUAGE:-}
       STAFF_PIN: ${STAFF_PIN:-}                 # empty => staff screens open (development only)
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8080}

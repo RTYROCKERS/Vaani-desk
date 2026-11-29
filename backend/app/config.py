@@ -37,6 +37,14 @@ class Settings(BaseSettings):
     ai_base_url: str = ""
     whisper_model: str = "base"
     ollama_model: str = "qwen2.5:3b"
+    # Groq Audio Transcription API (optional cloud STT). When GROQ_API_KEY is set, STT tries Groq first and
+    # falls back to faster-whisper on the AI box if Groq fails, times out or is rate-limited.
+    groq_api_key: str = ""
+    groq_stt_model: str = "whisper-large-v3"
+    groq_stt_language: str = ""          # optional ISO-639-1 code (e.g. hi); empty = auto-detect
+    groq_stt_prompt: str = ""            # optional Whisper prompt to bias script/vocabulary
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_stt_timeout_s: float = 8.0      # kept short so the local fallback still answers in time
     llm_timeout_s: float = 8.0
     stt_timeout_s: float = 20.0
     tts_timeout_s: float = 8.0
