@@ -66,6 +66,11 @@ def doctor_page(request: Request):
     return _spa_index(request)
 
 
+@router.get("/pharmacy")
+def pharmacy_page(request: Request):
+    return _spa_index(request)
+
+
 @router.get("/display")
 def display_page(request: Request):
     return _spa_index(request)
@@ -113,7 +118,7 @@ def legacy_index():
 
 
 @router.get("/{page}.html")
-def legacy_html_redirect(request: Request, page: str = FPath(..., pattern=r"^(kiosk|call|web|counter|doctor|display|admin|track)$")):
+def legacy_html_redirect(request: Request, page: str = FPath(..., pattern=r"^(kiosk|call|web|counter|doctor|pharmacy|display|admin|track)$")):
     if page == "track":
         slug = (request.query_params.get("s") or "").strip()
         if slug:
