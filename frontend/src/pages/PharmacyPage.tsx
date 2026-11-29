@@ -343,7 +343,7 @@ export default function PharmacyPage() {
                   {o.payment_mode ? ` (${o.payment_mode})` : ""}
                 </p>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-[13.5px] text-(--c-c9d1d9)">
+                  <table className="w-full text-start text-[13.5px] text-(--c-c9d1d9)">
                     <thead className="text-(--c-8b949e)">
                       <tr>
                         <th className="py-1">{t("Medicine")}</th>

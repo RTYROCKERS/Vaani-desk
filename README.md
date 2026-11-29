@@ -461,7 +461,8 @@ Every client screen shares a compact top status bar showing `Server Online` (gre
 * Built for literate relatives booking for parents/elders on slow mobile data. Strictly text-based (skips STT/TTS completely).
 * **Anti-Tout Safeguards:**
   * Phone number + local demo OTP verification (displays simulated 4-digit OTP in a subtle demo banner/server log so zero SMS keys are needed).
-  * Enforces **max 1 booking per phone number per OPD per day**.
+  * No daily cap on online bookings — a family can book several visits from one phone.
+  * Optional WhatsApp delivery (Meta WhatsApp Cloud API): OTP and the booking QR + tracker link go to the patient's WhatsApp; without credentials it falls back to the on-screen demo OTP.
   * Displays check-in cutoff time after which unchecked-in bookings lapse.
 * **Red-Flag Blocker:** Submitting chest pain, stroke signs, severe bleeding, or breathing distress **never creates a booking**. Replaces screen with a high-contrast red **"Emergency Detected — Dial 108 / Go to Nearest Hospital Emergency Now"** card with a `<a href="tel:108">` call button.
 * **Privacy Rule:** Zero medical history is ever displayed on `/web`.

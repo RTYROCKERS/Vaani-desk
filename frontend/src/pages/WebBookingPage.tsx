@@ -37,6 +37,7 @@ export default function WebBookingPage() {
   const [otpLoading, setOtpLoading] = useState(false);
 
   const [otpBanner, setOtpBanner] = useState("");
+  const [otpBannerTone, setOtpBannerTone] = useState<"ok" | "warn">("warn");
   const [lastDemoOtp, setLastDemoOtp] = useState("");
   const [otp, setOtp] = useState("");
   const [name, setName] = useState("");
@@ -77,10 +78,17 @@ export default function WebBookingPage() {
       });
       const demo = r.demo_otp || "";
       setLastDemoOtp(demo);
-      if (demo) {
-        setOtpBanner(`Demo simulation — no SMS sent (SMS key not set). Your OTP: ${demo}`);
+      setOtpBannerTone(r.whatsapp_sent ? "ok" : "warn");
+      if (r.whatsapp_sent) {
+        setOtpBanner(t("A 4-digit OTP has been sent to your WhatsApp."));
+      } else if (demo) {
+        setOtpBanner(
+          features.sms_otp === "live"
+            ? t("WhatsApp delivery failed — using demo OTP. Your OTP: {otp}", { otp: demo })
+            : t("Demo simulation — no SMS/WhatsApp sent. Your OTP: {otp}", { otp: demo })
+        );
       } else if (features.sms_otp !== "live") {
-        setOtpBanner("Demo simulation — no SMS sent. Ask the hospital help-desk for the OTP.");
+        setOtpBanner(t("Demo simulation — no SMS/WhatsApp sent. Ask the hospital help-desk for the OTP."));
       } else {
         setOtpBanner("");
       }
@@ -158,11 +166,7 @@ export default function WebBookingPage() {
       setStep("success");
     } catch (e: unknown) {
       const err = e as { code?: string; message?: string };
-      if (err.code === "daily_limit") {
-        setBookErr({
-          en: "Daily limit reached: only 1 online booking per phone number per OPD per day.",
-        });
-      } else if (err.code === "invalid_otp") {
+      if (err.code === "invalid_otp") {
         setBookErr({
           en: "The OTP is wrong or has expired.",
         });
@@ -224,7 +228,7 @@ export default function WebBookingPage() {
               <ol className="m-0 flex list-none flex-col gap-2.5 border-t border-(--c-ov)/[0.07] p-0 pt-4 text-[13.5px] text-(--c-8b949e)">
                 <li className="flex items-baseline gap-2.5">
                   <span className="font-mono text-[12px] text-(--c-5bb3b8)">01</span>
-                  <span>{t("Verify mobile number via 4-digit OTP (1 booking / phone / OPD / day)")}</span>
+                  <span>{t("Verify mobile number via 4-digit OTP")}</span>
                 </li>
                 <li className="flex items-baseline gap-2.5">
                   <span className="font-mono text-[12px] text-(--c-5bb3b8)">02</span>
@@ -347,7 +351,13 @@ export default function WebBookingPage() {
               className="flex flex-col gap-5 rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) p-6"
             >
               {otpBanner && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--c-d8a648)/25 bg-(--c-d8a648)/[0.08] px-4 py-3 text-[13px] text-(--c-e5bc69)">
+                <div
+                  className={
+                    otpBannerTone === "ok"
+                      ? "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--c-46b980)/30 bg-(--c-46b980)/[0.08] px-4 py-3 text-[13px] text-(--c-8fd3ae)"
+                      : "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--c-d8a648)/25 bg-(--c-d8a648)/[0.08] px-4 py-3 text-[13px] text-(--c-e5bc69)"
+                  }
+                >
                   <span data-testid="otp-banner">{otpBanner}</span>
                   {lastDemoOtp && (
                     <button
@@ -579,6 +589,20 @@ export default function WebBookingPage() {
                 </strong>{" "}
                 today. {success.checkin_note}
               </p>
+
+              {success.whatsapp_sent && (
+                <p
+                  data-testid="web-wa-sent"
+                  className="rounded-xl border border-(--c-46b980)/30 bg-(--c-46b980)/[0.08] px-4 py-3 text-[13.5px] leading-[1.6] text-(--c-8fd3ae)"
+                >
+                  {t("QR code & live queue tracker link sent to your WhatsApp.")}
+                </p>
+              )}
+              {success.whatsapp_status === "failed" && (
+                <p className="rounded-xl border border-(--c-d8a648)/25 bg-(--c-d8a648)/[0.08] px-4 py-3 text-[13.5px] leading-[1.6] text-(--c-e5bc69)">
+                  {t("WhatsApp delivery unavailable right now — use the QR code or live tracker link here.")}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col items-center gap-4 border-t border-(--c-ov)/[0.07] pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-6">

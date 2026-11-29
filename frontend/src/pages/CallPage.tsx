@@ -547,7 +547,7 @@ export default function CallPage() {
                     data-key={ch.digit}
                     data-testid={`key-${ch.digit}`}
                     onClick={() => void handlePress(ch.digit)}
-                    className={`flex w-full cursor-pointer items-center gap-3.5 rounded-xl border px-3.5 py-3 text-left transition active:enabled:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 ${
+                    className={`flex w-full cursor-pointer items-center gap-3.5 rounded-xl border px-3.5 py-3 text-start transition active:enabled:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 ${
                       active
                         ? ch.digit === "1"
                           ? "border-(--c-4ca3a8) bg-(--c-4ca3a8)/15 text-(--c-e6edf3) hover:bg-(--c-4ca3a8)/22"

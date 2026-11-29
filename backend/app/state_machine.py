@@ -31,7 +31,6 @@ BUCKET_GROUP = {"PRIORITY": "P", "WALKIN": "W", "REFERRAL": "W", "PREBOOKED": "B
 MAX_RECALLS = 2
 RECALL_OFFSET = 3
 MAX_REFERRAL_DEPTH = 2
-WEB_DAILY_CAP = 1
 NEXT_STOPS = {"LAB": "Next: Lab — Counter 4", "XRAY": "Next: X-Ray — Room 05", "PHARMACY": "Next: Pharmacy — Ground Floor"}
 REF_PREFIX = {"KIOSK": "#", "PHONE": "CALL-", "WEB": "WEB-", "MANUAL": "MAN-"}
 
@@ -191,13 +190,6 @@ def find_duplicate(conn: sqlite3.Connection, phone: str | None, name: str | None
             AND service_date=? AND status IN ({','.join('?' * 5)}) AND id != ? LIMIT 1""",
         (phone, name, age, _today(), *OPEN_INTAKE, CONFIRMED, exclude_id or -1)).fetchone()
     return r is not None
-
-
-def web_cap_reached(conn: sqlite3.Connection, phone: str, opd: str) -> bool:
-    n = conn.execute(
-        "SELECT COUNT(*) FROM intakes WHERE source='WEB' AND phone=? AND suggested_opd=? AND service_date=? "
-        "AND status NOT IN (?, ?)", (phone, opd, _today(), DISCARDED, EMERGENCY)).fetchone()[0]
-    return n >= WEB_DAILY_CAP
 
 
 def evaluate(raw_transcript: str, answers: dict[str, Any], age: int | None,

@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useConnectionState } from "../../hooks/useWebSocket";
 import { useT } from "../../i18n";
-import { LanguagePicker, ThemeToggle } from "./Prefs";
+import { LanguagePicker, ThemeToggle, VisionPicker } from "./Prefs";
 
 interface StatusBarProps {
   title: string;
@@ -81,6 +81,7 @@ export function StatusBar({ title, showHome = true }: StatusBarProps) {
 
         <LanguagePicker />
         <ThemeToggle />
+        <VisionPicker />
       </div>
     </header>
   );

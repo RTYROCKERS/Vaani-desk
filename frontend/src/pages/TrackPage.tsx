@@ -231,7 +231,7 @@ export default function TrackPage() {
               )}
 
               {data.next_stops && data.next_stops.length > 0 && (
-                <div className="flex flex-col gap-2 border-t border-(--c-ov)/[0.07] pt-4 text-left">
+                <div className="flex flex-col gap-2 border-t border-(--c-ov)/[0.07] pt-4 text-start">
                   <div className="text-[11.5px] font-semibold uppercase tracking-[0.07em] text-(--c-656d76)">
                     {t("Next stops after consultation")}
                   </div>
