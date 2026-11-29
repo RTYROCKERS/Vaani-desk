@@ -25,8 +25,152 @@
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
+/* ---------------------------------------------------------------- themes
+   Every colour utility uses a --c-<hex> variable (named after its dark value). Dark = today's look;
+   [data-theme=light] remaps them. Solid emergency reds and on-brand ink stay identical in both. */
 :root {
   color-scheme: dark;
+  --c-ov: #ffffff; /* hairlines / overlays: white on dark */
+  --c-081315: #081315;
+  --c-0c1719: #0c1719;
+  --c-0d1117: #0d1117;
+  --c-0f1318: #0f1318;
+  --c-12171e: #12171e;
+  --c-131820: #131820;
+  --c-151a22: #151a22;
+  --c-161b22: #161b22;
+  --c-172a23: #172a23;
+  --c-191f28: #191f28;
+  --c-1b1811: #1b1811;
+  --c-1b1914: #1b1914;
+  --c-1b2028: #1b2028;
+  --c-1b212a: #1b212a;
+  --c-1b222c: #1b222c;
+  --c-1b252c: #1b252c;
+  --c-1b3127: #1b3127;
+  --c-1c222b: #1c222b;
+  --c-222a36: #222a36;
+  --c-242b36: #242b36;
+  --c-261e0c: #261e0c;
+  --c-2b3340: #2b3340;
+  --c-2f8f5e: #2f8f5e;
+  --c-3b1c1e: #3b1c1e;
+  --c-3d0000: #3d0000;
+  --c-444f60: #444f60;
+  --c-46b980: #46b980;
+  --c-4ca3a8: #4ca3a8;
+  --c-5ac48d: #5ac48d;
+  --c-5b9ad1: #5b9ad1;
+  --c-5bb3b8: #5bb3b8;
+  --c-5db5ba: #5db5ba;
+  --c-62a0d8: #62a0d8;
+  --c-656d76: #656d76;
+  --c-7a1414: #7a1414;
+  --c-7cc9cd: #7cc9cd;
+  --c-7d1414: #7d1414;
+  --c-7ea9d1: #7ea9d1;
+  --c-871919: #871919;
+  --c-8b949e: #8b949e;
+  --c-8c1616: #8c1616;
+  --c-8fd3ae: #8fd3ae;
+  --c-98a4b3: #98a4b3;
+  --c-98bde0: #98bde0;
+  --c-9ad5d8: #9ad5d8;
+  --c-9b82d6: #9b82d6;
+  --c-9e1b1b: #9e1b1b;
+  --c-a62020: #a62020;
+  --c-b5d3ec: #b5d3ec;
+  --c-be2626: #be2626;
+  --c-c7d1dc: #c7d1dc;
+  --c-c9d1d9: #c9d1d9;
+  --c-c9dcf0: #c9dcf0;
+  --c-ccf2dd: #ccf2dd;
+  --c-d5f2f4: #d5f2f4;
+  --c-d8a648: #d8a648;
+  --c-e05d5d: #e05d5d;
+  --c-e56464: #e56464;
+  --c-e5bc69: #e5bc69;
+  --c-e6edf3: #e6edf3;
+  --c-edf1f6: #edf1f6;
+  --c-f08b8b: #f08b8b;
+  --c-f09090: #f09090;
+  --c-f0b4b4: #f0b4b4;
+  --c-f0ca78: #f0ca78;
+  --c-f2cf7c: #f2cf7c;
+  --c-f4d68c: #f4d68c;
+  --c-f59b9b: #f59b9b;
+  --c-f6e8e8: #f6e8e8;
+  --c-f6f9fc: #f6f9fc;
+  --c-ffd4d4: #ffd4d4;
+  --c-ffd6d6: #ffd6d6;
+  --c-ffe066: #ffe066;
+  --c-fff2f2: #fff2f2;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --c-151a22: #f3f5f7;
+  --c-1b1811: #fdf6e3;
+  --c-1b1914: #fdf6e3;
+  --c-1b3127: #e6f4ec;
+  --c-261e0c: #fbefd5;
+  --c-2b3340: #dfe5ec;
+  --c-3b1c1e: #fbe9e9;
+  --c-444f60: #c4ccd6;
+  --c-ov: #000000;
+  --c-0d1117: #f6f8fa;
+  --c-0f1318: #f6f8fa;
+  --c-12171e: #f3f5f7;
+  --c-131820: #eef1f4;
+  --c-161b22: #ffffff;
+  --c-172a23: #e6f4ec;
+  --c-191f28: #f3f5f7;
+  --c-1b2028: #f6f8fa;
+  --c-1b212a: #ffffff;
+  --c-1b222c: #f3f5f7;
+  --c-1b252c: #eaf5f5;
+  --c-1c222b: #eef1f4;
+  --c-222a36: #e9edf1;
+  --c-242b36: #e3e8ee;
+  --c-46b980: #1a7f4b;
+  --c-4ca3a8: #2f8d92;
+  --c-5ac48d: #1a7f4b;
+  --c-5b9ad1: #2a65a0;
+  --c-5bb3b8: #1f7a7f;
+  --c-5db5ba: #1f7a7f;
+  --c-62a0d8: #2a65a0;
+  --c-656d76: #6e7781;
+  --c-7cc9cd: #1a6b70;
+  --c-7ea9d1: #2a65a0;
+  --c-8b949e: #59636e;
+  --c-8fd3ae: #17663e;
+  --c-98a4b3: #59636e;
+  --c-98bde0: #1f5f99;
+  --c-9ad5d8: #17656a;
+  --c-9b82d6: #6a4fb3;
+  --c-b5d3ec: #1f4f7f;
+  --c-c7d1dc: #3d444d;
+  --c-c9d1d9: #3d444d;
+  --c-c9dcf0: #1f4f7f;
+  --c-ccf2dd: #14532d;
+  --c-d5f2f4: #0f4f53;
+  --c-d8a648: #a86f00;
+  --c-e05d5d: #c62828;
+  --c-e56464: #c62828;
+  --c-e5bc69: #8a5a00;
+  --c-e6edf3: #1f2328;
+  --c-edf1f6: #1f2328;
+  --c-f08b8b: #b42318;
+  --c-f09090: #b42318;
+  --c-f0b4b4: #b42318;
+  --c-f0ca78: #8a5a00;
+  --c-f2cf7c: #8a5a00;
+  --c-f4d68c: #8a5a00;
+  --c-f59b9b: #b42318;
+  --c-f6f9fc: #1f2328;
+  --c-ffd4d4: #9f1d1d;
+  --c-ffd6d6: #9f1d1d;
+  --c-ffe066: #7a5c00;
 }
 
 @layer base {
@@ -34,8 +178,8 @@
   body {
     margin: 0;
     padding: 0;
-    background-color: #0f1318;
-    color: #e6edf3;
+    background-color: var(--c-0f1318);
+    color: var(--c-e6edf3);
     font-family: var(--font-sans);
     font-size: 15px;
     line-height: 1.55;
@@ -49,16 +193,16 @@
   }
 
   body.tv {
-    background-color: #0d1117;
+    background-color: var(--c-0d1117);
   }
 
   a {
-    color: #5bb3b8;
+    color: var(--c-5bb3b8);
     text-underline-offset: 3px;
   }
 
   a:hover {
-    color: #7cc9cd;
+    color: var(--c-7cc9cd);
   }
 
   button,
@@ -73,7 +217,7 @@
   textarea:focus-visible,
   button:focus-visible,
   a:focus-visible {
-    outline: 2px solid #4ca3a8;
+    outline: 2px solid var(--c-4ca3a8);
     outline-offset: 2px;
   }
 }
@@ -110,10 +254,10 @@
 
 @keyframes callFlash {
   from {
-    background-color: #161b22;
+    background-color: var(--c-161b22);
   }
   to {
-    background-color: #172a23;
+    background-color: var(--c-172a23);
   }
 }
 
@@ -126,15 +270,15 @@
 }
 
 .animate-call-flash {
-  border-color: #46b980 !important;
+  border-color: var(--c-46b980) !important;
   box-shadow: 0 0 0 2px rgba(70, 185, 128, 0.3), 0 12px 32px rgba(0, 0, 0, 0.4);
   animation: callFlash 0.75s ease-in-out 6 alternate;
 }
 
 /* Pipeline SVG node states — restrained dark-slate craft */
 .pipe-node rect {
-  fill: #1b212a;
-  stroke: rgba(255, 255, 255, 0.11);
+  fill: var(--c-1b212a);
+  stroke: color-mix(in srgb, var(--c-ov) 11%, transparent);
   stroke-width: 1.25;
   transition: fill 0.25s ease, stroke 0.25s ease;
 }
@@ -142,39 +286,39 @@
   text-anchor: middle;
   font-size: 12.5px;
   font-weight: 600;
-  fill: #e6edf3;
+  fill: var(--c-e6edf3);
 }
 .pipe-node text.sub {
   font-weight: 500;
   font-size: 11px;
-  fill: #8b949e;
+  fill: var(--c-8b949e);
 }
 .pipe-node text.lat {
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-size: 10.5px;
   font-weight: 500;
-  fill: #656d76;
+  fill: var(--c-656d76);
 }
 .pipe-node.pass rect {
   fill: rgba(70, 185, 128, 0.12);
-  stroke: #46b980;
+  stroke: var(--c-46b980);
 }
 .pipe-node.pass text.lat {
-  fill: #46b980;
+  fill: var(--c-46b980);
 }
 .pipe-node.async rect {
   fill: rgba(216, 166, 72, 0.12);
-  stroke: #d8a648;
+  stroke: var(--c-d8a648);
 }
 .pipe-node.async text.lat {
-  fill: #d8a648;
+  fill: var(--c-d8a648);
 }
 .pipe-node.block rect {
   fill: rgba(224, 93, 93, 0.16);
-  stroke: #e05d5d;
+  stroke: var(--c-e05d5d);
 }
 .pipe-node.block text {
-  fill: #ffd6d6;
+  fill: var(--c-ffd6d6);
 }
 .pipe-node.pulse rect {
   animation: pipePulse 0.75s ease-out 2;
@@ -184,22 +328,22 @@
 .vaani-input {
   width: 100%;
   padding: 8px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid color-mix(in srgb, var(--c-ov) 12%, transparent);
   border-radius: 8px;
-  background: #12171e;
-  color: #e6edf3;
+  background: var(--c-12171e);
+  color: var(--c-e6edf3);
   font-size: 0.9rem;
   transition: border-color 0.15s, background-color 0.15s;
 }
 .vaani-input::placeholder {
-  color: #656d76;
+  color: var(--c-656d76);
 }
 .vaani-input:hover {
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: color-mix(in srgb, var(--c-ov) 20%, transparent);
 }
 .vaani-input:focus {
-  border-color: #4ca3a8;
-  background: #0f1318;
+  border-color: var(--c-4ca3a8);
+  background: var(--c-0f1318);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -9,22 +9,24 @@ import { useWebSocket } from "../hooks/useWebSocket";
 import { api, loadConfig } from "../services/api";
 import type { FeatureFlags, WebOtpResponse, WebSubmitResponse } from "../types/api";
 
-const GENDER_OPTIONS: Array<{ value: string; labelHi: string; labelEn: string }> = [
-  { value: "F", labelHi: "महिला", labelEn: "Female" },
-  { value: "M", labelHi: "पुरुष", labelEn: "Male" },
-  { value: "O", labelHi: "अन्य", labelEn: "Other" },
+import { opdName, useI18n, wayfinding } from "../i18n";
+const GENDER_OPTIONS: Array<{ value: string; labelEn: string }> = [
+  { value: "F", labelEn: "Female" },
+  { value: "M", labelEn: "Male" },
+  { value: "O", labelEn: "Other" },
 ];
 
-const DURATION_OPTIONS: Array<{ value: string; labelHi: string; labelEn: string }> = [
-  { value: "today", labelHi: "आज से", labelEn: "Since today" },
-  { value: "2_3_days", labelHi: "2–3 दिन से", labelEn: "2–3 days" },
-  { value: "week_plus", labelHi: "1 हफ्ते से ज़्यादा", labelEn: "Over a week" },
+const DURATION_OPTIONS: Array<{ value: string; labelEn: string }> = [
+  { value: "today", labelEn: "Since today" },
+  { value: "2_3_days", labelEn: "2–3 days" },
+  { value: "week_plus", labelEn: "More than a week" },
 ];
 
 type WebStep = "phone" | "book" | "success";
 
 export default function WebBookingPage() {
-  usePageMeta("OPD Booking for Family", undefined, "en");
+  const { t, lang } = useI18n();
+  usePageMeta("OPD Booking for Family");
   useWebSocket("web");
 
   const [features, setFeatures] = useState<FeatureFlags>({});
@@ -61,7 +63,6 @@ export default function WebBookingPage() {
     const digits = phone.replace(/\D/g, "");
     if (digits.length < 10) {
       setPhoneErr({
-        hi: "कृपया 10 अंकों का सही मोबाइल नंबर लिखें।",
         en: "Please enter a valid 10-digit Indian mobile number.",
       });
       return;
@@ -106,7 +107,6 @@ export default function WebBookingPage() {
 
     if (!/^\d{4}$/.test(trimmedOtp)) {
       setBookErr({
-        hi: "कृपया 4 अंकों का ओटीपी लिखें।",
         en: "Please enter the 4-digit OTP.",
       });
       otpInputRef.current?.focus();
@@ -114,7 +114,6 @@ export default function WebBookingPage() {
     }
     if (!trimmedName) {
       setBookErr({
-        hi: "कृपया मरीज़ का नाम लिखें।",
         en: "Please enter the patient's name.",
       });
       nameInputRef.current?.focus();
@@ -122,14 +121,12 @@ export default function WebBookingPage() {
     }
     if (!age.trim() || !Number.isFinite(parsedAge) || parsedAge < 0 || parsedAge > 120) {
       setBookErr({
-        hi: "कृपया सही उम्र (0 से 120 साल) लिखें।",
         en: "Please enter a valid age (0–120 years).",
       });
       return;
     }
     if (trimmedComplaint.length < 2) {
       setBookErr({
-        hi: "कृपया मरीज़ की तकलीफ़ लिखें।",
         en: "Please describe the patient's problem.",
       });
       return;
@@ -163,13 +160,11 @@ export default function WebBookingPage() {
       const err = e as { code?: string; message?: string };
       if (err.code === "daily_limit") {
         setBookErr({
-          hi: "आज इस मोबाइल नंबर से इस OPD में बुकिंग पहले ही हो चुकी है।",
           en: "Daily limit reached: only 1 online booking per phone number per OPD per day.",
         });
       } else if (err.code === "invalid_otp") {
         setBookErr({
-          hi: "ओटीपी सही नहीं है या समय समाप्त हो गया है।",
-          en: `OTP problem: ${err.message}`,
+          en: "The OTP is wrong or has expired.",
         });
       } else {
         setBookErr({ en: err.message || "Could not complete booking" });
@@ -215,37 +210,37 @@ export default function WebBookingPage() {
           <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-[1.1fr_1fr] md:gap-10">
             <div className="flex flex-col gap-5">
               <div className="flex flex-col gap-2.5">
-                <h1 className="text-[clamp(1.6rem,3.2vw,2.1rem)] font-semibold leading-tight tracking-[-0.02em] text-[#e6edf3]">
-                  OPD booking for a family member
+                <h1 className="text-[clamp(1.6rem,3.2vw,2.1rem)] font-semibold leading-tight tracking-[-0.02em] text-(--c-e6edf3)">
+                  {t("OPD booking for a family member")}
                 </h1>
-                <p className="text-[16px] leading-[1.7] text-[#c9d1d9]">
-                  परिवार के सदस्य के लिए घर बैठे OPD बुकिंग करें।
+                <p className="text-[16px] leading-[1.7] text-(--c-c9d1d9)">
+                  {t("Book an OPD visit for a family member from home.")}
                 </p>
-                <p className="text-[13.5px] leading-relaxed text-[#8b949e]">
-                  Text-only pre-booking. No personal medical history is ever displayed on this page.
+                <p className="text-[13.5px] leading-relaxed text-(--c-8b949e)">
+                  {t("Text-only pre-booking. No personal medical history is ever displayed on this page.")}
                 </p>
               </div>
 
-              <ol className="m-0 flex list-none flex-col gap-2.5 border-t border-white/[0.07] p-0 pt-4 text-[13.5px] text-[#8b949e]">
+              <ol className="m-0 flex list-none flex-col gap-2.5 border-t border-(--c-ov)/[0.07] p-0 pt-4 text-[13.5px] text-(--c-8b949e)">
                 <li className="flex items-baseline gap-2.5">
-                  <span className="font-mono text-[12px] text-[#5bb3b8]">01</span>
-                  <span>Verify mobile number via 4-digit OTP (1 booking / phone / OPD / day)</span>
+                  <span className="font-mono text-[12px] text-(--c-5bb3b8)">01</span>
+                  <span>{t("Verify mobile number via 4-digit OTP (1 booking / phone / OPD / day)")}</span>
                 </li>
                 <li className="flex items-baseline gap-2.5">
-                  <span className="font-mono text-[12px] text-[#5bb3b8]">02</span>
-                  <span>Enter patient details &amp; problem in Hindi or English</span>
+                  <span className="font-mono text-[12px] text-(--c-5bb3b8)">02</span>
+                  <span>{t("Enter patient details & problem in Hindi or English")}</span>
                 </li>
                 <li className="flex items-baseline gap-2.5">
-                  <span className="font-mono text-[12px] text-[#5bb3b8]">03</span>
-                  <span>Receive reference slip, room directions &amp; live queue link</span>
+                  <span className="font-mono text-[12px] text-(--c-5bb3b8)">03</span>
+                  <span>{t("Receive reference slip, room directions & live queue link")}</span>
                 </li>
               </ol>
 
               {/* Calm life-safety callout */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e05d5d]/25 border-l-2 border-l-[#e05d5d] bg-[#e05d5d]/[0.07] px-4 py-3 text-[13px] text-[#f0b4b4]">
-                <span>Chest pain, breathing trouble, fainting, or heavy bleeding?</span>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--c-e05d5d)/25 border-l-2 border-l-(--c-e05d5d) bg-(--c-e05d5d)/[0.07] px-4 py-3 text-[13px] text-(--c-f0b4b4)">
+                <span>{t("Chest pain, breathing trouble, fainting, or heavy bleeding?")}</span>
                 <a href="tel:108" className="font-semibold text-white no-underline hover:underline">
-                  Dial 108 →
+                  {t("Dial 108")} →
                 </a>
               </div>
             </div>
@@ -254,17 +249,17 @@ export default function WebBookingPage() {
               onSubmit={handleOtpSubmit}
               noValidate
               data-testid="web-phone-form"
-              className="flex flex-col gap-5 rounded-2xl border border-white/[0.08] bg-[#161b22] p-6 sm:p-7"
+              className="flex flex-col gap-5 rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) p-6 sm:p-7"
             >
               <div className="flex flex-col gap-1.5">
-                <span className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.08em] text-[#5bb3b8]">
-                  Step 1 of 2
+                <span className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.08em] text-(--c-5bb3b8)">
+                  {t("Step 1 of 2")}
                 </span>
-                <h2 className="text-[18px] font-semibold text-[#e6edf3]">फ़ोन सत्यापन · Mobile verification</h2>
+                <h2 className="text-[18px] font-semibold text-(--c-e6edf3)">{t("Mobile verification")}</h2>
               </div>
 
               <div className="flex flex-col gap-2">
-                <label htmlFor="phone" className="text-[13.5px] font-medium text-[#c9d1d9]">
+                <label htmlFor="phone" className="text-[13.5px] font-medium text-(--c-c9d1d9)">
                   10-digit Indian mobile number
                 </label>
                 <input
@@ -288,12 +283,9 @@ export default function WebBookingPage() {
               {phoneErr && (
                 <div
                   role="alert"
-                  className="flex flex-col gap-1.5 rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3.5 py-2.5 text-[#f09090]"
+                  className="flex flex-col gap-1.5 rounded-lg border border-(--c-e05d5d)/30 bg-(--c-e05d5d)/10 px-3.5 py-2.5 text-(--c-f09090)"
                 >
-                  {phoneErr.hi && (
-                    <span className="text-[14px] font-medium leading-[1.6]">{phoneErr.hi}</span>
-                  )}
-                  <span className="text-[13px]">{phoneErr.en}</span>
+                  <span className="text-[14px] font-medium leading-[1.6]">{t(phoneErr.en)}</span>
                 </div>
               )}
 
@@ -306,7 +298,7 @@ export default function WebBookingPage() {
                   data-testid="web-otp-btn"
                   className="min-w-[180px]"
                 >
-                  {otpLoading ? "Sending…" : "Send OTP / ओटीपी भेजें →"}
+                  {otpLoading ? t("Sending…") : `${t("Send OTP")} →`}
                 </Button>
               </div>
             </form>
@@ -319,31 +311,31 @@ export default function WebBookingPage() {
             {/* Slim step header + verified phone summary */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-baseline gap-2.5">
-                <span className="font-mono text-[12px] text-[#5bb3b8]">2/2</span>
-                <h1 className="text-[20px] font-semibold text-[#e6edf3]">मरीज़ की जानकारी</h1>
-                <span className="text-[13.5px] text-[#656d76]">Patient details</span>
+                <span className="font-mono text-[12px] text-(--c-5bb3b8)">2/2</span>
+                <h1 className="text-[20px] font-semibold text-(--c-e6edf3)">{t("Patient details")}</h1>
+                <span className="text-[13.5px] text-(--c-656d76)">{t("Patient details")}</span>
               </div>
 
-              <div className="flex items-center gap-3 text-[13px] text-[#8b949e]">
-                <span className="font-mono text-[#c9d1d9]">{phone}</span>
+              <div className="flex items-center gap-3 text-[13px] text-(--c-8b949e)">
+                <span className="font-mono text-(--c-c9d1d9)">{phone}</span>
                 <button
                   type="button"
                   onClick={() => {
                     setStep("phone");
                     setBookErr(null);
                   }}
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-[#5bb3b8] hover:underline"
+                  className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-(--c-5bb3b8) hover:underline"
                 >
                   Change
                 </button>
-                <span className="text-white/15">·</span>
+                <span className="text-(--c-ov)/15">·</span>
                 <button
                   type="button"
                   disabled={otpLoading}
                   onClick={() => void requestOtp()}
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-[#8b949e] hover:text-[#e6edf3] disabled:opacity-40"
+                  className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-(--c-8b949e) hover:text-(--c-e6edf3) disabled:opacity-40"
                 >
-                  Resend OTP
+                  {t("Resend OTP")}
                 </button>
               </div>
             </div>
@@ -352,10 +344,10 @@ export default function WebBookingPage() {
               onSubmit={handleBookSubmit}
               noValidate
               data-testid="web-book-form"
-              className="flex flex-col gap-5 rounded-2xl border border-white/[0.08] bg-[#161b22] p-6"
+              className="flex flex-col gap-5 rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) p-6"
             >
               {otpBanner && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#d8a648]/25 bg-[#d8a648]/[0.08] px-4 py-3 text-[13px] text-[#e5bc69]">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--c-d8a648)/25 bg-(--c-d8a648)/[0.08] px-4 py-3 text-[13px] text-(--c-e5bc69)">
                   <span data-testid="otp-banner">{otpBanner}</span>
                   {lastDemoOtp && (
                     <button
@@ -365,7 +357,7 @@ export default function WebBookingPage() {
                         if (bookErr) setBookErr(null);
                         nameInputRef.current?.focus();
                       }}
-                      className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-semibold text-[#f4d68c] underline"
+                      className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-semibold text-(--c-f4d68c) underline"
                     >
                       Auto-fill
                     </button>
@@ -376,8 +368,8 @@ export default function WebBookingPage() {
               {/* Row 1: Compact 4-digit OTP + Patient Name */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-[140px_1fr]">
                 <div>
-                  <label htmlFor="otp" className="mb-1.5 block text-[13px] font-medium text-[#c9d1d9]">
-                    4-digit OTP <span className="text-[#e05d5d]">*</span>
+                  <label htmlFor="otp" className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">
+                    4-digit OTP <span className="text-(--c-e05d5d)">*</span>
                   </label>
                   <input
                     ref={otpInputRef}
@@ -398,8 +390,8 @@ export default function WebBookingPage() {
                 </div>
 
                 <div>
-                  <label htmlFor="name" className="mb-1.5 block text-[13px] font-medium text-[#c9d1d9]">
-                    Patient name · मरीज़ का नाम <span className="text-[#e05d5d]">*</span>
+                  <label htmlFor="name" className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">
+                    {t("Patient name")} <span className="text-(--c-e05d5d)">*</span>
                   </label>
                   <input
                     ref={nameInputRef}
@@ -408,7 +400,7 @@ export default function WebBookingPage() {
                     maxLength={80}
                     required
                     data-testid="web-name"
-                    placeholder="e.g. Sunita Devi"
+                    placeholder={t("e.g. Sunita Devi")}
                     value={name}
                     onChange={(e) => {
                       setName(e.target.value);
@@ -422,8 +414,8 @@ export default function WebBookingPage() {
               {/* Row 2: Compact Age + Tactile Gender selector */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-[110px_1fr]">
                 <div>
-                  <label htmlFor="age" className="mb-1.5 block text-[13px] font-medium text-[#c9d1d9]">
-                    Age · उम्र <span className="text-[#e05d5d]">*</span>
+                  <label htmlFor="age" className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">
+                    {t("Age")} <span className="text-(--c-e05d5d)">*</span>
                   </label>
                   <input
                     id="age"
@@ -443,8 +435,8 @@ export default function WebBookingPage() {
                 </div>
 
                 <div>
-                  <span className="mb-1.5 block text-[13px] font-medium text-[#c9d1d9]">
-                    Gender · लिंग <span className="font-normal text-[#656d76]">(optional)</span>
+                  <span className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">
+                    {t("Gender")} <span className="font-normal text-(--c-656d76)">{t("(optional)")}</span>
                   </span>
                   <div className="grid grid-cols-3 gap-2">
                     {GENDER_OPTIONS.map((g) => {
@@ -457,12 +449,11 @@ export default function WebBookingPage() {
                           onClick={() => setGender(active ? "" : g.value)}
                           className={`flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border text-[13px] font-medium transition ${
                             active
-                              ? "border-[#4ca3a8] bg-[#4ca3a8]/15 text-[#e6edf3]"
-                              : "border-white/[0.08] bg-[#12171e] text-[#8b949e] hover:border-white/[0.16] hover:text-[#e6edf3]"
+                              ? "border-(--c-4ca3a8) bg-(--c-4ca3a8)/15 text-(--c-e6edf3)"
+                              : "border-(--c-ov)/[0.08] bg-(--c-12171e) text-(--c-8b949e) hover:border-(--c-ov)/[0.16] hover:text-(--c-e6edf3)"
                           }`}
                         >
-                          <span>{g.labelEn}</span>
-                          <span className="hidden text-[11.5px] opacity-75 sm:inline">{g.labelHi}</span>
+                          <span>{t(g.labelEn)}</span>
                         </button>
                       );
                     })}
@@ -472,15 +463,15 @@ export default function WebBookingPage() {
 
               {/* Row 3: Complaint */}
               <div>
-                <label htmlFor="complaint" className="mb-1.5 block text-[13px] font-medium text-[#c9d1d9]">
-                  What is the problem? · तकलीफ़ हिंदी या English में लिखें <span className="text-[#e05d5d]">*</span>
+                <label htmlFor="complaint" className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">
+                  {t("What is the problem? Write in any language")} <span className="text-(--c-e05d5d)">*</span>
                 </label>
                 <textarea
                   id="complaint"
                   maxLength={1000}
                   required
                   data-testid="web-complaint"
-                  placeholder="e.g. Mother has had knee pain for 3 days / माँ को 3 दिन से घुटने में दर्द है"
+                  placeholder={t("e.g. Mother has had knee pain for 3 days")}
                   value={complaint}
                   onChange={(e) => {
                     setComplaint(e.target.value);
@@ -492,8 +483,8 @@ export default function WebBookingPage() {
 
               {/* Row 4: Tactile Duration pills (no unnecessary dropdown!) */}
               <div>
-                <span className="mb-1.5 block text-[13px] font-medium text-[#c9d1d9]">
-                  Since when? · कब से? <span className="font-normal text-[#656d76]">(optional)</span>
+                <span className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">
+                  {t("Since when?")} <span className="font-normal text-(--c-656d76)">{t("(optional)")}</span>
                 </span>
                 <div className="grid grid-cols-3 gap-2.5">
                   {DURATION_OPTIONS.map((d) => {
@@ -506,12 +497,11 @@ export default function WebBookingPage() {
                         onClick={() => setDuration(active ? "" : d.value)}
                         className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border px-3 py-2.5 text-center transition ${
                           active
-                            ? "border-[#4ca3a8] bg-[#4ca3a8]/15 text-[#e6edf3]"
-                            : "border-white/[0.08] bg-[#12171e] text-[#8b949e] hover:border-white/[0.16] hover:text-[#e6edf3]"
+                            ? "border-(--c-4ca3a8) bg-(--c-4ca3a8)/15 text-(--c-e6edf3)"
+                            : "border-(--c-ov)/[0.08] bg-(--c-12171e) text-(--c-8b949e) hover:border-(--c-ov)/[0.16] hover:text-(--c-e6edf3)"
                         }`}
                       >
-                        <span className="text-[13.5px] font-semibold leading-snug">{d.labelHi}</span>
-                        <span className="text-[11.5px] opacity-80">{d.labelEn}</span>
+                        <span className="text-[13.5px] font-semibold leading-snug">{t(d.labelEn)}</span>
                       </button>
                     );
                   })}
@@ -522,17 +512,14 @@ export default function WebBookingPage() {
                 <div
                   role="alert"
                   data-testid="web-error"
-                  className="flex flex-col gap-1.5 rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-4 py-3 text-[#f09090]"
+                  className="flex flex-col gap-1.5 rounded-lg border border-(--c-e05d5d)/30 bg-(--c-e05d5d)/10 px-4 py-3 text-(--c-f09090)"
                 >
-                  {bookErr.hi && (
-                    <span className="text-[14px] font-medium leading-[1.6]">{bookErr.hi}</span>
-                  )}
-                  <span className="text-[13px]">{bookErr.en}</span>
+                  <span className="text-[14px] font-medium leading-[1.6]">{t(bookErr.en)}</span>
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.07] pt-4">
-                <p className="max-w-[320px] text-[12px] leading-relaxed text-[#656d76]">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-(--c-ov)/[0.07] pt-4">
+                <p className="max-w-[320px] text-[12px] leading-relaxed text-(--c-656d76)">
                   Check in at the registration counter before the cutoff time; unchecked bookings lapse.
                 </p>
                 <Button
@@ -543,7 +530,7 @@ export default function WebBookingPage() {
                   data-testid="web-submit"
                   className="min-w-[190px]"
                 >
-                  {bookLoading ? "Booking…" : "Book OPD Slot / बुकिंग करें →"}
+                  {bookLoading ? t("Booking…") : `${t("Book OPD slot")} →`}
                 </Button>
               </div>
             </form>
@@ -555,12 +542,12 @@ export default function WebBookingPage() {
           <section
             data-testid="web-success"
             style={{ borderTopColor: ticketColor }}
-            className="mx-auto grid w-full max-w-[740px] grid-cols-1 items-center gap-6 rounded-2xl border border-t-4 border-white/[0.08] bg-[#161b22] p-6 sm:p-8 md:grid-cols-[1.2fr_240px]"
+            className="mx-auto grid w-full max-w-[740px] grid-cols-1 items-center gap-6 rounded-2xl border border-t-4 border-(--c-ov)/[0.08] bg-(--c-161b22) p-6 sm:p-8 md:grid-cols-[1.2fr_240px]"
           >
             <div className="flex flex-col gap-5">
-              <div className="inline-flex items-center gap-2 text-[13.5px] font-medium text-[#5ac48d]">
-                <span className="h-2 w-2 rounded-full bg-[#46b980]" />
-                <span>Pre-Booked · Check in at Counter</span>
+              <div className="inline-flex items-center gap-2 text-[13.5px] font-medium text-(--c-5ac48d)">
+                <span className="h-2 w-2 rounded-full bg-(--c-46b980)" />
+                <span>{t("Pre-Booked · Check in at Counter")}</span>
               </div>
 
               <div
@@ -572,43 +559,43 @@ export default function WebBookingPage() {
               </div>
 
               <div className="flex flex-col gap-2">
-                <div className="text-[20px] font-semibold leading-snug text-[#e6edf3]">
-                  {success.opd.name_hi}
+                <div className="text-[20px] font-semibold leading-snug text-(--c-e6edf3)">
+                  {opdName(success.opd, lang, t)}
                 </div>
-                <div className="text-[14.5px] text-[#8b949e]">{success.opd.name_en}</div>
+                {lang !== "en" && <div className="text-[14.5px] text-(--c-8b949e)">{success.opd.name_en}</div>}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#12171e] px-4 py-3 text-[14.5px] font-medium text-[#e6edf3]">
+              <div className="flex flex-wrap items-center gap-2 rounded-xl bg-(--c-12171e) px-4 py-3 text-[14.5px] font-medium text-(--c-e6edf3)">
                 <OpdDot code={success.opd.code} />
                 <span>
-                  कमरा / Room {success.opd.room_number} — {success.opd.wayfinding_hi}
+                  {t("Room {room}", { room: success.opd.room_number })} — {wayfinding(success.opd.wayfinding_hi, lang, t)}
                 </span>
               </div>
 
-              <p className="text-[13.5px] leading-relaxed text-[#8b949e]">
+              <p className="text-[13.5px] leading-relaxed text-(--c-8b949e)">
                 Check in at the counter before{" "}
-                <strong className="font-mono text-[#e6edf3]">
+                <strong className="font-mono text-(--c-e6edf3)">
                   {String(success.checkin_cutoff_at).slice(11, 16)}
                 </strong>{" "}
                 today. {success.checkin_note}
               </p>
             </div>
 
-            <div className="flex flex-col items-center gap-4 border-t border-white/[0.07] pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+            <div className="flex flex-col items-center gap-4 border-t border-(--c-ov)/[0.07] pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-6">
               <img
                 src={success.qr_svg}
-                alt="QR code for the queue tracker"
+                alt={t("QR code for the queue tracker")}
                 className="block h-[180px] w-[180px] rounded-xl bg-white p-2.5"
               />
               <a
                 href={success.track_url}
                 data-testid="web-track-link"
-                className="inline-flex h-11 w-full items-center justify-center rounded-[10px] bg-[#4ca3a8] px-4 text-[14.5px] font-semibold text-[#081315] no-underline transition hover:bg-[#5bb3b8] hover:text-[#081315]"
+                className="inline-flex h-11 w-full items-center justify-center rounded-[10px] bg-(--c-4ca3a8) px-4 text-[14.5px] font-semibold text-(--c-081315) no-underline transition hover:bg-(--c-5bb3b8) hover:text-(--c-081315)"
               >
-                Open Live Queue Tracker →
+                {t("Open Live Queue Tracker")} →
               </a>
               <Button variant="ghost" size="small" onClick={handleReset} className="w-full">
-                Book for someone else
+                {t("Book for someone else")}
               </Button>
             </div>
           </section>
@@ -617,27 +604,27 @@ export default function WebBookingPage() {
 
       <EmergencyOverlay visible={blocked108} testId="web-108">
         <h1 className="text-[clamp(1.85rem,5.5vw,2.8rem)] font-bold tracking-tight text-white">
-          Emergency Detected
+          {t("Emergency Detected")}
         </h1>
         <div className="flex max-w-[680px] flex-col gap-4">
-          <p className="text-[clamp(1.1rem,3vw,1.35rem)] leading-[1.7] text-[#fff2f2]">
-            यह इमरजेंसी हो सकती है। कृपया तुरंत 108 डायल करें या नज़दीकी अस्पताल के इमरजेंसी वार्ड जाएँ।
+          <p className="text-[clamp(1.1rem,3vw,1.35rem)] leading-[1.7] text-(--c-fff2f2)">
+            {t("This may be an emergency. Please dial 108 now or go to the nearest hospital emergency ward.")}
           </p>
-          <p className="text-[clamp(0.98rem,2.5vw,1.2rem)] leading-relaxed text-[#fff2f2]/90">
-            Dial 108 or go to the nearest Hospital Emergency Ward immediately. No OPD booking was created.
+          <p className="text-[clamp(0.98rem,2.5vw,1.2rem)] leading-relaxed text-(--c-fff2f2)/90">
+            {t("Dial 108 or go to the nearest Hospital Emergency Ward immediately. No OPD booking was created.")}
           </p>
         </div>
         <a
           href="tel:108"
           data-testid="tel-108"
-          className="inline-flex h-14 items-center justify-center rounded-xl bg-white px-7 text-[18px] font-bold text-[#8c1616] no-underline shadow-[0_8px_24px_rgba(0,0,0,0.3)]"
+          className="inline-flex h-14 items-center justify-center rounded-xl bg-white px-7 text-[18px] font-bold text-(--c-8c1616) no-underline shadow-[0_8px_24px_rgba(0,0,0,0.3)]"
         >
-          Call 108 Now
+          {t("Call 108 Now")}
         </a>
         <button
           type="button"
           onClick={handleCloseBlock}
-          className="inline-flex h-10 cursor-pointer items-center justify-center rounded-lg border border-white/40 bg-white/10 px-4 text-[14px] font-medium text-white"
+          className="inline-flex h-10 cursor-pointer items-center justify-center rounded-lg border border-(--c-ov)/40 bg-(--c-ov)/10 px-4 text-[14px] font-medium text-white"
         >
           Close &amp; Start Over
         </button>

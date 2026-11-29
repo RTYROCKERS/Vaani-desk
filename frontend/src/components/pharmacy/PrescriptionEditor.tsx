@@ -4,6 +4,7 @@ import { useToast } from "../../context/ToastContext";
 import { api } from "../../services/api";
 import type { PharmacyRecord } from "../../types/api";
 import { errText } from "../../utils/format";
+import { useT } from "../../i18n";
 
 interface Row {
   medicine_name: string;
@@ -33,6 +34,7 @@ export function PrescriptionEditor({
   defaultDoctor?: string;
   onSaved: (r: PharmacyRecord) => void;
 }) {
+  const t = useT();
   const toast = useToast();
   const locked = Boolean(record?.locked);
   const [doctor, setDoctor] = useState(defaultDoctor);
@@ -69,8 +71,8 @@ export function PrescriptionEditor({
         quantity: Math.max(1, parseInt(r.quantity, 10) || 1),
         doctor_notes: r.doctor_notes.trim(),
       }));
-    if (!doctor.trim()) return toast("Enter the prescribing doctor's name", "bad");
-    if (!items.length) return toast("Add at least one medicine", "bad");
+    if (!doctor.trim()) return toast(t("Enter the prescribing doctor's name"), "bad");
+    if (!items.length) return toast(t("Add at least one medicine"), "bad");
     setSaving(true);
     try {
       const r = await api<PharmacyRecord>(`/api/${endpoint}/token/${tokenId}/prescription`, {
@@ -78,7 +80,7 @@ export function PrescriptionEditor({
         json: { doctor_name: doctor.trim(), items },
       });
       onSaved(r);
-      toast("Prescription saved — sent to the medicine counter", "ok");
+      toast(t("Prescription saved — sent to the medicine counter"), "ok");
     } catch (e) {
       toast(errText(e), "bad");
     } finally {
@@ -90,7 +92,7 @@ export function PrescriptionEditor({
   return (
     <div data-testid="rx-editor" className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="min-w-[220px] flex-1 text-[12.5px] text-[#8b949e]">
+        <label className="min-w-[220px] flex-1 text-[12.5px] text-(--c-8b949e)">
           Doctor
           <input
             data-testid="rx-doctor"
@@ -98,35 +100,35 @@ export function PrescriptionEditor({
             value={doctor}
             disabled={locked}
             maxLength={100}
-            placeholder="Dr. …"
+            placeholder={t("Dr. …")}
             onChange={(e) => setDoctor(e.target.value)}
           />
         </label>
         {record && record.status !== "NONE" && (
-          <span className="rounded-full border border-white/[0.1] px-3 py-1 text-[12px] text-[#c9d1d9]">
+          <span className="rounded-full border border-(--c-ov)/[0.1] px-3 py-1 text-[12px] text-(--c-c9d1d9)">
             {record.status === "PENDING" ? "At medicine counter" : record.status.replaceAll("_", " ").toLowerCase()}
           </span>
         )}
       </div>
       <div className="space-y-2">
         {rows.map((r, i) => (
-          <div key={i} className="grid grid-cols-2 gap-2 rounded-lg border border-white/[0.06] bg-[#12171e] p-2.5 sm:grid-cols-[2fr_1fr_1fr_1fr_80px_auto]">
-            <input data-testid={`rx-name-${i}`} className={`${input} col-span-2 sm:col-span-1`} placeholder="Medicine" value={r.medicine_name} disabled={locked} maxLength={120} onChange={(e) => set(i, "medicine_name", e.target.value)} />
-            <input className={input} placeholder="Dose (1 tab)" value={r.dosage} disabled={locked} maxLength={80} onChange={(e) => set(i, "dosage", e.target.value)} />
-            <input className={input} placeholder="How often (TDS)" value={r.frequency} disabled={locked} maxLength={80} onChange={(e) => set(i, "frequency", e.target.value)} />
-            <input className={input} placeholder="Days (5 days)" value={r.duration} disabled={locked} maxLength={80} onChange={(e) => set(i, "duration", e.target.value)} />
-            <input data-testid={`rx-qty-${i}`} className={input} type="number" min={1} placeholder="Qty" value={r.quantity} disabled={locked} onChange={(e) => set(i, "quantity", e.target.value)} />
+          <div key={i} className="grid grid-cols-2 gap-2 rounded-lg border border-(--c-ov)/[0.06] bg-(--c-12171e) p-2.5 sm:grid-cols-[2fr_1fr_1fr_1fr_80px_auto]">
+            <input data-testid={`rx-name-${i}`} className={`${input} col-span-2 sm:col-span-1`} placeholder={t("Medicine")} value={r.medicine_name} disabled={locked} maxLength={120} onChange={(e) => set(i, "medicine_name", e.target.value)} />
+            <input className={input} placeholder={t("Dose (1 tab)")} value={r.dosage} disabled={locked} maxLength={80} onChange={(e) => set(i, "dosage", e.target.value)} />
+            <input className={input} placeholder={t("How often (TDS)")} value={r.frequency} disabled={locked} maxLength={80} onChange={(e) => set(i, "frequency", e.target.value)} />
+            <input className={input} placeholder={t("Days (5 days)")} value={r.duration} disabled={locked} maxLength={80} onChange={(e) => set(i, "duration", e.target.value)} />
+            <input data-testid={`rx-qty-${i}`} className={input} type="number" min={1} placeholder={t("Qty")} value={r.quantity} disabled={locked} onChange={(e) => set(i, "quantity", e.target.value)} />
             {!locked && (
               <button
                 type="button"
-                aria-label="Remove medicine"
-                className="cursor-pointer rounded-md border border-white/[0.08] bg-transparent px-2 text-[#8b949e] hover:text-[#e05d5d]"
+                aria-label={t("Remove medicine")}
+                className="cursor-pointer rounded-md border border-(--c-ov)/[0.08] bg-transparent px-2 text-(--c-8b949e) hover:text-(--c-e05d5d)"
                 onClick={() => setRows((rs) => (rs.length > 1 ? rs.filter((_, j) => j !== i) : [blank()]))}
               >
                 ✕
               </button>
             )}
-            <input className={`${input} col-span-2 sm:col-span-6`} placeholder="Notes (after food…)" value={r.doctor_notes} disabled={locked} maxLength={500} onChange={(e) => set(i, "doctor_notes", e.target.value)} />
+            <input className={`${input} col-span-2 sm:col-span-6`} placeholder={t("Notes (after food…)")} value={r.doctor_notes} disabled={locked} maxLength={500} onChange={(e) => set(i, "doctor_notes", e.target.value)} />
           </div>
         ))}
       </div>
@@ -140,7 +142,7 @@ export function PrescriptionEditor({
           </Button>
         </div>
       ) : (
-        <p className="text-[12.5px] text-[#8b949e]">Locked — the medicine counter has started dispensing.</p>
+        <p className="text-[12.5px] text-(--c-8b949e)">{t("Locked — the medicine counter has started dispensing.")}</p>
       )}
     </div>
   );

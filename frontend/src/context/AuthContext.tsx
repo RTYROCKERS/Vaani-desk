@@ -3,6 +3,7 @@ import { api, getPin, loadConfig, setPin } from "../services/api";
 import type { PublicConfig } from "../types/api";
 import { Modal } from "../components/common/Modal";
 
+import { useT } from "../i18n";
 interface AuthContextValue {
   hasPin: boolean;
   ensureStaff: (cfg?: PublicConfig | null) => Promise<boolean>;
@@ -12,6 +13,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const t = useT();
   const [hasPin, setHasPin] = useState<boolean>(() => Boolean(getPin()));
   const [showPinModal, setShowPinModal] = useState(false);
   const [showLockedModal, setShowLockedModal] = useState(false);
@@ -108,17 +110,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       {children}
 
       {showLockedModal && (
-        <Modal title="Staff screens locked" onClose={() => setShowLockedModal(false)}>
-          <p className="text-[#edf1f6]">
-            This server runs in production without STAFF_PIN, so staff screens are locked (fail-closed). Set
-            STAFF_PIN on the server.
+        <Modal title={t("Staff screens locked")} onClose={() => setShowLockedModal(false)}>
+          <p className="text-(--c-edf1f6)">
+            {t("This server runs in production without STAFF_PIN, so staff screens are locked (fail-closed). Set")}
+            {t("STAFF_PIN on the server.")}
           </p>
         </Modal>
       )}
 
       {showPinModal && (
         <Modal
-          title="Staff login"
+          title={t("Staff login")}
           onClose={() => {
             setShowPinModal(false);
             pendingPromiseRef.current = null;
@@ -127,17 +129,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         >
           <form onSubmit={handlePinSubmit} className="space-y-3">
             {pinError ? (
-              <p className="rounded-lg border border-[rgba(229,100,100,0.34)] bg-[rgba(229,100,100,0.14)] px-3 py-2.5 text-[0.9rem] font-semibold text-[#f59b9b]">
+              <p className="rounded-lg border border-[rgba(229,100,100,0.34)] bg-[rgba(229,100,100,0.14)] px-3 py-2.5 text-[0.9rem] font-semibold text-(--c-f59b9b)">
                 {pinError}
               </p>
             ) : (
-              <p className="text-[0.84rem] text-[#98a4b3]">
-                Enter the staff PIN. It stays only in this browser tab (sessionStorage).
+              <p className="text-[0.84rem] text-(--c-98a4b3)">
+                {t("Enter the staff PIN. It stays only in this browser tab (sessionStorage).")}
               </p>
             )}
             <div>
-              <label htmlFor="pin-input" className="mb-1 block text-[0.86rem] font-semibold text-[#c7d1dc]">
-                Staff PIN
+              <label htmlFor="pin-input" className="mb-1 block text-[0.86rem] font-semibold text-(--c-c7d1dc)">
+                {t("Staff PIN")}
               </label>
               <input
                 ref={inputRef}
@@ -146,8 +148,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 inputMode="numeric"
                 autoComplete="current-password"
                 data-testid="pin-input"
-                aria-label="Staff PIN"
-                placeholder="Enter staff PIN"
+                aria-label={t("Staff PIN")}
+                placeholder={t("Enter staff PIN")}
                 value={pinInput}
                 onChange={(e) => setPinInput(e.target.value)}
                 className="vaani-input"
@@ -157,9 +159,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               type="submit"
               disabled={submitting}
               data-testid="pin-submit"
-              className="inline-flex min-h-[50px] w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-[#4ca3a8] bg-[#4ca3a8] px-4 py-3 text-[1.05rem] font-bold text-[#0c1719] transition hover:border-[#5db5ba] hover:bg-[#5db5ba] disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex min-h-[50px] w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-(--c-4ca3a8) bg-(--c-4ca3a8) px-4 py-3 text-[1.05rem] font-bold text-(--c-0c1719) transition hover:border-(--c-5db5ba) hover:bg-(--c-5db5ba) disabled:cursor-not-allowed disabled:opacity-45"
             >
-              Unlock staff console
+              {t("Unlock staff console")}
             </button>
           </form>
         </Modal>

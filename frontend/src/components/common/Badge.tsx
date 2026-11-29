@@ -3,11 +3,11 @@ import React from "react";
 export type BadgeTone = "ok" | "warn" | "bad" | "info" | "grey";
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
-  ok: "bg-[#46b980]/10 text-[#5ac48d] border-[#46b980]/20",
-  warn: "bg-[#d8a648]/10 text-[#e5bc69] border-[#d8a648]/25",
-  bad: "bg-[#e05d5d]/12 text-[#f08b8b] border-[#e05d5d]/25",
-  info: "bg-[#7ea9d1]/10 text-[#98bde0] border-[#7ea9d1]/20",
-  grey: "bg-white/[0.05] text-[#8b949e] border-white/[0.08]",
+  ok: "bg-(--c-46b980)/10 text-(--c-5ac48d) border-(--c-46b980)/20",
+  warn: "bg-(--c-d8a648)/10 text-(--c-e5bc69) border-(--c-d8a648)/25",
+  bad: "bg-(--c-e05d5d)/12 text-(--c-f08b8b) border-(--c-e05d5d)/25",
+  info: "bg-(--c-7ea9d1)/10 text-(--c-98bde0) border-(--c-7ea9d1)/20",
+  grey: "bg-(--c-ov)/[0.05] text-(--c-8b949e) border-(--c-ov)/[0.08]",
 };
 
 interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {

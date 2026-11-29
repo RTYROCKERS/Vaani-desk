@@ -21,7 +21,7 @@ export default function App() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#1b2028] text-sm text-[#98a4b3]">
+        <div className="flex min-h-screen items-center justify-center bg-(--c-1b2028) text-sm text-(--c-98a4b3)">
           Loading…
         </div>
       }

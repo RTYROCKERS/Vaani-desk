@@ -286,19 +286,22 @@ export function playBlob(blob: Blob): Promise<void> {
  */
 export async function speak(
   text: string | undefined,
-  opts: { browserText?: string; lang?: string } = {}
+  opts: { browserText?: string; lang?: string; server?: boolean } = {}
 ): Promise<"server" | "browser" | "cancelled" | undefined> {
   if (!text) return;
-  const { browserText, lang = "hi-IN" } = opts;
+  // server = false: skip the AI-box voice (it only speaks Hindi) and use the device's voice for `lang`
+  const { browserText, lang = "hi-IN", server = true } = opts;
   stopSpeaking(); // one voice at a time: the newest prompt wins
   const gen = speakGen;
   const ctl = new AbortController();
   pendingTts = ctl;
   let blob: Blob | null = null;
-  try {
-    blob = await fetchTts(text, ctl.signal);
-  } catch {
-    blob = null; // network error / timeout → browser speech (unless cancelled, checked below)
+  if (server) {
+    try {
+      blob = await fetchTts(text, ctl.signal);
+    } catch {
+      blob = null; // network error / timeout → browser speech (unless cancelled, checked below)
+    }
   }
   if (gen !== speakGen) return "cancelled";
   if (pendingTts === ctl) pendingTts = null;

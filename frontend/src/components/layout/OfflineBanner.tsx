@@ -12,7 +12,7 @@ export function OfflineBanner() {
       role="alert"
       data-testid="offline-banner"
       hidden={hidden}
-      className="no-print border-b border-[#d8a648]/40 bg-[#261e0c] px-4 py-2.5 text-center text-[13.5px] font-semibold tracking-[0.02em] text-[#f2cf7c]"
+      className="no-print border-b border-(--c-d8a648)/40 bg-(--c-261e0c) px-4 py-2.5 text-center text-[13.5px] font-semibold tracking-[0.02em] text-(--c-f2cf7c)"
     >
       {BANNER_TEXT}
     </div>

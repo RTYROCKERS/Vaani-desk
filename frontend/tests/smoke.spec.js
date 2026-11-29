@@ -4,6 +4,11 @@ const { test, expect } = require("@playwright/test");
 const API = process.env.API_URL || "http://localhost:8000";
 const randPhone = () => `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
 
+// smoke tests read English text; patient pages default to Hindi, so pin English here
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(() => { try { localStorage.setItem("opd.lang", "en"); } catch (e) {} });
+});
+
 test.beforeAll(async ({ request }) => {
   // clean, unseeded state so token numbers in this run are predictable (open demo: no PIN needed)
   const r = await request.post(`${API}/api/demo/reset?seed=false`);
@@ -63,8 +68,7 @@ test("kiosk text intake → counter confirm → doctor call next → display sho
   await kiosk.getByTestId("kiosk-name").fill("Smoke Kiosk Patient");
   await kiosk.getByTestId("kiosk-age").fill("62");
   await kiosk.getByTestId("btn-demo-next").click();
-  await expect(kiosk.getByTestId("readback-text")).toContainText("उम्र 62 साल");
-  await expect(kiosk.getByTestId("readback-text")).toContainText("Age 62 years");
+  await expect(kiosk.getByTestId("readback-text")).toContainText("62 years");
   await kiosk.getByTestId("btn-submit").click();
   await expect(kiosk.getByTestId("ref-number")).toHaveText(/^#\d+$/);
   await expect(kiosk.getByTestId("done-opd")).toContainText("Orthopaedics");
@@ -147,6 +151,13 @@ test("pharmacy: doctor writes prescription → tracker shows status only → pha
   await expect(track.getByTestId("track-card")).not.toContainText("Paracetamol"); // no medicines on public page
 
   const ph = await context.newPage();
+  // a signed-in pharmacist: every /api/pharmacy/* staff call must carry the PIN (regression: PIN loop)
+  await ph.addInitScript(() => sessionStorage.setItem("opd.staffPin", "smoke-pin"));
+  const unpinned = [];
+  ph.on("request", (r) => {
+    if (r.url().includes("/api/pharmacy/") && !r.url().includes("/track/") && r.method() !== "OPTIONS"
+        && r.headers()["x-staff-pin"] !== "smoke-pin") unpinned.push(r.url());
+  });
   await ph.goto("/pharmacy");
   await ph.getByTestId("ph-token").fill(String(tok.token_number));
   await ph.getByTestId("ph-opd").selectOption("PAED");
@@ -157,8 +168,18 @@ test("pharmacy: doctor writes prescription → tracker shows status only → pha
   await ph.getByTestId("ph-confirm").click();
   await expect(ph.getByTestId("ph-status")).toHaveText("Medicines supplied");
   await expect(ph.getByTestId("ph-receipt")).toContainText("Total ₹45.00");
+  expect(unpinned).toEqual([]);
   await track.reload();
   await expect(track.getByTestId("track-pharmacy")).toContainText("Medicines supplied");
+});
+
+test("language picker and theme toggle work on a page", async ({ page }) => {
+  await page.goto("/kiosk");
+  await page.getByTestId("lang-picker").selectOption("bn");
+  await expect(page.getByTestId("btn-consent")).toContainText("হ্যাঁ");
+  const before = await page.evaluate(() => document.documentElement.dataset.theme);
+  await page.getByTestId("theme-toggle").click();
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).not.toBe(before);
 });
 
 test("/web total transfer size is lean (gzipped < 100 KB)", async ({ page }) => {
