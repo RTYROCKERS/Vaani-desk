@@ -3,14 +3,14 @@ import { BarBreakdownTable } from "../components/common/BarBreakdownTable";
 import { Button } from "../components/common/Button";
 import { OpdDot } from "../components/common/OpdDot";
 import { SvgIcon } from "../components/common/SvgIcon";
+import { PeopleTab } from "../components/admin/PeopleTab";
 import { PageShell } from "../components/layout/PageShell";
 import { CHANNEL_LABELS, RULE_SOURCE_LABELS } from "../constants/opd";
-import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { useDebouncedCallback } from "../hooks/useDebouncedCallback";
 import { useWebSocket } from "../hooks/useWebSocket";
-import { api, loadConfig } from "../services/api";
+import { api } from "../services/api";
 import type { AdminMetricsResponse } from "../types/api";
 import { errText } from "../utils/format";
 import { useT } from "../i18n";
@@ -35,9 +35,11 @@ export default function AdminPage() {
   const t = useT();
   usePageMeta("OPD Superintendent Dashboard", undefined, "en");
   const toast = useToast();
-  const { ensureStaff } = useAuth();
 
   const [ready, setReady] = useState(false);
+  const [tab, setTab] = useState<"pulse" | "people">(() =>
+    new URLSearchParams(window.location.search).get("tab") === "people" ? "people" : "pulse"
+  );
   const [metrics, setMetrics] = useState<AdminMetricsResponse | null>(null);
   const [updatedLabel, setUpdatedLabel] = useState("Loading…");
   const [purging, setPurging] = useState(false);
@@ -60,7 +62,6 @@ export default function AdminPage() {
     let active = true;
     (async () => {
       try {
-        await ensureStaff(await loadConfig());
         if (!active) return;
         setReady(true);
         void fetchMetrics();
@@ -73,7 +74,7 @@ export default function AdminPage() {
     return () => {
       active = false;
     };
-  }, [ensureStaff, fetchMetrics, toast]);
+  }, [fetchMetrics, toast]);
 
   useEffect(() => {
     if (!ready) return;
@@ -154,6 +155,33 @@ export default function AdminPage() {
           </div>
         </div>
 
+        <div role="tablist" className="flex gap-2 border-b border-(--c-ov)/[0.08]">
+          {(
+            [
+              ["pulse", "Hospital pulse"],
+              ["people", "People"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              data-testid={`admin-tab-${key}`}
+              onClick={() => setTab(key)}
+              className={`-mb-px cursor-pointer border-0 border-b-2 bg-transparent px-3 py-2.5 text-[15px] font-medium ${
+                tab === key ? "border-(--c-4ca3a8) text-(--c-e6edf3)" : "border-transparent text-(--c-8b949e)"
+              }`}
+            >
+              {t(label)}
+            </button>
+          ))}
+        </div>
+
+        {tab === "people" ? (
+          <PeopleTab />
+        ) : (
+        <>
         {/* Calm KPI Strip */}
         <section
           data-testid="kpis"
@@ -393,6 +421,8 @@ export default function AdminPage() {
             </div>
           </section>
         </div>
+        </>
+        )}
       </main>
     </PageShell>
   );

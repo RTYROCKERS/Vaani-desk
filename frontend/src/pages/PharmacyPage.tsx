@@ -3,12 +3,11 @@ import { useSearchParams } from "react-router-dom";
 import { Button } from "../components/common/Button";
 import { PageShell } from "../components/layout/PageShell";
 import { PrescriptionEditor } from "../components/pharmacy/PrescriptionEditor";
-import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { useT } from "../i18n";
-import { api, loadConfig } from "../services/api";
+import { api } from "../services/api";
 import type { DeliveryAddressInput, PharmacyRecord, RxItem } from "../types/api";
 import { errText } from "../utils/format";
 
@@ -36,7 +35,6 @@ export default function PharmacyPage() {
   const t = useT();
   usePageMeta("Medicine Counter · Pharmacy", undefined, "en");
   const toast = useToast();
-  const { ensureStaff } = useAuth();
   const [ready, setReady] = useState(false);
   useWebSocket(ready ? "pharmacy" : null);
   const [params] = useSearchParams();
@@ -56,13 +54,12 @@ export default function PharmacyPage() {
   useEffect(() => {
     (async () => {
       try {
-        await ensureStaff(await loadConfig());
         setReady(true);
       } catch (e) {
         if ((e as { message?: string })?.message !== "staff_locked") toast(`Server unreachable — ${errText(e)}`, "bad");
       }
     })();
-  }, [ensureStaff, toast]);
+  }, [toast]);
 
   const load = useCallback((r: PharmacyRecord) => {
     setRecord(r);

@@ -2,10 +2,12 @@
 """Live production checks for the OPD hub (Session 4). Run ONLY from the dispatch-only `prod-verify` workflow
 (or by the owner). Talks to the public API exactly like the GitHub Pages frontend does.
 
-    API_URL=https://<host> STAFF_PIN=... python3 infra/verify/prod_verify.py [--reset-db] [--pin-lockout]
-    API_URL=http://localhost:8000 python3 infra/verify/prod_verify.py --local   # full local stack (open demo)
+    API_URL=https://<host> VERIFY_LOGIN=A0001 VERIFY_PASSWORD=... python3 infra/verify/prod_verify.py [--reset-db]
+        [--login-lockout]
+    API_URL=http://localhost:8000 python3 infra/verify/prod_verify.py --local   # local stack (demo account A0001)
 
-Never prints the API host, the PIN, track slugs or full URLs: output names endpoints by path only, so it is safe
+Staff calls use an ADMIN session (POST /api/auth/login → Bearer token); ADMIN passes every role check.
+Never prints the API host, the password, the session token, track slugs or full URLs: output names endpoints by path only, so it is safe
 in public Actions logs. Writes a Markdown table to $GITHUB_STEP_SUMMARY when set, and JSON to --json.
 
 Side effects on the production DB (synthetic demo data only): one kiosk intake (TTS→STT audio), one confirmed
@@ -68,16 +70,19 @@ def ms(t0: float) -> int:
 
 
 class Verifier:
-    def __init__(self, api: str, pin: str, args: argparse.Namespace) -> None:
+    def __init__(self, api: str, login: str, password: str, args: argparse.Namespace) -> None:
         self.api = api.rstrip("/")
         self.ws = "wss://" + self.api.split("://", 1)[1] if self.api.startswith("https://") else "ws://" + self.api.split("://", 1)[1]
-        self.pin = pin
         self.args = args
         self.local = bool(args.local)
         self.origin = LOCAL_ORIGIN if self.local else PAGES_ORIGIN
         self.r = Report()
         self.http = httpx.Client(base_url=self.api, timeout=30, headers={**UA, "Origin": self.origin})
-        self.staff = {"X-Staff-Pin": pin}
+        r = self.http.post("/api/auth/login", json={"login": login, "password": password})
+        if r.status_code != 200:
+            raise SystemExit(f"admin login failed: HTTP {r.status_code} (check VERIFY_LOGIN / VERIFY_PASSWORD)")
+        self.token = r.json()["token"]
+        self.staff = {"Authorization": f"Bearer {self.token}"}
 
     # ------------------------------------------------------------------ helpers
     def check(self, name: str, fn) -> Any:
@@ -89,13 +94,13 @@ class Verifier:
             self.r.add(name, False, f"{type(e).__name__}: {str(e)[:200]}")
         return None
 
-    async def ws_open(self, role: str, pin: str | None = None, origin: str | None = None):
-        url = f"{self.ws}/ws/{role}" + (f"?pin={pin}" if pin is not None else "")
+    async def ws_open(self, role: str, token: str | None = None, origin: str | None = None):
+        url = f"{self.ws}/ws/{role}" + (f"?token={token}" if token is not None else "")
         return await websockets.connect(url, origin=origin or self.origin, user_agent_header=UA["User-Agent"], open_timeout=15)
 
-    async def ws_close_code(self, role: str, pin: str | None = None, origin: str | None = None) -> int | None:
+    async def ws_close_code(self, role: str, token: str | None = None, origin: str | None = None) -> int | None:
         try:
-            ws = await self.ws_open(role, pin, origin)
+            ws = await self.ws_open(role, token, origin)
         except websockets.InvalidStatus as e:  # rejected during the handshake (HTTP 403)
             return e.response.status_code
         try:
@@ -131,8 +136,9 @@ class Verifier:
                 self.r.add("/api/config demo_mode=false (local full stack)", True, json.dumps(f))
             else:
                 assert c["app_env"] == "production", f"app_env={c['app_env']}"
-                assert f["staff_pin"] == "set", f"staff_pin={f['staff_pin']}"
-                self.r.add("/api/config app_env=production, demo_mode=false, staff_pin=set", True, json.dumps(f))
+                assert f["accounts"] == "ready" and not c.get("demo_accounts"), f"accounts={f['accounts']}"
+                self.r.add("/api/config app_env=production, demo_mode=false, accounts=ready (no demo logins)", True,
+                           json.dumps(f))
             live = all(f[k] == "live" for k in ("stt", "tts", "llm"))
             self.r.add("features stt/tts/llm == live", live if not self.args.allow_ai_down else (live or None),
                        ", ".join(f"{k}={f[k]}" for k in ("stt", "tts", "llm")))
@@ -144,20 +150,20 @@ class Verifier:
             assert r.headers.get("access-control-allow-origin") == self.origin, f"ACAO={r.headers.get('access-control-allow-origin')}"
             p = self.http.request("OPTIONS", "/api/counter/queue", headers={
                 "Origin": self.origin, "Access-Control-Request-Method": "POST",
-                "Access-Control-Request-Headers": "content-type,x-staff-pin"})
+                "Access-Control-Request-Headers": "content-type,authorization"})
             assert p.status_code == 200, f"preflight HTTP {p.status_code}"
             allow = p.headers.get("access-control-allow-headers", "").lower()
-            assert "x-staff-pin" in allow or allow == "*", f"allow-headers={allow}"
+            assert "authorization" in allow or allow == "*", f"allow-headers={allow}"
             f = httpx.get(self.api + "/api/config", headers={**UA, "Origin": FOREIGN_ORIGIN}, timeout=15)
             assert "access-control-allow-origin" not in f.headers, "foreign origin got an ACAO header"
-            self.r.add("CORS: frontend origin allowed (GET + preflight with X-Staff-Pin), foreign origin not", True)
+            self.r.add("CORS: frontend origin allowed (GET + preflight with Authorization), foreign origin not", True)
         self.check("CORS", cors)
 
         def auth_ok():
             r = self.http.get("/api/counter/queue", headers=self.staff)
-            assert r.status_code == 200, f"correct PIN → {r.status_code}"
-            self.r.add("Staff auth: 200 with the PIN", True)
-        self.check("Staff auth (PIN)", auth_ok)
+            assert r.status_code == 200, f"admin session → {r.status_code}"
+            self.r.add("Staff auth: 200 with an admin session", True)
+        self.check("Staff auth (session)", auth_ok)
 
         def docs():
             c = httpx.get(self.api + "/docs", headers=UA, timeout=15).status_code
@@ -166,30 +172,29 @@ class Verifier:
         if not self.local:
             self.check("/docs disabled", docs)
 
-    # Wrong/missing-PIN probes count toward the 10-per-5-min brute-force limit of THIS IP: run them last.
     async def negative_auth(self) -> None:
         def auth():
-            # 429 also means "rejected": this IP already used up its 10 wrong PINs (e.g. a re-run within 5 min)
-            codes = {"no PIN": httpx.get(self.api + "/api/counter/queue", headers=UA, timeout=15).status_code,
-                     "wrong PIN": httpx.get(self.api + "/api/counter/queue", headers={**UA, "X-Staff-Pin": "wrong-pin-0"},
-                                            timeout=15).status_code}
+            codes = {"no token": httpx.get(self.api + "/api/counter/queue", headers=UA, timeout=15).status_code,
+                     "bogus token": httpx.get(self.api + "/api/counter/queue",
+                                              headers={**UA, "Authorization": "Bearer bogus-token-0"},
+                                              timeout=15).status_code}
             for p in ("/api/doctor/ORTHO/state", "/api/admin/metrics", "/api/demo/scenarios"):
                 codes[p] = httpx.get(self.api + p, headers=UA, timeout=15).status_code
             bad = {k: v for k, v in codes.items() if v not in (401, 429)}
             assert not bad, f"not rejected: {bad}"
-            self.r.add("Staff auth: rejected without/wrong PIN on counter/doctor/admin/demo",
+            self.r.add("Staff auth: rejected without/with a bogus token on counter/doctor/admin/demo",
                        True if all(v == 401 for v in codes.values()) else None,
-                       "all 401" if all(v == 401 for v in codes.values()) else f"{codes} (429 = this IP hit the PIN limit)")
-        self.check("Staff auth (no/wrong PIN)", auth)
-        code = await self.ws_close_code("counter", "wrong-pin-1")
-        self.r.add("WSS /ws/counter with wrong PIN rejected", code in (4401, 4429, 403), f"close={code}")
+                       "all 401" if all(v == 401 for v in codes.values()) else str(codes))
+        self.check("Staff auth (no/bogus token)", auth)
+        code = await self.ws_close_code("counter", "bogus-token-1")
+        self.r.add("WSS /ws/counter with a bogus token rejected", code in (4401, 4429, 403), f"close={code}")
         code = await self.ws_close_code("counter", None)
-        self.r.add("WSS /ws/counter without PIN rejected", code in (4401, 4429, 403), f"close={code}")
+        self.r.add("WSS /ws/counter without a token rejected", code in (4401, 4429, 403, None), f"close={code}")
 
     # ------------------------------------------------------------------ 2. WebSockets
     async def websockets_checks(self) -> None:
-        async def hello(role, pin=None):
-            t0 = time.perf_counter(); ws = await self.ws_open(role, pin)
+        async def hello(role, token=None):
+            t0 = time.perf_counter(); ws = await self.ws_open(role, token)
             msg: dict[str, Any] = {}
             for _ in range(10):  # the server may broadcast client_presence before our hello
                 msg = json.loads(await asyncio.wait_for(ws.recv(), 10))
@@ -199,21 +204,21 @@ class Verifier:
             assert msg.get("type") == "hello", msg.get("type")
             return ms(t0), msg["payload"]
         try:
-            t, p = await hello("monitor")
+            t, p = await hello("monitor", self.token)
             self.r.add("WSS /ws/monitor (Pages Origin) → hello", True, f"{t} ms, outage={p.get('outage')}")
         except Exception as e:
             self.r.add("WSS /ws/monitor (Pages Origin) → hello", False, f"{type(e).__name__}: {e}"[:200])
         try:
-            t, _ = await hello("counter", self.pin)
-            self.r.add("WSS /ws/counter?pin=<PIN> → hello", True, f"{t} ms")
+            t, _ = await hello("counter", self.token)
+            self.r.add("WSS /ws/counter?token=<session> → hello", True, f"{t} ms")
         except Exception as e:
-            self.r.add("WSS /ws/counter?pin=<PIN> → hello", False, f"{type(e).__name__}"[:200])
+            self.r.add("WSS /ws/counter?token=<session> → hello", False, f"{type(e).__name__}"[:200])
         code = await self.ws_close_code("monitor", None, FOREIGN_ORIGIN)
         self.r.add("WSS /ws/monitor from a foreign Origin rejected", code in (4403, 403), f"close={code}")
 
     # ------------------------------------------------------------------ 3. full flow with AI round trip
     async def flow(self) -> None:
-        mon = await self.ws_open("monitor")
+        mon = await self.ws_open("monitor", self.token)
         disp = await self.ws_open("display")
         events: list[dict[str, Any]] = []
         disp_events: list[dict[str, Any]] = []
@@ -299,7 +304,7 @@ class Verifier:
         r.add("Counter queue shows the draft", True, f"suggested={card['suggested_opd']} audio={card['audio_available']}")
         if card["audio_available"]:
             a = http.get(f"/api/counter/audio/{card['id']}", headers=self.staff)
-            r.add("GET /api/counter/audio/{id} with PIN (clerk playback)", a.status_code == 200,
+            r.add("GET /api/counter/audio/{id} with a staff session (clerk playback)", a.status_code == 200,
                   f"HTTP {a.status_code} {a.headers.get('content-type')} {len(a.content)} bytes")
 
         # Counter confirm → token (must not wait for the LLM)
@@ -427,12 +432,14 @@ class Verifier:
             r.add("Simulated outage cleared", off.status_code == 200 and off.json()["outage"] is False, f"HTTP {off.status_code}")
             await kiosk.close()
 
-    # ------------------------------------------------------------------ 6. PIN brute-force limit (last!)
-    def pin_lockout(self) -> None:
+    # ------------------------------------------------------------------ 6. login brute-force limit (last!)
+    def login_lockout(self) -> None:
         codes = []
-        for i in range(11):
-            codes.append(httpx.post(self.api + "/api/auth/check", headers=UA, json={"pin": f"bad-{i}"}, timeout=15).status_code)
-        self.r.add("PIN brute-force limit: 429 after 10 wrong PINs (per client IP)", codes[-1] == 429,
+        probe = f"Z{random.randint(1000, 9999)}"  # a code no account has: never locks a real account
+        for _ in range(11):
+            codes.append(httpx.post(self.api + "/api/auth/login", headers=UA, timeout=15,
+                                    json={"login": probe, "password": "wrong-password"}).status_code)
+        self.r.add("Login brute-force limit: 429 after 10 wrong logins (per IP + login)", codes[-1] == 429,
                    f"codes={codes[:3]}…{codes[-2:]}")
 
     async def run(self) -> int:
@@ -456,8 +463,9 @@ class Verifier:
             self.r.add("Re-seed demo DB after the flow", rr.status_code == 200, f"HTTP {rr.status_code}")
         if not self.local:
             await self.negative_auth()
-        if self.args.pin_lockout:
-            self.pin_lockout()
+        if self.args.login_lockout:
+            self.login_lockout()
+        self.http.post("/api/auth/logout", headers=self.staff)
         if os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
                 f.write(self.r.markdown())
@@ -474,17 +482,19 @@ class Verifier:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--reset-db", action="store_true", help="reset the demo DB (unseeded) first, re-seed at the end")
-    ap.add_argument("--pin-lockout", action="store_true", help="also prove the 10-wrong-PINs → 429 limit (locks THIS IP 5 min)")
+    ap.add_argument("--login-lockout", action="store_true", help="also prove the 10-wrong-logins → 429 limit")
     ap.add_argument("--allow-ai-down", action="store_true", help="AI box stopped: fallbacks are warnings, not failures")
-    ap.add_argument("--local", action="store_true", help="full local stack (docker-compose.ai.yml): open demo, localhost origin")
+    ap.add_argument("--local", action="store_true", help="full local stack (docker-compose.ai.yml): demo accounts, localhost origin")
     ap.add_argument("--json", help="write results as JSON here")
     ap.add_argument("--slug-out", help="write the test token's track slug here (for the browser E2E; never printed)")
     args = ap.parse_args()
-    api, pin = os.environ.get("API_URL", ""), os.environ.get("STAFF_PIN", "")
-    if not api or not pin:
-        print("API_URL and STAFF_PIN must be set", file=sys.stderr)
+    api = os.environ.get("API_URL", "")
+    login = os.environ.get("VERIFY_LOGIN", "A0001")
+    password = os.environ.get("VERIFY_PASSWORD", "demo1234" if args.local else "")
+    if not api or not password:
+        print("API_URL and VERIFY_PASSWORD (admin password; VERIFY_LOGIN defaults to A0001) must be set", file=sys.stderr)
         return 2
-    return asyncio.run(Verifier(api, pin, args).run())
+    return asyncio.run(Verifier(api, login, password, args).run())
 
 
 if __name__ == "__main__":

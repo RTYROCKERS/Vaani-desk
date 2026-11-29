@@ -11,7 +11,6 @@ import {
 } from "../components/control/LivePipelineSvg";
 import { SplitFrameDrawer } from "../components/control/SplitFrameDrawer";
 import { PageShell } from "../components/layout/PageShell";
-import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { useDebouncedCallback } from "../hooks/useDebouncedCallback";
@@ -182,7 +181,6 @@ export default function ControlCentrePage() {
   const t = useT();
   usePageMeta("OPD Hub — Control Centre", undefined, "en");
   const toast = useToast();
-  const { ensureStaff } = useAuth();
 
   const [cfg, setCfg] = useState<PublicConfig | null>(null);
   const [cfgError, setCfgError] = useState("");
@@ -373,7 +371,6 @@ export default function ControlCentrePage() {
 
   const staffCall = async (fn: () => Promise<void>) => {
     try {
-      await ensureStaff(cfgRef.current);
       if (!scenariosLoadedRef.current) {
         await loadScenarios();
         refreshSnapshots();

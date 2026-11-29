@@ -2,14 +2,15 @@ name: prod-verify
 
 # Live end-to-end checks against PRODUCTION (Actions → prod-verify → Run workflow). Never runs on push/PR.
 # 1. api:     infra/verify/prod_verify.py — healthz/readyz, /api/config features, CORS, staff 401, WSS monitor /
-#             counter?pin / bad PIN / foreign Origin, TTS→STT round trip, kiosk → counter → doctor → display,
+#             counter?token / bogus token / foreign Origin, TTS→STT round trip, kiosk → counter → doctor → display,
 #             LLM brief latency, tracker, web booking + 108, simulated outage (turned off again). Latencies in the
 #             job summary.
 # 2. browser: Playwright (frontend/tests/playwright.prod.config.js) on the GitHub Pages site with the live API.
-# 3. pin-limit (optional): 11 wrong PINs from this runner → 429; then a different runner checks the right PIN
-#             still works (rate limit is per client IP via X-Forwarded-For, not global).
+# 3. login-limit (optional): 11 wrong logins for a made-up account code → 429 (per IP + login, so no real
+#             account is locked).
 # Writes synthetic demo records (names "Prod Verify…"/"Prod E2E…"); call-next drains the ORTHO queue up to our
-# token. Run before a demo, or tick reset_db. Secrets: STAFF_PIN. Variable: API_PUBLIC_URL. Host is masked.
+# token. Run before a demo, or tick reset_db. Secrets: VERIFY_PASSWORD (an ADMIN account's password;
+# variable VERIFY_LOGIN, default A0001). Variable: API_PUBLIC_URL. Host is masked.
 on:
   workflow_dispatch:
     inputs:
@@ -25,8 +26,8 @@ on:
         description: "Run the Playwright E2E against GitHub Pages"
         type: boolean
         default: true
-      pin_limit:
-        description: "Prove the 10-wrong-PIN → 429 limit (locks only this runner's IP for 5 min)"
+      login_limit:
+        description: "Prove the 10-wrong-logins → 429 limit (made-up account code, locks nothing real)"
         type: boolean
         default: true
 
@@ -62,7 +63,8 @@ jobs:
       - run: pip install httpx==0.28.1 websockets==15.0.1
       - name: Live API / WSS / AI checks
         env:
-          STAFF_PIN: ${{ secrets.STAFF_PIN }}
+          VERIFY_LOGIN: ${{ vars.VERIFY_LOGIN || 'A0001' }}
+          VERIFY_PASSWORD: ${{ secrets.VERIFY_PASSWORD }}
         run: |
           args=(--json prod-verify.json)
           [ "${{ inputs.reset_db }}" = true ] && args+=(--reset-db)
@@ -99,7 +101,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Playwright E2E on GitHub Pages + live API
         env:
-          STAFF_PIN: ${{ secrets.STAFF_PIN }}
+          VERIFY_LOGIN: ${{ vars.VERIFY_LOGIN || 'A0001' }}
+          VERIFY_PASSWORD: ${{ secrets.VERIFY_PASSWORD }}
           BASE_URL: ${{ env.PAGES_BASE_URL }}/
           ALLOW_AI_DOWN: ${{ inputs.allow_ai_down }}
         run: npx playwright test -c playwright.prod.config.js --trace off
@@ -110,45 +113,22 @@ jobs:
           path: frontend/tests/playwright-report-prod
           retention-days: 7
 
-  pin-limit:
+  login-limit:
     needs: [api, browser]
-    if: always() && inputs.pin_limit
+    if: always() && inputs.login_limit
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: 11 wrong PINs → 429 (this runner's IP only)
+      - name: 11 wrong logins → 429 (one made-up account code from this runner's IP only)
         run: |
           set -euo pipefail
           h="${API_URL#https://}"; echo "::add-mask::${h%/}"
-          codes=""
+          probe="Z$(( RANDOM % 9000 + 1000 ))"; codes=""
           for i in $(seq 1 11); do
             c="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' \
-                 --data "{\"pin\":\"wrong-$i\"}" "$API_URL/api/auth/check")"
+                 --data "{\"login\":\"$probe\",\"password\":\"wrong-$i\"}" "$API_URL/api/auth/login")"
             codes="$codes $c"
           done
           echo "codes:$codes"
-          [ "${codes##* }" = 429 ] || { echo "::error::expected 429 after 10 wrong PINs"; exit 1; }
-          echo "| PIN brute-force limit | PASS | 11th wrong PIN → 429 |" >> "$GITHUB_STEP_SUMMARY"
-
-  pin-after-limit:
-    needs: pin-limit
-    runs-on: ubuntu-24.04
-    environment: production
-    timeout-minutes: 5
-    steps:
-      - name: Correct PIN from another runner still works (limit is per client IP)
-        env:
-          STAFF_PIN: ${{ secrets.STAFF_PIN }}
-        run: |
-          set -euo pipefail
-          h="${API_URL#https://}"; echo "::add-mask::${h%/}"
-          body="$(python3 -c 'import json,os; print(json.dumps({"pin": os.environ["STAFF_PIN"]}))')"
-          c="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' --data "$body" "$API_URL/api/auth/check")"
-          echo "correct PIN → $c"
-          if [ "$c" = 200 ]; then
-            echo "| PIN limit is per client IP | PASS | other runner: 200 |" >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$c" = 429 ]; then
-            echo "::warning::429 from a second runner: either both runners share an egress IP, or Caddy's X-Forwarded-For is not trusted (FORWARDED_ALLOW_IPS) and the limit is global. Staff are locked out for 5 minutes."
-          else
-            echo "::error::correct PIN returned $c"; exit 1
-          fi
+          [ "${codes##* }" = 429 ] || { echo "::error::expected 429 after 10 wrong logins"; exit 1; }
+          echo "| Login brute-force limit | PASS | 11th wrong login → 429 |" >> "$GITHUB_STEP_SUMMARY"

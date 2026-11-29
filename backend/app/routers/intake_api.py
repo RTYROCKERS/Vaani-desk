@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 
 from .. import flows
 from ..models import CallDtmf, KioskSubmit, KioskUnderstand, OtpRequest, WebSubmit
-from .deps import client_ip, get_hub, not_in_outage, rate_limit
+from .deps import client_ip, get_hub, not_in_outage, optional_user, rate_limit
 
 router = APIRouter(prefix="/api", dependencies=[Depends(not_in_outage)])
 
@@ -60,5 +60,8 @@ async def web_otp(body: OtpRequest, request: Request):
 
 
 @router.post("/web/submit", dependencies=[Depends(rate_limit("web-submit", 20, 600))])
-async def web_submit(body: WebSubmit, request: Request):
-    return await flows.web_submit(get_hub(request), body)
+async def web_submit(body: WebSubmit, request: Request, user: dict | None = Depends(optional_user)):
+    """A logged-in patient (CLIENT) books for their household without a fresh OTP: the phone was verified at
+    registration. The booking is linked to the account (My visits)."""
+    client = user if user and user["role"] == "CLIENT" else None
+    return await flows.web_submit(get_hub(request), body, client=client)

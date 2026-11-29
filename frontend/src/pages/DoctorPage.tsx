@@ -58,8 +58,10 @@ export default function DoctorPage() {
   const t = useT();
   usePageMeta("OPD Doctor / Door Attendant", undefined, "en");
   const toast = useToast();
-  const { ensureStaff } = useAuth();
   const [searchParams] = useSearchParams();
+  const { user } = useAuth();
+  // a doctor works their own department; only an admin may switch between OPDs
+  const ownOpd = user?.role === "DOCTOR" ? user.opd_code : null;
 
   const [ready, setReady] = useState(false);
   const [opds, setOpds] = useState<OpdInfo[]>([]);
@@ -104,7 +106,6 @@ export default function DoctorPage() {
     (async () => {
       try {
         const c = await loadConfig();
-        await ensureStaff(c);
         if (!active) return;
         const opdList = c.opds || [];
         setOpds(opdList);
@@ -117,6 +118,7 @@ export default function DoctorPage() {
         }
         const q = searchParams.get("opd");
         const initial =
+          ownOpd ||
           [q, saved].find((v) => v && opdList.some((o) => o.code === v)) ||
           opdList[0]?.code ||
           "MED";
@@ -133,7 +135,7 @@ export default function DoctorPage() {
     return () => {
       active = false;
     };
-  }, [ensureStaff, fetchState, searchParams, toast]);
+  }, [fetchState, searchParams, toast, ownOpd]);
 
   useWebSocket(
     "doctor",
@@ -242,6 +244,14 @@ export default function DoctorPage() {
         <div className="flex flex-wrap items-center gap-4 rounded-xl border border-(--c-ov)/[0.08] bg-(--c-161b22) px-4 py-3">
           <div className="flex items-center gap-2.5">
             <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: col }} />
+            {ownOpd ? (
+              <span data-testid="doctor-opd" data-value={selectedOpd} className="text-[14.5px] font-semibold text-(--c-e6edf3)">
+                {(() => {
+                  const o = opds.find((x) => x.code === selectedOpd);
+                  return o ? `${o.code} — ${t(o.name_en)} · ${t("Room {room}", { room: o.room_number })}` : selectedOpd;
+                })()}
+              </span>
+            ) : (
             <select
               aria-label={t("OPD")}
               data-testid="doctor-opd"
@@ -265,6 +275,7 @@ export default function DoctorPage() {
                 </option>
               ))}
             </select>
+            )}
           </div>
 
           <div

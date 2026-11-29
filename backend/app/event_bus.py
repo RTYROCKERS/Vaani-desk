@@ -16,8 +16,17 @@ from .models import Event
 
 log = logging.getLogger("opd.bus")
 
-ROLES = ("monitor", "counter", "doctor", "pharmacy", "display", "track", "kiosk", "call", "web", "admin")
-STAFF_ROLES = frozenset({"counter", "doctor", "pharmacy", "admin"})
+ROLES = ("monitor", "counter", "doctor", "pharmacy", "emergency", "display", "track", "kiosk", "call", "web", "admin")
+STAFF_ROLES = frozenset({"counter", "doctor", "pharmacy", "emergency", "admin", "monitor"})
+# Which account may open each staff channel: (user roles, desk). ADMIN may open every channel.
+WS_ACCESS: dict[str, tuple[tuple[str, ...], str | None]] = {
+    "counter": (("STAFF",), "COUNTER"),
+    "pharmacy": (("STAFF",), "PHARMACY"),
+    "emergency": (("STAFF",), "EMERGENCY"),
+    "doctor": (("DOCTOR",), None),
+    "admin": (("ADMIN",), None),
+    "monitor": (("ADMIN",), None),
+}
 ALL = frozenset(ROLES)
 
 ROUTING: dict[str, frozenset[str]] = {

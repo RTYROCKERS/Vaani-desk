@@ -1,173 +1,99 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, getPin, loadConfig, setPin } from "../services/api";
-import type { PublicConfig } from "../types/api";
-import { Modal } from "../components/common/Modal";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { api, getToken, setToken } from "../services/api";
+import type { AuthResponse, User } from "../types/api";
+import { appUrl } from "../utils/base";
+import { homeFor } from "../utils/roles";
 
-import { useT } from "../i18n";
+/**
+ * Session login (replaces the old shared staff PIN). The token lives in localStorage and is sent as
+ * `Authorization: Bearer …` by services/api.ts; a 401 from any staff API sends the user back to /login.
+ */
 interface AuthContextValue {
-  hasPin: boolean;
-  ensureStaff: (cfg?: PublicConfig | null) => Promise<boolean>;
-  signOut: () => void;
+  user: User | null;
+  /** false until the stored token has been checked with /api/auth/me */
+  ready: boolean;
+  signIn: (res: AuthResponse) => void;
+  signOut: () => Promise<void>;
+  refresh: () => Promise<void>;
+  home: string;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const t = useT();
-  const [hasPin, setHasPin] = useState<boolean>(() => Boolean(getPin()));
-  const [showPinModal, setShowPinModal] = useState(false);
-  const [showLockedModal, setShowLockedModal] = useState(false);
-  const [pinInput, setPinInput] = useState("");
-  const [pinError, setPinError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [ready, setReady] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
 
-  const resolverRef = useRef<((ok: boolean) => void) | null>(null);
-  const pendingPromiseRef = useRef<Promise<boolean> | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  const promptPin = useCallback((): Promise<boolean> => {
-    if (pendingPromiseRef.current) return pendingPromiseRef.current;
-    setPinInput("");
-    setPinError("");
-    setShowPinModal(true);
-    window.setTimeout(() => inputRef.current?.focus(), 50);
-
-    const p = new Promise<boolean>((resolve) => {
-      resolverRef.current = resolve;
-    });
-    pendingPromiseRef.current = p;
-    return p;
+  const refresh = useCallback(async () => {
+    if (!getToken()) {
+      setUser(null);
+      return;
+    }
+    try {
+      setUser(await api<User>("/api/auth/me"));
+    } catch (e: unknown) {
+      if ((e as { status?: number })?.status === 401) {
+        setToken("");
+        setUser(null);
+      }
+      /* offline: keep whatever we had */
+    }
   }, []);
 
   useEffect(() => {
-    let debounceTimer: number | null = null;
+    refresh().finally(() => setReady(true));
+  }, [refresh]);
+
+  // expired / revoked session → back to the login screen, then return to this page
+  useEffect(() => {
     const onAuthRequired = () => {
-      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(() => {
-        setPin("");
-        setHasPin(false);
-        promptPin().then(() => {
-          window.location.reload();
-        });
-      }, 200);
+      // a request still in flight while the user signs out: nothing to do, they are already signed out
+      if (!getToken()) return;
+      setToken("");
+      setUser(null);
+      const here = location.pathname + location.search;
+      if (!["/login", "/register", "/forgot"].includes(location.pathname)) {
+        navigate(`/login?next=${encodeURIComponent(here)}`, { replace: true });
+      }
     };
     window.addEventListener("opd:auth-required", onAuthRequired);
-    return () => {
-      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-      window.removeEventListener("opd:auth-required", onAuthRequired);
+    return () => window.removeEventListener("opd:auth-required", onAuthRequired);
+  }, [location.pathname, location.search, navigate]);
+
+  // another tab signed in / out
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "opd.session") void refresh();
     };
-  }, [promptPin]);
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [refresh]);
 
-  const ensureStaff = useCallback(
-    async (cfgArg?: PublicConfig | null): Promise<boolean> => {
-      const cfg = cfgArg || (await loadConfig());
-      const mode = cfg.features?.staff_pin;
-      if (mode === "not_set_locked") {
-        setShowLockedModal(true);
-        throw new Error("staff_locked");
-      }
-      if (mode !== "set") return true;
-      if (getPin()) {
-        setHasPin(true);
-        return true;
-      }
-      await promptPin();
-      setHasPin(Boolean(getPin()));
-      return true;
-    },
-    [promptPin]
-  );
-
-  const signOut = useCallback(() => {
-    setPin("");
-    setHasPin(false);
-    window.location.reload();
+  const signIn = useCallback((res: AuthResponse) => {
+    setToken(res.token);
+    setUser(res.user);
   }, []);
 
-  const handlePinSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
+  const signOut = useCallback(async () => {
     try {
-      await api("/api/auth/check", { method: "POST", json: { pin: pinInput } });
-      setPin(pinInput);
-      setHasPin(true);
-      setShowPinModal(false);
-      setPinError("");
-      pendingPromiseRef.current = null;
-      resolverRef.current?.(true);
-      resolverRef.current = null;
-    } catch (err: unknown) {
-      const status = (err as { status?: number })?.status;
-      setPinError(status === 429 ? "Too many wrong PINs — wait 5 minutes." : "Wrong PIN — try again.");
-      inputRef.current?.select();
-    } finally {
-      setSubmitting(false);
+      await api("/api/auth/logout", { method: "POST" });
+    } catch {
+      /* offline: still forget the token here */
     }
-  };
+    // a full page load: drops this screen's live sockets and state, and no role guard can bounce us to /login
+    setToken("");
+    window.location.assign(appUrl("/"));
+  }, [navigate]);
 
-  return (
-    <AuthContext.Provider value={{ hasPin, ensureStaff, signOut }}>
-      {children}
 
-      {showLockedModal && (
-        <Modal title={t("Staff screens locked")} onClose={() => setShowLockedModal(false)}>
-          <p className="text-(--c-edf1f6)">
-            {t("This server runs in production without STAFF_PIN, so staff screens are locked (fail-closed). Set")}
-            {t("STAFF_PIN on the server.")}
-          </p>
-        </Modal>
-      )}
-
-      {showPinModal && (
-        <Modal
-          title={t("Staff login")}
-          onClose={() => {
-            setShowPinModal(false);
-            pendingPromiseRef.current = null;
-            resolverRef.current = null;
-          }}
-        >
-          <form onSubmit={handlePinSubmit} className="space-y-3">
-            {pinError ? (
-              <p className="rounded-lg border border-[rgba(229,100,100,0.34)] bg-[rgba(229,100,100,0.14)] px-3 py-2.5 text-[0.9rem] font-semibold text-(--c-f59b9b)">
-                {pinError}
-              </p>
-            ) : (
-              <p className="text-[0.84rem] text-(--c-98a4b3)">
-                {t("Enter the staff PIN. It stays only in this browser tab (sessionStorage).")}
-              </p>
-            )}
-            <div>
-              <label htmlFor="pin-input" className="mb-1 block text-[0.86rem] font-semibold text-(--c-c7d1dc)">
-                {t("Staff PIN")}
-              </label>
-              <input
-                ref={inputRef}
-                id="pin-input"
-                type="password"
-                inputMode="numeric"
-                autoComplete="current-password"
-                data-testid="pin-input"
-                aria-label={t("Staff PIN")}
-                placeholder={t("Enter staff PIN")}
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value)}
-                className="vaani-input"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={submitting}
-              data-testid="pin-submit"
-              className="inline-flex min-h-[50px] w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-(--c-4ca3a8) bg-(--c-4ca3a8) px-4 py-3 text-[1.05rem] font-bold text-(--c-0c1719) transition hover:border-(--c-5db5ba) hover:bg-(--c-5db5ba) disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {t("Unlock staff console")}
-            </button>
-          </form>
-        </Modal>
-      )}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({ user, ready, signIn, signOut, refresh, home: homeFor(user) }),
+    [user, ready, signIn, signOut, refresh]
   );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

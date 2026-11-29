@@ -7,7 +7,6 @@ import { IntakeCard, type IntakeDraftEdit } from "../components/counter/IntakeCa
 import { PaperBackfillModal } from "../components/counter/PaperBackfillModal";
 import { TokenSlipModal } from "../components/counter/TokenSlipModal";
 import { PageShell } from "../components/layout/PageShell";
-import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { useDebouncedCallback } from "../hooks/useDebouncedCallback";
@@ -30,7 +29,6 @@ export default function CounterPage() {
   const t = useT();
   usePageMeta("OPD Registration Counter", undefined, "en");
   const toast = useToast();
-  const { ensureStaff } = useAuth();
 
   const [ready, setReady] = useState(false);
   const [opds, setOpds] = useState<OpdInfo[]>([]);
@@ -76,7 +74,6 @@ export default function CounterPage() {
         const c = await loadConfig();
         if (!active) return;
         setOpds(c.opds || []);
-        await ensureStaff(c);
         if (!active) return;
         setReady(true);
         void fetchQueue();
@@ -88,7 +85,7 @@ export default function CounterPage() {
     return () => {
       active = false;
     };
-  }, [ensureStaff, fetchQueue, toast]);
+  }, [fetchQueue, toast]);
 
   useWebSocket(
     "counter",

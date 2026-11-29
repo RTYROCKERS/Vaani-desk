@@ -8,6 +8,7 @@ export type WsRole =
   | "counter"
   | "doctor"
   | "pharmacy"
+  | "emergency"
   | "display"
   | "track"
   | "admin";
@@ -28,7 +29,7 @@ export interface FeatureFlags {
   tts?: string;
   llm?: string;
   sms_otp?: string;
-  staff_pin?: "set" | "not_set_open_demo" | "not_set_locked" | string;
+  accounts?: "demo_accounts" | "ready" | "no_admin" | string;
   telephony?: string;
   [key: string]: string | undefined;
 }
@@ -39,8 +40,9 @@ export interface PublicConfig {
   ai_configured: boolean;
   features: FeatureFlags;
   app_env: string;
-  staff_auth: boolean;
   demo_otp_visible: boolean;
+  /** demo logins (only outside production) */
+  demo_accounts?: Array<{ code: string; label: string; password: string }> | null;
   hospital_name_hi: string;
   retention_days: number;
   opds: OpdInfo[];
@@ -499,4 +501,47 @@ export interface TrackPharmacy {
   payment_status: "PENDING" | "PAID" | "COD";
   amount_due: number | null;
   delivery_requested: boolean;
+}
+
+// ------------------------------------------------------------------ accounts
+
+export type UserRole = "CLIENT" | "DOCTOR" | "STAFF" | "ADMIN";
+export type Desk = "COUNTER" | "PHARMACY" | "EMERGENCY";
+
+export interface FamilyMember {
+  id: number;
+  name: string;
+  age: number | null;
+  gender: string | null;
+}
+
+export interface User {
+  id: number;
+  user_code: string;
+  role: UserRole;
+  name: string;
+  phone: string | null;
+  opd_code: string | null;
+  desks: Desk[];
+  on_call: boolean;
+  active: boolean;
+  created_at?: string;
+  last_login_at?: string | null;
+  family?: FamilyMember[];
+}
+
+export interface AuthResponse {
+  user: User;
+  token: string;
+  expires_in_s: number;
+}
+
+export interface Visit {
+  ref_code: string;
+  patient_name: string | null;
+  opd_code: string | null;
+  service_date: string;
+  stage: string;
+  token_number: number | null;
+  track_slug: string | null;
 }

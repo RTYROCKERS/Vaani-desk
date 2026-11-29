@@ -2,7 +2,7 @@ name: deploy-backend
 
 # Deploys backend + Caddy to the backend EC2 box over SSH. Order for a full rollout: deploy-ai → deploy-backend →
 # frontend-pages (called as the `pages` job below after a successful deploy on main).
-# Secrets: SECRETKEY, STAFF_PIN. Variables: BACKEND_HOST, AI_PRIVATE_IP, EC2_USER, API_PUBLIC_URL
+# Secrets: SECRETKEY, ADMIN_INITIAL_PASSWORD (first admin A0001; optional ADMIN_INITIAL_PHONE). Variables: BACKEND_HOST, AI_PRIVATE_IP, EC2_USER, API_PUBLIC_URL
 # (optional: BACKEND_SSH_FINGERPRINT, AI_SSH_FINGERPRINT, PAGES_BASE_URL). Nothing host- or secret-specific is in
 # the repo. The Pages origin/base URL is derived from THIS repository (https://<owner>.github.io/<repo>), so a fork or
 # moved copy works unchanged; set the variable PAGES_BASE_URL only for a custom Pages domain.
@@ -40,16 +40,20 @@ jobs:
         id: pre
         env:
           HAS_KEY: ${{ secrets.SECRETKEY != '' }}
-          STAFF_PIN: ${{ secrets.STAFF_PIN }}
+          ADMIN_INITIAL_PASSWORD: ${{ secrets.ADMIN_INITIAL_PASSWORD }}
         run: |
           set -euo pipefail
           for v in BACKEND_HOST AI_PRIVATE_IP EC2_USER API_PUBLIC_URL; do
             [ -n "${!v:-}" ] || { echo "::error::Actions variable $v is not set (Settings → Secrets and variables → Actions → Variables)"; exit 1; }
           done
           [ "$HAS_KEY" = true ] || { echo "::error::secret SECRETKEY is not set"; exit 1; }
-          [ -n "$STAFF_PIN" ] || { echo "::error::secret STAFF_PIN is not set — production staff screens would be locked"; exit 1; }
-          [ "${#STAFF_PIN}" -ge 4 ] || { echo "::error::STAFF_PIN must be at least 4 characters"; exit 1; }
-          case "$STAFF_PIN" in *[[:space:]]*|*\'*|*\"*|*\$*|*\\*) echo "::error::STAFF_PIN must not contain whitespace, quotes, \$ or backslash"; exit 1;; esac
+          # ADMIN_INITIAL_PASSWORD only creates A0001 when no admin exists yet; later deploys ignore it.
+          if [ -n "${ADMIN_INITIAL_PASSWORD:-}" ]; then
+            [ "${#ADMIN_INITIAL_PASSWORD}" -ge 8 ] || { echo "::error::ADMIN_INITIAL_PASSWORD must be at least 8 characters"; exit 1; }
+            case "$ADMIN_INITIAL_PASSWORD" in *[[:space:]]*|*\'*|*\"*|*\$*|*\\*) echo "::error::ADMIN_INITIAL_PASSWORD must not contain whitespace, quotes, \$ or backslash"; exit 1;; esac
+          else
+            echo "::warning::secret ADMIN_INITIAL_PASSWORD is not set — fine once A0001 exists; a fresh server would have no admin"
+          fi
           echo "::add-mask::$BACKEND_HOST"; echo "::add-mask::$AI_PRIVATE_IP"
           printf '%s' "$AI_PRIVATE_IP" | grep -Eq '^(10|172|192)\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$' \
             || { echo "::error::AI_PRIVATE_IP must be a private IPv4 address"; exit 1; }
@@ -88,7 +92,8 @@ jobs:
 
       - name: Write /opt/vaani/backend.env + deploy.env (umask 077, never echoed)
         env:
-          STAFF_PIN: ${{ secrets.STAFF_PIN }}
+          ADMIN_INITIAL_PASSWORD: ${{ secrets.ADMIN_INITIAL_PASSWORD }}
+          ADMIN_INITIAL_PHONE: ${{ secrets.ADMIN_INITIAL_PHONE }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
           WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
@@ -98,7 +103,8 @@ jobs:
         run: |
           set -euo pipefail
           {
-            printf 'STAFF_PIN=%s\n' "$STAFF_PIN"
+            if [ -n "${ADMIN_INITIAL_PASSWORD:-}" ]; then printf 'ADMIN_INITIAL_PASSWORD=%s\n' "$ADMIN_INITIAL_PASSWORD"; fi
+            if [ -n "${ADMIN_INITIAL_PHONE:-}" ]; then printf 'ADMIN_INITIAL_PHONE=%s\n' "$ADMIN_INITIAL_PHONE"; fi
             printf 'AI_BASE_URL=http://%s:9000\n' "$AI_PRIVATE_IP"
             # optional cloud STT; unset secret => Groq disabled, AI-box Whisper only (if-form keeps set -e/pipefail happy)
             if [ -n "${GROQ_API_KEY:-}" ]; then printf 'GROQ_API_KEY=%s\n' "$GROQ_API_KEY"; fi
@@ -124,9 +130,9 @@ jobs:
           for i in $(seq 1 24); do
             if body="$(curl -fsS -m 10 "https://$SITE_HOST/readyz")"; then
               echo "$body" | python3 -c 'import json,sys; b=json.load(sys.stdin); assert b["status"]=="ready" and b["db"]=="ok", b; print("readyz:", {k: b[k] for k in ("status","db","ai","effective_ai","demo_mode","version")})'
-              curl -fsS -m 10 "https://$SITE_HOST/api/config" | python3 -c 'import json,sys; c=json.load(sys.stdin); f=c["features"]; print("features:", f); assert c["app_env"]=="production" and c["demo_mode"] is False and f["staff_pin"]=="set", c'
+              curl -fsS -m 10 "https://$SITE_HOST/api/config" | python3 -c 'import json,sys; c=json.load(sys.stdin); f=c["features"]; print("features:", f); assert c["app_env"]=="production" and c["demo_mode"] is False and f["accounts"]=="ready" and not c.get("demo_accounts"), c'
               code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "https://$SITE_HOST/api/counter/queue")"
-              [ "$code" = 401 ] || { echo "::error::staff API without PIN returned $code (expected 401)"; exit 1; }
+              [ "$code" = 401 ] || { echo "::error::staff API without a login returned $code (expected 401)"; exit 1; }
               cors="$(curl -fsS -m 10 -D - -o /dev/null -H "Origin: $PAGES_ORIGIN" "https://$SITE_HOST/api/config" | tr -d '\r' | grep -i '^access-control-allow-origin:' || true)"
               [ -n "$cors" ] || { echo "::error::CORS header missing for the Pages origin"; exit 1; }
               exit 0

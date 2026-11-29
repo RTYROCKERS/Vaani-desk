@@ -20,9 +20,16 @@ Open **http://localhost:8080** — the Server Control Centre (main screen). Ever
 * **No `.env` file and no keys are needed** — none are committed. Speech-to-text, text-to-speech, the LLM brief
   and SMS OTP run as deterministic simulations, each shown with a **"key not set — demo simulation"** badge in the
   control centre's *Feature status* panel (`GET /api/config` → `features`).
-* Staff screens are open (no PIN) in this local demo because `APP_ENV=development` and `STAFF_PIN` is empty.
-  Set `STAFF_PIN` (optionally in a root `.env`, see `.env.example`) to require a staff login; `APP_ENV=production`
-  without a PIN fails closed.
+* Everyone logs in to **one screen for their role** (see *Who uses what* below). The local demo seeds demo
+  accounts — `A0001` admin, `D0001`/`D0002` doctors, `S0001` counter, `S0002` pharmacy, `S0003` emergency desk,
+  `C0001` patient — all with password `demo1234` (shown on the login page; never created in production).
+  Emergency help (`/`, `/emergency`) never needs a login.
+
+> **Migration from `STAFF_PIN`:** the shared staff PIN is gone. Staff screens now need a personal account
+> (`Authorization: Bearer <session>` from `POST /api/auth/login`; WebSockets take `?token=`). Remove `STAFF_PIN`
+> from your `.env` / secrets and set **`ADMIN_INITIAL_PASSWORD`** (≥ 8 chars, optional `ADMIN_INITIAL_PHONE`)
+> once: on startup, if no admin exists, `A0001` is created with it. The admin then creates doctors and staff under
+> **Admin → People**. In `APP_ENV=production` there are no demo accounts and no on-screen demo OTP.
 * Synthetic demo data only. Use **Reset Demo DB** / **Inject scenario** in the control centre to drive the flow.
 * Stop with `docker compose down` (add `-v` to wipe the demo database volume).
 

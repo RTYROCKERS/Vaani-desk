@@ -1,4 +1,4 @@
-"""Pharmacy counter (staff PIN): look up a token, dispense, confirm delivery. Patient side: delivery request."""
+"""Pharmacy counter (STAFF with the PHARMACY desk): look up a token, dispense, confirm delivery. Patient side: delivery request."""
 from __future__ import annotations
 
 import json
@@ -8,9 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from .. import clock
 from ..models import DeliveryAddress, DispenseBody, PrescriptionBody
 from ..services import pharmacy
-from .deps import get_hub, not_in_outage, rate_limit, require_staff
+from .deps import current_user, get_hub, not_in_outage, rate_limit, require_desk
 
-router = APIRouter(prefix="/api/pharmacy", dependencies=[Depends(require_staff)])
+router = APIRouter(prefix="/api/pharmacy", dependencies=[Depends(require_desk("PHARMACY"))])
 patient_router = APIRouter(prefix="/api/pharmacy", dependencies=[Depends(not_in_outage)])
 
 
@@ -54,9 +54,9 @@ def save_prescription(token_id: int, body: PrescriptionBody, request: Request):
 
 
 @router.post("/token/{token_id}/dispense")
-def dispense(token_id: int, body: DispenseBody, request: Request):
+def dispense(token_id: int, body: DispenseBody, request: Request, user: dict = Depends(current_user)):
     hub = get_hub(request); now = clock.ts()
-    pharmacist = "Staff PIN user"
+    pharmacist = f"{user['user_code']} {user['name']}"[:100]
     with hub.db.tx() as conn:
         data = pharmacy.order(conn, token_id); order = data["order"]
         if not order or not data["items"]:
@@ -109,21 +109,21 @@ def dispense(token_id: int, body: DispenseBody, request: Request):
 
 
 @router.post("/token/{token_id}/delivered")
-def mark_delivered(token_id: int, request: Request):
+def mark_delivered(token_id: int, request: Request, user: dict = Depends(current_user)):
     hub = get_hub(request); now = clock.ts()
     with hub.db.tx() as conn:
         data = pharmacy.order(conn, token_id); o = data["order"]
         if not o or o["status"] != "OUT_FOR_DELIVERY":
             raise HTTPException(409, detail={"code": "not_out_for_delivery", "message": "Only confirmed delivery orders can be marked delivered"})
-        cur = conn.execute("UPDATE pharmacy_orders SET status='SUPPLIED',supplied_at=?,supplied_by='Staff PIN user',updated_at=? WHERE token_id=? AND status='OUT_FOR_DELIVERY'",
-                           (now, now, token_id))
+        cur = conn.execute("UPDATE pharmacy_orders SET status='SUPPLIED',supplied_at=?,supplied_by=?,updated_at=? WHERE token_id=? AND status='OUT_FOR_DELIVERY'",
+                           (now, f"{user['user_code']} {user['name']}"[:100], now, token_id))
         if cur.rowcount != 1:
             raise HTTPException(409, detail={"code": "order_changed", "message": "Delivery order changed; reload it"})
         return pharmacy.staff_view(pharmacy.order(conn, token_id))
 
 
 
-# ————————————————————————————————————————— Patient-facing (no staff PIN) ————————————————————————
+# ————————————————————————————————————————— Patient-facing (no login) ————————————————————————
 
 
 @patient_router.post("/track/{slug}/request-delivery", dependencies=[Depends(rate_limit("rx-delivery", 5, 600))])

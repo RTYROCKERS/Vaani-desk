@@ -1,7 +1,7 @@
-import { WS_BASE, getPin } from "./api";
+import { WS_BASE, getToken } from "./api";
 import type { WsEvent, WsRole } from "../types/api";
 
-const STAFF_ROLES = new Set<WsRole>(["counter", "doctor", "pharmacy", "admin"]);
+const STAFF_ROLES = new Set<WsRole>(["counter", "doctor", "pharmacy", "emergency", "admin", "monitor"]);
 const OFFLINE_GRACE_MS = 4000;
 
 export interface ConnectionState {
@@ -70,9 +70,9 @@ export function connectWS(role: WsRole, callbacks: ConnectWsCallbacks = {}): WsH
   const open = () => {
     if (closed) return;
     let url = `${WS_BASE}/ws/${role}`;
-    const pin = getPin();
-    if (STAFF_ROLES.has(role) && pin) {
-      url += `?pin=${encodeURIComponent(pin)}`;
+    const token = getToken();
+    if (STAFF_ROLES.has(role) && token) {
+      url += `?token=${encodeURIComponent(token)}`;
     }
     try {
       ws = new WebSocket(url);

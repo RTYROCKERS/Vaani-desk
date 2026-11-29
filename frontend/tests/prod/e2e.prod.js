@@ -2,44 +2,56 @@
 const { test, expect } = require("@playwright/test");
 
 const API = (process.env.API_URL || "").replace(/\/$/, "");
-const PIN = process.env.STAFF_PIN || "";
+const LOGIN = process.env.VERIFY_LOGIN || "A0001";
+const PASSWORD = process.env.VERIFY_PASSWORD || "";
 const AI_DOWN_OK = process.env.ALLOW_AI_DOWN === "true";
 const randPhone = () => `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
+// production never shows a demo OTP: with live WhatsApp we cannot read the code, so only the 108 path is checked
 async function demoOtp(page) {
   await page.getByTestId("web-otp-btn").click();
-  await expect(page.getByTestId("otp-banner")).toContainText(/\d{4}\s*$/);
-  return (await page.getByTestId("otp-banner").textContent()).match(/(\d{4})\s*$/)[1];
+  const text = (await page.getByTestId("otp-banner").textContent({ timeout: 10000 }).catch(() => "")) || "";
+  const m = text.match(/(\d{4})\s*$/);
+  return m ? m[1] : null;
 }
-const withPin = async (page) => page.addInitScript((pin) => { sessionStorage.setItem("opd.staffPin", pin); }, PIN);
+let TOKEN = "";
+// an ADMIN session (passes every role check), injected like a real login would store it
+const withSession = async (page) => page.addInitScript((t) => { localStorage.setItem("opd.session", t); }, TOKEN);
 
-test.beforeAll(() => {
+test.beforeAll(async ({ request }) => {
   expect(API, "API_URL must be set").toMatch(/^https?:\/\//);
-  expect(PIN, "STAFF_PIN must be set").not.toBe("");
+  expect(PASSWORD, "VERIFY_PASSWORD must be set").not.toBe("");
+  const r = await request.post(`${API}/api/auth/login`, { data: { login: LOGIN, password: PASSWORD } });
+  expect(r.ok(), "admin login").toBeTruthy();
+  TOKEN = (await r.json()).token;
 });
 
 test("Pages control centre: online, production badges, no console errors", async ({ page }) => {
+  await withSession(page);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  await page.goto("./");
+  await page.goto("./control");
   await expect(page.getByRole("heading", { name: /Server Control Centre/ })).toBeVisible();
   await expect(page.getByTestId("server-status")).toContainText("Server Online");
   await expect(page.getByTestId("offline-banner")).toBeHidden();
-  await expect(page.getByTestId("feature-staff_pin")).toHaveAttribute("data-value", "set");
+  await expect(page.getByTestId("feature-accounts")).toHaveAttribute("data-value", "ready");
   for (const f of ["stt", "tts", "llm"]) {
     const v = await page.getByTestId(`feature-${f}`).getAttribute("data-value");
     console.log(`feature ${f}: ${v}`);
     if (!AI_DOWN_OK) expect(v).toBe("live");
   }
-  expect(errors.filter((e) => !/401|Valid staff PIN/.test(e))).toEqual([]);
+  expect(errors.filter((e) => !/401|Please log in/.test(e))).toEqual([]);
 });
 
-test("counter asks for the PIN and accepts it", async ({ page }) => {
-  await page.goto("./counter.html");
-  await page.getByTestId("pin-input").fill(PIN);
-  await page.getByTestId("pin-input").press("Enter");
+test("counter sends a logged-out user to the login screen, then opens after login", async ({ page }) => {
+  await page.goto("./counter");
+  await expect(page.getByTestId("login-id")).toBeVisible();
+  await expect(page.getByTestId("demo-accounts")).toHaveCount(0); // never in production
+  await page.getByTestId("login-id").fill(LOGIN);
+  await page.getByTestId("login-password").fill(PASSWORD);
+  await page.getByTestId("login-submit").click();
   await expect(page.getByTestId("intake-list")).toBeVisible();
-  await expect(page.getByTestId("server-status")).toContainText("Server Online"); // WSS /ws/counter?pin
+  await expect(page.getByTestId("server-status")).toContainText("Server Online"); // WSS /ws/counter?token
 });
 
 test("kiosk → counter confirm → doctor call next → display + brief", async ({ context }) => {
@@ -61,7 +73,7 @@ test("kiosk → counter confirm → doctor call next → display + brief", async
   await expect(kiosk.getByTestId("done-opd")).toContainText("Orthopaedics");
 
   const counter = await context.newPage();
-  await withPin(counter);
+  await withSession(counter);
   await counter.goto("./counter.html");
   await expect(counter.getByTestId(`card-${ref}`)).toBeVisible();
   await counter.getByTestId(`opd-${ref}`).selectOption("ORTHO");
@@ -76,7 +88,7 @@ test("kiosk → counter confirm → doctor call next → display + brief", async
   await expect(display.getByTestId("board-ORTHO")).toBeVisible();
 
   const doctor = await context.newPage();
-  await withPin(doctor);
+  await withSession(doctor);
   await doctor.goto("./doctor.html?opd=ORTHO");
   await expect(doctor.getByTestId("doctor-opd")).toHaveValue("ORTHO");
   await doctor.getByTestId("status-IN_OPD").click();
@@ -97,6 +109,7 @@ test("web booking → tracker page (zero PII), and 108 blocker", async ({ page }
   await page.goto("./web.html");
   await page.getByTestId("web-phone").fill(randPhone());
   const otp = await demoOtp(page);
+  test.skip(!otp, "production with WhatsApp: no on-screen OTP to read");
   await page.getByTestId("web-otp").fill(otp);
   await page.getByTestId("web-name").fill("Prod E2E Web");
   await page.getByTestId("web-age").fill("30");
@@ -112,7 +125,7 @@ test("web booking → tracker page (zero PII), and 108 blocker", async ({ page }
   await page.goto("./web.html");
   await page.getByTestId("web-phone").fill(randPhone());
   const otp2 = await demoOtp(page);
-  await page.getByTestId("web-otp").fill(otp2);
+  await page.getByTestId("web-otp").fill(otp2 || "0000"); // a red flag is blocked to 108 even with a bad OTP
   await page.getByTestId("web-name").fill("Prod E2E Web");
   await page.getByTestId("web-age").fill("58");
   await page.getByTestId("web-complaint").fill("Papa ko chest me bhaari pan, saans phool rahi hai");

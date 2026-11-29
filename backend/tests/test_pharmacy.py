@@ -90,9 +90,9 @@ def test_retention_clears_old_delivery_addresses(client):
 
 
 def test_cross_origin_prescription_save_passes_cors_preflight(client):
-    # GitHub Pages and the API are different origins: the browser preflights PUT with the staff PIN header
+    # GitHub Pages and the API are different origins: the browser preflights PUT with the Authorization header
     r = client.options("/api/doctor/token/1/prescription", headers={
         "Origin": "https://rtyrockers.github.io", "Access-Control-Request-Method": "PUT",
-        "Access-Control-Request-Headers": "content-type,x-staff-pin"})
+        "Access-Control-Request-Headers": "content-type,authorization"})
     assert r.status_code == 200
     assert "PUT" in r.headers["access-control-allow-methods"]

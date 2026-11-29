@@ -1,4 +1,4 @@
-"""Demo toolbar endpoints (staff PIN): reset, inject scenario, simulate outage, toggle demo mode."""
+"""Demo toolbar endpoints (ADMIN): reset, inject scenario, simulate outage, toggle demo mode."""
 from __future__ import annotations
 
 import shutil
@@ -7,9 +7,9 @@ from fastapi import APIRouter, Depends, Path, Request
 
 from ..models import ModeBody, OutageBody
 from ..services import demo
-from .deps import get_hub, require_staff
+from .deps import get_hub, require_roles
 
-router = APIRouter(prefix="/api/demo", dependencies=[Depends(require_staff)])
+router = APIRouter(prefix="/api/demo", dependencies=[Depends(require_roles("ADMIN"))])
 
 
 @router.get("/scenarios")

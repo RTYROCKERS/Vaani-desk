@@ -3,6 +3,27 @@ const { test, expect } = require("@playwright/test");
 
 const API = process.env.API_URL || "http://localhost:8000";
 const randPhone = () => `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
+const PASSWORD = "demo1234"; // demo accounts exist only outside production
+
+/** Session token for a demo account (A0001 admin, D0001 MED, D0002 ORTHO, S0001 counter, S0002 pharmacy,
+ *  S0003 emergency desk, C0001 patient). */
+async function token(request, code) {
+  const r = await request.post(`${API}/api/auth/login`, { data: { login: code, password: PASSWORD } });
+  expect(r.ok(), `login ${code}`).toBeTruthy();
+  return (await r.json()).token;
+}
+const bearer = (tok) => ({ Authorization: `Bearer ${tok}` });
+let ADMIN = {};
+
+/** A fresh browser context signed in as `code` (English UI). */
+async function signedIn(browser, request, code) {
+  const tok = await token(request, code);
+  const context = await browser.newContext();
+  await context.addInitScript((t) => {
+    try { localStorage.setItem("opd.lang", "en"); localStorage.setItem("opd.session", t); } catch (e) {}
+  }, tok);
+  return context;
+}
 
 // smoke tests read English text; patient pages default to Hindi, so pin English here
 test.beforeEach(async ({ context }) => {
@@ -10,31 +31,117 @@ test.beforeEach(async ({ context }) => {
 });
 
 test.beforeAll(async ({ request }) => {
-  // clean, unseeded state so token numbers in this run are predictable (open demo: no PIN needed)
-  const r = await request.post(`${API}/api/demo/reset?seed=false`);
+  // clean, unseeded state so token numbers in this run are predictable (accounts survive the reset)
+  ADMIN = bearer(await token(request, "A0001"));
+  const r = await request.post(`${API}/api/demo/reset?seed=false`, { headers: ADMIN });
   expect(r.ok()).toBeTruthy();
-  await request.post(`${API}/api/demo/outage`, { data: { active: false } });
+  await request.post(`${API}/api/demo/outage`, { data: { active: false }, headers: ADMIN });
 });
 
 test("backend config reports every key-dependent feature as simulated", async ({ request }) => {
   const cfg = await (await request.get(`${API}/api/config`)).json();
   expect(cfg.features).toEqual({ stt: "demo_simulation", tts: "demo_simulation", llm: "demo_simulation",
-    sms_otp: "demo_simulation", staff_pin: "not_set_open_demo", telephony: "browser_simulator" });
+    sms_otp: "demo_simulation", accounts: "demo_accounts", telephony: "browser_simulator" });
+  expect(cfg.demo_accounts.map((a) => a.code)).toContain("S0003");
 });
 
-test("control centre renders with feature-status badges and live connection", async ({ page }) => {
+test("welcome: emergency without login, then log in with a demo account → role home", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByTestId("welcome-call-108")).toHaveAttribute("href", "tel:108");
+  await expect(page.getByTestId("welcome-ambulance")).toBeVisible();
+  await page.getByTestId("welcome-login").click();
+  await expect(page.getByTestId("demo-accounts")).toBeVisible();
+  await page.getByTestId("login-id").fill("S0001");
+  await page.getByTestId("login-password").fill("wrong-password");
+  await page.getByTestId("login-submit").click();
+  await expect(page.getByTestId("auth-error")).toContainText("Wrong ID / phone or password");
+  await page.getByTestId("demo-account-S0001").click();
+  await page.getByTestId("login-submit").click();
+  await expect(page).toHaveURL(/\/counter$/);
+  await expect(page.getByTestId("role-chip")).toContainText("S0001");
+  await expect(page.getByTestId("screen-switcher")).toHaveCount(0); // one screen only → no switcher
+  await page.goto("/pharmacy");
+  await expect(page.getByTestId("role-blocked")).toContainText("This screen is for pharmacy staff");
+  await page.getByTestId("go-home").click();
+  await expect(page).toHaveURL(/\/counter$/);
+  await page.getByTestId("settings-btn").click();
+  await page.getByTestId("sign-out").click();
+  await expect(page.getByTestId("welcome-login")).toBeVisible();
+  await page.goto("/counter");
+  await expect(page).toHaveURL(/\/login\?next=%2Fcounter$/);
+});
+
+test("patient: register with WhatsApp OTP (demo) → home tiles → book for a family member → My visits", async ({ page }) => {
+  const phone = randPhone();
+  await page.goto("/register");
+  await page.getByTestId("reg-phone").fill(phone);
+  await page.getByTestId("reg-submit").click();
+  const otp = (await page.getByTestId("otp-banner").textContent()).match(/(\d{4})/)[1];
+  await page.getByTestId("reg-otp").fill(otp);
+  await page.getByTestId("reg-name").fill("Smoke Parent");
+  await page.getByTestId("reg-password").fill("secret66");
+  await page.getByTestId("reg-submit").click();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByTestId("home-greeting")).toContainText("Smoke Parent");
+  await expect(page.getByTestId("home-greeting")).toContainText(/C\d{4}/);
+  await expect(page.getByTestId("tile-emergency")).toBeVisible();
+  await page.getByTestId("tile-visits").click();
+  await expect(page.getByTestId("visits-list")).toContainText("No visits yet");
+  await page.getByTestId("tile-book").click();
+  await expect(page.getByTestId("web-verified")).toBeVisible(); // no OTP step for a logged-in patient
+  await expect(page.getByTestId("web-otp")).toHaveCount(0);
+  await expect(page.getByTestId("web-name")).toHaveValue("Smoke Parent");
+  await page.getByTestId("member-add").click();
+  await page.getByTestId("member-name").fill("Smoke Child");
+  await page.getByTestId("member-age").fill("7");
+  await page.getByTestId("member-save").click();
+  await expect(page.getByTestId("web-name")).toHaveValue("Smoke Child");
+  await expect(page.getByTestId("web-age")).toHaveValue("7");
+  await page.getByTestId("web-complaint").fill("kaan me dard hai");
+  await page.getByTestId("web-submit").click();
+  await expect(page.getByTestId("web-success")).toBeVisible();
+  const ref = (await page.getByTestId("web-ref").textContent()).trim();
+  await page.goto("/home");
+  await page.getByTestId("tile-visits").click();
+  await expect(page.getByTestId(`visit-${ref}`)).toContainText("Smoke Child");
+});
+
+test("admin: People tab creates a doctor who lands on their own OPD", async ({ browser, request }) => {
+  const ctx = await signedIn(browser, request, "A0001");
+  const page = await ctx.newPage();
+  await page.goto("/admin?tab=people");
+  await expect(page.getByTestId("person-D0002")).toContainText("on call");
+  await page.getByTestId("people-add").click();
+  await page.getByTestId("people-role").selectOption("DOCTOR");
+  await page.getByTestId("people-name").fill(`Dr. Smoke ${Date.now() % 1000}`);
+  await page.getByTestId("people-password").fill("smoke-doctor-1");
+  await page.getByTestId("people-opd").selectOption("ENT");
+  await page.getByTestId("people-create").click();
+  await expect(page.getByText(/Created D\d{4}/)).toBeVisible();
+  const code = (await page.getByText(/Created D\d{4}/).textContent()).match(/D\d{4}/)[0];
+  await ctx.close();
+  const r = await request.post(`${API}/api/auth/login`, { data: { login: code, password: "smoke-doctor-1" } });
+  expect((await r.json()).user.opd_code).toBe("ENT");
+});
+
+test("control centre renders with feature-status badges and live connection", async ({ browser, request }) => {
+  const ctx = await signedIn(browser, request, "A0001");
+  const page = await ctx.newPage();
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/control$/); // the admin's home
   await expect(page.getByRole("heading", { name: /Server Control Centre/ })).toBeVisible();
   for (const f of ["stt", "tts", "llm", "sms_otp"]) {
     await expect(page.getByTestId(`feature-${f}`)).toHaveText("key not set — demo simulation");
   }
-  await expect(page.getByTestId("feature-staff_pin")).toHaveText("PIN not set — open demo");
+  await expect(page.getByTestId("feature-accounts")).toHaveText("demo logins active (password demo1234)");
+  await expect(page.getByTestId("screen-switcher")).toBeVisible();
   await expect(page.getByTestId("feature-telephony")).toContainText("browser simulator");
   await expect(page.getByTestId("server-status")).toContainText("Server Online");
   await expect(page.getByTestId("offline-banner")).toBeHidden();
   await expect(page.getByTestId("station-kiosk")).toBeVisible();
   await expect(page.locator("#pipeline")).toBeVisible();
   await expect(page.getByTestId("scenario-select").locator("option")).not.toHaveCount(1); // scenarios loaded
+  await ctx.close();
 });
 
 test("web red flag is blocked and shows the 108 screen", async ({ page }) => {
@@ -54,7 +161,7 @@ test("web red flag is blocked and shows the 108 screen", async ({ page }) => {
   await expect(page.getByTestId("web-success")).toBeHidden();
 });
 
-test("kiosk text intake → counter confirm → doctor call next → display shows token", async ({ context }) => {
+test("kiosk text intake → counter confirm → doctor call next → display shows token", async ({ context, browser, request }) => {
   const kiosk = await context.newPage();
   await kiosk.goto("/kiosk");
   await kiosk.getByTestId("btn-consent").click();
@@ -74,7 +181,8 @@ test("kiosk text intake → counter confirm → doctor call next → display sho
   await expect(kiosk.getByTestId("done-opd")).toContainText("Orthopaedics");
   const ref = (await kiosk.getByTestId("ref-number").textContent()).trim();
 
-  const counter = await context.newPage();
+  const counterCtx = await signedIn(browser, request, "S0001");
+  const counter = await counterCtx.newPage();
   await counter.goto("/counter");
   const card = counter.getByTestId(`card-${ref}`);
   await expect(card).toBeVisible();
@@ -89,15 +197,18 @@ test("kiosk text intake → counter confirm → doctor call next → display sho
   await display.goto("/display");
   await expect(display.getByTestId("board-ORTHO")).toBeVisible();
 
-  const doctor = await context.newPage();
-  await doctor.goto("/doctor?opd=ORTHO");
-  await expect(doctor.getByTestId("doctor-opd")).toHaveValue("ORTHO");
+  const doctorCtx = await signedIn(browser, request, "D0002"); // Dr. Rao, Orthopaedics
+  const doctor = await doctorCtx.newPage();
+  await doctor.goto("/doctor");
+  await expect(doctor.getByTestId("doctor-opd")).toHaveAttribute("data-value", "ORTHO"); // own OPD, no picker
   await doctor.getByTestId("btn-call-next").click();
   await expect(doctor.getByTestId("active-token")).toHaveText(token);
   await expect(doctor.getByTestId("brief")).toContainText("Patient said:");
 
   await expect(display.getByTestId("now-ORTHO")).toHaveText(token);
   await expect(display.getByTestId("board-ORTHO")).not.toContainText("Smoke Kiosk Patient"); // numbers + rooms only
+  await counterCtx.close();
+  await doctorCtx.close();
 });
 
 test("kiosk: spoken/typed words decide the department even if 'something else' is tapped", async ({ page }) => {
@@ -117,7 +228,8 @@ test("kiosk: spoken/typed words decide the department even if 'something else' i
 });
 
 test("track page (via /track/<slug>) shows N patients ahead", async ({ page, request }) => {
-  const mk = async (name) => (await (await request.post(`${API}/api/counter/backfill`, {
+  const clerk = bearer(await token(request, "S0001"));
+  const mk = async (name) => (await (await request.post(`${API}/api/counter/backfill`, { headers: clerk,
     data: { opd_code: "ENT", patient_name: name, patient_age: 30, complaint: "kaan mein dard" } })).json());
   await mk("Smoke Ent One");
   const second = await mk("Smoke Ent Two");
@@ -130,12 +242,13 @@ test("track page (via /track/<slug>) shows N patients ahead", async ({ page, req
   await expect(page.getByTestId("track-card")).not.toContainText("Smoke Ent Two"); // zero PII
 });
 
-test("pharmacy: doctor writes prescription → tracker shows status only → pharmacist hands over", async ({ context, request }) => {
-  const tok = await (await request.post(`${API}/api/counter/backfill`, {
+test("pharmacy: doctor writes prescription → tracker shows status only → pharmacist hands over", async ({ context, browser, request }) => {
+  const tok = await (await request.post(`${API}/api/counter/backfill`, { headers: bearer(await token(request, "S0001")),
     data: { opd_code: "PAED", patient_name: "Smoke Rx Child", patient_age: 6, complaint: "bukhar" } })).json();
-  await request.post(`${API}/api/doctor/PAED/call-next`);
+  await request.post(`${API}/api/doctor/PAED/call-next`, { headers: ADMIN });
 
-  const doctor = await context.newPage();
+  const adminCtx = await signedIn(browser, request, "A0001"); // no PAED doctor in the demo: the admin covers
+  const doctor = await adminCtx.newPage();
   await doctor.goto("/doctor?opd=PAED");
   await expect(doctor.getByTestId("active-token")).toHaveText(String(tok.token_number));
   await doctor.getByTestId("btn-rx").click();
@@ -150,13 +263,13 @@ test("pharmacy: doctor writes prescription → tracker shows status only → pha
   await expect(track.getByTestId("track-pharmacy")).toContainText("Prescription ready at the medicine counter");
   await expect(track.getByTestId("track-card")).not.toContainText("Paracetamol"); // no medicines on public page
 
-  const ph = await context.newPage();
-  // a signed-in pharmacist: every /api/pharmacy/* staff call must carry the PIN (regression: PIN loop)
-  await ph.addInitScript(() => sessionStorage.setItem("opd.staffPin", "smoke-pin"));
+  const phCtx = await signedIn(browser, request, "S0002");
+  const ph = await phCtx.newPage();
+  // every /api/pharmacy/* staff call must carry the session (regression: the old PIN loop)
   const unpinned = [];
   ph.on("request", (r) => {
     if (r.url().includes("/api/pharmacy/") && !r.url().includes("/track/") && r.method() !== "OPTIONS"
-        && r.headers()["x-staff-pin"] !== "smoke-pin") unpinned.push(r.url());
+        && !(r.headers()["authorization"] || "").startsWith("Bearer ")) unpinned.push(r.url());
   });
   await ph.goto("/pharmacy");
   await ph.getByTestId("ph-token").fill(String(tok.token_number));
@@ -171,10 +284,14 @@ test("pharmacy: doctor writes prescription → tracker shows status only → pha
   expect(unpinned).toEqual([]);
   await track.reload();
   await expect(track.getByTestId("track-pharmacy")).toContainText("Medicines supplied");
+  await adminCtx.close();
+  await phCtx.close();
 });
 
-test("language picker and theme toggle work on a page", async ({ page }) => {
+test("language picker and theme toggle live in the one ⚙ menu", async ({ page }) => {
   await page.goto("/kiosk");
+  await expect(page.getByTestId("lang-picker")).toHaveCount(0); // not in the bar any more
+  await page.getByTestId("settings-btn").click();
   await page.getByTestId("lang-picker").selectOption("bn");
   await expect(page.getByTestId("btn-consent")).toContainText("হ্যাঁ");
   const before = await page.evaluate(() => document.documentElement.dataset.theme);
@@ -184,6 +301,7 @@ test("language picker and theme toggle work on a page", async ({ page }) => {
 
 test("colour-vision palettes apply and persist; Urdu switches the page to right-to-left", async ({ page }) => {
   await page.goto("/kiosk");
+  await page.getByTestId("settings-btn").click();
   const okColour = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--c-46b980").trim());
   const standard = await okColour();
   for (const v of ["rg", "by", "hc"]) {
@@ -193,6 +311,7 @@ test("colour-vision palettes apply and persist; Urdu switches the page to right-
   }
   await page.reload();
   expect(await page.evaluate(() => document.documentElement.dataset.vision)).toBe("hc");
+  await page.getByTestId("settings-btn").click();
   await page.getByTestId("vision-picker").selectOption("standard");
   expect(await page.evaluate(() => document.documentElement.dataset.vision)).toBeUndefined();
   await page.getByTestId("lang-picker").selectOption("ur");
@@ -218,14 +337,14 @@ test("/web total transfer size is lean (gzipped < 100 KB)", async ({ page }) => 
 test("simulated outage shows the paper-token banner and intake is refused", async ({ page, request }) => {
   await page.goto("/kiosk");
   await expect(page.getByTestId("server-status")).toContainText("Server Online");
-  await request.post(`${API}/api/demo/outage`, { data: { active: true } });
+  await request.post(`${API}/api/demo/outage`, { data: { active: true }, headers: ADMIN });
   try {
     await expect(page.getByTestId("offline-banner")).toBeVisible();
     await expect(page.getByTestId("offline-banner")).toHaveText("SERVER OFFLINE — USE PAPER TOKEN BOOK (MANUAL FALLBACK)");
     const r = await request.post(`${API}/api/kiosk/submit`, { data: { transcript: "bukhar hai" } });
     expect(r.status()).toBe(503);
   } finally {
-    await request.post(`${API}/api/demo/outage`, { data: { active: false } });
+    await request.post(`${API}/api/demo/outage`, { data: { active: false }, headers: ADMIN });
   }
   await expect(page.getByTestId("offline-banner")).toBeHidden();
 });

@@ -8,7 +8,7 @@ from starlette.websockets import WebSocketDisconnect
 from app import clock
 from app.services import demo, retention_worker
 
-from .conftest import ORIGIN, PIN, STAFF, FakeAI, db_val, kiosk, walkin_token, wav_bytes
+from .conftest import ORIGIN, STAFF, FakeAI, auth, db_val, kiosk, walkin_token, wav_bytes
 
 STAFF_GETS = ["/api/counter/queue", "/api/counter/lookup?phone=9876500000", "/api/doctor/MED/state",
               "/api/admin/metrics", "/api/demo/scenarios", "/api/counter/audio/1"]
@@ -19,44 +19,44 @@ STAFF_POSTS = ["/api/counter/confirm/1", "/api/counter/discard/1", "/api/counter
                "/api/demo/inject/web_chest_pain", "/api/demo/outage", "/api/demo/mode"]
 
 
-# --------------------------------------------------------------------------- auth
+# --------------------------------------------------------------------------- auth (see test_accounts.py for more)
 
 
 @pytest.mark.parametrize("path", STAFF_GETS)
-def test_staff_get_requires_pin(client, path):
+def test_staff_get_requires_login(client, path):
     assert client.get(path).status_code == 401
-    assert client.get(path, headers={"X-Staff-Pin": "wrong"}).status_code == 401
+    assert client.get(path, headers={"Authorization": "Bearer not-a-real-token"}).status_code == 401
 
 
 @pytest.mark.parametrize("path", STAFF_POSTS)
-def test_staff_post_requires_pin(client, path):
+def test_staff_post_requires_login(client, path):
     r = client.post(path, json={})
     assert r.status_code == 401 and r.json()["error"]["code"] == "unauthorized"
 
 
-def test_pin_bruteforce_is_rate_limited(client):
-    for _ in range(10):
-        client.get("/api/counter/queue", headers={"X-Staff-Pin": "nope"})
-    assert client.get("/api/counter/queue", headers=STAFF).status_code == 429
+def test_old_pin_header_no_longer_works(client):
+    assert client.get("/api/counter/queue", headers={"X-Staff-Pin": "4321"}).status_code == 401
+    assert client.post("/api/auth/check", json={"pin": "4321"}).status_code in (404, 405)
 
 
-def test_auth_check_endpoint(client):
-    assert client.post("/api/auth/check", json={"pin": PIN}).json() == {"ok": True}
-    assert client.post("/api/auth/check", json={"pin": "bad"}).status_code == 401
+def test_production_has_no_default_accounts_and_stays_locked(make_client):
+    c = make_client(app_env="production", demo_mode=True)
+    assert c.post("/api/auth/login", json={"login": "A0001", "password": "demo1234"}).status_code == 401
+    assert c.get("/api/counter/queue").status_code == 401
+    cfg = c.get("/api/config").json()
+    assert cfg["demo_accounts"] is None and cfg["features"]["accounts"] == "no_admin"
+    assert "demo_otp" not in c.post("/api/web/otp/request", json={"phone": "9876543210"}).json()
 
 
-def test_production_without_pin_fails_closed(make_client):
-    c = make_client(app_env="production", staff_pin="")
-    r = c.get("/api/counter/queue")
-    assert r.status_code == 503 and r.json()["error"]["code"] == "staff_auth_not_configured"
+def test_production_first_admin_from_env(make_client):
+    c = make_client(app_env="production", admin_initial_password="S3cure-pass!", admin_initial_phone="9876511111")
+    r = c.post("/api/auth/login", json={"login": "A0001", "password": "S3cure-pass!"})
+    assert r.status_code == 200 and r.json()["user"]["role"] == "ADMIN"
+    assert c.get("/api/config").json()["features"]["accounts"] == "ready"
+    assert c.post("/api/auth/login", json={"login": "D0001", "password": "demo1234"}).status_code == 401
 
 
-def test_dev_without_pin_is_open(make_client):
-    c = make_client(app_env="development", staff_pin="")
-    assert c.get("/api/counter/queue").status_code == 200
-
-
-def test_public_endpoints_need_no_pin(client):
+def test_public_endpoints_need_no_login(client):
     for path in ("/healthz", "/readyz", "/api/config", "/api/opds", "/api/scripts", "/api/display/state",
                  "/api/display/announcements", "/api/events/recent"):
         assert client.get(path).status_code == 200, path
@@ -67,9 +67,9 @@ def test_public_endpoints_need_no_pin(client):
 
 def test_cors_allows_configured_origin_only(client):
     pre = client.options("/api/counter/queue", headers={"Origin": ORIGIN, "Access-Control-Request-Method": "GET",
-                                                         "Access-Control-Request-Headers": "X-Staff-Pin"})
+                                                         "Access-Control-Request-Headers": "Authorization"})
     assert pre.status_code == 200 and pre.headers["access-control-allow-origin"] == ORIGIN
-    assert "x-staff-pin" in pre.headers["access-control-allow-headers"].lower()
+    assert "authorization" in pre.headers["access-control-allow-headers"].lower()
     r = client.get("/api/config", headers={"Origin": "https://evil.example"})
     assert "access-control-allow-origin" not in r.headers
     r = client.get("/api/config", headers={"Origin": ORIGIN})
@@ -120,7 +120,7 @@ def test_boots_with_zero_configuration(tmp_path, monkeypatch):
     from app.main import create_app
     monkeypatch.chdir(tmp_path)
     s = Settings(data_dir=tmp_path, retention_interval_s=0)
-    assert s.staff_pin == "" and s.ai_base_url == "" and s.demo_mode is True
+    assert s.admin_initial_password == "" and s.ai_base_url == "" and s.demo_mode is True
     with TestClient(create_app(s)) as c:
         assert c.get("/readyz").json()["status"] == "ready"
         assert kiosk(c, "bukhar hai")["status"] == "DRAFT"
@@ -129,11 +129,29 @@ def test_boots_with_zero_configuration(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------- websockets
 
 
-def test_ws_staff_role_requires_pin(client):
-    with pytest.raises(WebSocketDisconnect) as e:
-        with client.websocket_connect("/ws/counter") as ws:
-            ws.receive_text()
-    assert e.value.code == 4401
+def test_ws_staff_role_requires_session(client):
+    for path in ("/ws/counter", "/ws/counter?token=bogus", "/ws/monitor", "/ws/emergency", "/ws/doctor"):
+        with pytest.raises(WebSocketDisconnect) as e:
+            with client.websocket_connect(path) as ws:
+                ws.receive_text()
+        assert e.value.code == 4401, path
+    # a patient token cannot open a staff channel; the counter clerk can open /ws/counter but not /ws/pharmacy
+    patient = auth(client, "C0001")["Authorization"][7:]
+    clerk = auth(client, "S0001")["Authorization"][7:]
+    for path in (f"/ws/counter?token={patient}", f"/ws/pharmacy?token={clerk}"):
+        with pytest.raises(WebSocketDisconnect) as e:
+            with client.websocket_connect(path) as ws:
+                ws.receive_text()
+        assert e.value.code == 4401, path
+    with client.websocket_connect(f"/ws/counter?token={clerk}") as ws:
+        assert json.loads(ws.receive_text())["payload"]["user_code"] == "S0001"
+
+
+def test_ws_token_as_first_message(client):
+    clerk = auth(client, "S0001")["Authorization"][7:]
+    with client.websocket_connect("/ws/counter") as ws:
+        ws.send_text(json.dumps({"type": "auth", "token": clerk}))
+        assert json.loads(ws.receive_text())["type"] == "hello"
 
 
 def test_ws_rejects_foreign_origin_and_unknown_role(client):
@@ -148,8 +166,9 @@ def test_ws_rejects_foreign_origin_and_unknown_role(client):
 
 
 def test_ws_events_flow_and_staff_payload_isolated(client):
-    with client.websocket_connect(f"/ws/counter?pin={PIN}", headers={"Origin": ORIGIN}) as counter, \
-            client.websocket_connect("/ws/monitor") as monitor:
+    clerk = auth(client, "S0001")["Authorization"][7:]
+    with client.websocket_connect(f"/ws/counter?token={clerk}", headers={"Origin": ORIGIN}) as counter, \
+            client.websocket_connect("/ws/track") as monitor:  # public channel: never PII
         assert json.loads(counter.receive_text())["type"] == "hello"
         assert json.loads(monitor.receive_text())["type"] in ("hello", "client_presence")
         kiosk(client, "seene mein dard", phone="9876502000")
@@ -161,16 +180,17 @@ def test_ws_events_flow_and_staff_payload_isolated(client):
                     return m
             raise AssertionError(type_)
         c_alert = until(counter, "emergency_alert")
-        m_alert = until(monitor, "emergency_alert")
         assert c_alert["severity"] == "EMERGENCY" and c_alert["payload"]["phone"] == "9876502000"
-        assert "phone" not in m_alert["payload"] and "RAW_RULES" in m_alert["message"]
+        walkin_token(client, "bukhar hai", phone="9876502001")  # publishes queue_update to public channels
+        m_update = until(monitor, "queue_update")
+        assert "98765020" not in json.dumps(m_update)
         counter.send_text("ping")
         assert until(counter, "pong")
 
 
 def test_ws_presence_counts(client):
     with client.websocket_connect("/ws/display"):
-        with client.websocket_connect("/ws/monitor") as monitor:
+        with client.websocket_connect(f"/ws/monitor?token={STAFF['Authorization'][7:]}") as monitor:
             hello = json.loads(monitor.receive_text())
             assert hello["payload"]["presence"]["display"] == 1
 
@@ -240,10 +260,10 @@ def test_audio_purged_after_30_days(client):
     clock.advance(days=29)
     assert retention_worker.run_once(hub)["audio_deleted"] == 0
     clock.advance(days=2)
-    out = client.post("/api/admin/retention/run", headers=STAFF).json()
+    out = client.post("/api/admin/retention/run", headers=auth(client, "A0001")).json()  # 12 h session expired
     assert out["audio_deleted"] == 1 and list(audio_dir.iterdir()) == []
     assert db_val(hub, "SELECT audio_path FROM intakes WHERE ref_code=?", (res["ref_code"],)) is None
-    assert client.get("/api/admin/metrics", headers=STAFF).json()["retention"]["audio_clips"] == 0
+    assert client.get("/api/admin/metrics", headers=auth(client, "A0001")).json()["retention"]["audio_clips"] == 0
 
 
 def test_orphan_transcriptions_purged_after_24h(client):
@@ -285,7 +305,7 @@ def test_scripts_and_config(client):
     assert [q["id"] for q in s["questions"]] == ["category", "duration", "safety"]
     assert "red_flag_codes" not in json.dumps(s)
     cfg = client.get("/api/config").json()
-    assert len(cfg["opds"]) == 5 and "108" in cfg["call_opening"] and cfg["staff_auth"] is True
+    assert len(cfg["opds"]) == 5 and "108" in cfg["call_opening"] and "demo_accounts" in cfg
 
 
 def test_display_and_ws_expose_boot_id_and_staff_headroom(client):

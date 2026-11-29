@@ -50,7 +50,7 @@ jobs:
       - name: Full flow with real AI (same checks as prod-verify, against localhost)
         env:
           API_URL: http://localhost:8000
-          STAFF_PIN: local-open-demo   # local demo has no PIN: staff APIs are open, auth checks are skipped
+          VERIFY_LOGIN: A0001          # local stack seeds the demo accounts (password demo1234)
         run: python3 infra/verify/prod_verify.py --local
       - uses: actions/setup-node@v4
         with:

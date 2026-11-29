@@ -65,8 +65,13 @@ class Settings(BaseSettings):
     frontend_dir: Path | None = None     # defaults to ../frontend/dist (after `npm run build`) or ./frontend
     allowed_origins: str = "http://localhost:8000,http://127.0.0.1:8000,http://localhost:8080,http://127.0.0.1:8080"
     frontend_base_url: str = "http://localhost:8000"
-    staff_pin: str = ""                  # required in production; empty => staff auth disabled outside production
-    demo_otp_visible: bool = True        # show simulated OTP in API response (no SMS provider)
+    demo_otp_visible: bool = True        # show simulated OTP in API response (never in production)
+    # Accounts. The first ADMIN (A0001) is created on startup from ADMIN_INITIAL_PASSWORD when no admin exists.
+    admin_initial_password: str = ""
+    admin_initial_phone: str = ""
+    password_scrypt_n: int = 2 ** 14     # scrypt cost (tests lower it); stored per hash, so it can change later
+    session_hours_staff: float = 12.0    # DOCTOR / STAFF / ADMIN
+    session_days_client: float = 30.0    # CLIENT (patient household)
     enable_docs: bool = True
     stt_low_confidence: float = 0.72
 
@@ -108,8 +113,14 @@ class Settings(BaseSettings):
         return bool(self.ai_base_url.strip())
 
     @property
-    def staff_auth_enabled(self) -> bool:
-        return bool(self.staff_pin) or self.is_production
+    def demo_accounts_enabled(self) -> bool:
+        """Demo logins (password demo1234) exist only outside production: in DEMO_MODE, development or test."""
+        return not self.is_production and (self.demo_mode or self.app_env in ("development", "test"))
+
+    @property
+    def show_demo_otp(self) -> bool:
+        """The on-screen OTP fallback is a demo aid only: never in production."""
+        return self.demo_otp_visible and not self.is_production
 
 
 @lru_cache

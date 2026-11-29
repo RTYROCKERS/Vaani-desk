@@ -1,18 +1,26 @@
-import { Link } from "react-router-dom";
+import React from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useConnectionState } from "../../hooks/useWebSocket";
 import { useT } from "../../i18n";
-import { LanguagePicker, ThemeToggle, VisionPicker } from "./Prefs";
+import { screensFor } from "../../utils/roles";
+import { SettingsMenu } from "./SettingsMenu";
 
 interface StatusBarProps {
   title: string;
-  showHome?: boolean;
+  /** e.g. the voice-command mic button */
+  actions?: React.ReactNode;
 }
 
-export function StatusBar({ title, showHome = true }: StatusBarProps) {
+/** Logo + page title (with a connection dot), role chip, a screen switcher only when the user can open more than
+ *  one screen, page actions (mic) and the one ⚙ menu. */
+export function StatusBar({ title, actions }: StatusBarProps) {
   const conn = useConnectionState();
-  const { hasPin, signOut } = useAuth();
+  const { user } = useAuth();
   const t = useT();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const screens = screensFor(user);
 
   const dotCls =
     conn.online && !conn.outage
@@ -20,7 +28,6 @@ export function StatusBar({ title, showHome = true }: StatusBarProps) {
       : conn.reconnecting && !conn.outage
         ? "bg-(--c-d8a648)"
         : "bg-(--c-e05d5d)";
-
   const label = conn.outage
     ? t("Simulated outage")
     : conn.online
@@ -34,54 +41,53 @@ export function StatusBar({ title, showHome = true }: StatusBarProps) {
       id="statusbar"
       className="no-print sticky top-0 z-20 border-b border-(--c-ov)/[0.07] bg-(--c-0f1318)/90 backdrop-blur-md"
     >
-      <div className="mx-auto flex min-h-12 max-w-[1320px] flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1.5 sm:px-6">
-        <div className="flex items-center gap-2.5 text-[14px] font-semibold tracking-[-0.01em] text-(--c-e6edf3)">
-          <svg viewBox="0 0 64 64" aria-hidden="true" className="h-[18px] w-[18px] shrink-0 rounded-[4px]">
-            <rect width="64" height="64" rx="14" fill="#4ca3a8" />
-            <path d="M27 14h10v13h13v10H37v13H27V37H14V27h13z" fill="#081315" />
+      <div className="mx-auto flex min-h-14 max-w-[1320px] flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2.5 text-[15px] font-semibold tracking-[-0.01em] text-(--c-e6edf3)">
+          <svg viewBox="0 0 64 64" aria-hidden="true" className="h-5 w-5 shrink-0 rounded-[4px]">
+            <rect width="64" height="64" rx="14" fill="var(--c-4ca3a8)" />
+            <path d="M27 14h10v13h13v10H37v13H27V37H14V27h13z" fill="var(--c-081315)" />
           </svg>
-          <span className="text-(--c-8b949e) font-normal">Vaani</span>
-          <span className="text-(--c-ov)/20">/</span>
-          <span data-testid="page-title">{t(title)}</span>
+          <span data-testid="page-title" className="truncate">
+            {t(title)}
+          </span>
+          <span data-testid="server-status" title={label} className="inline-flex items-center gap-1.5">
+            <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${dotCls}`} />
+            <span className="sr-only sm:not-sr-only sm:text-[12px] sm:font-normal sm:text-(--c-8b949e)">{label}</span>
+          </span>
         </div>
 
         <div className="flex-1" />
 
-        <div
-          data-testid="server-status"
-          className="inline-flex items-center gap-2 text-[13px] font-medium text-(--c-8b949e)"
-        >
-          <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${dotCls}`} />
-          <span className={conn.outage ? "text-(--c-e5bc69)" : conn.online ? "text-(--c-c9d1d9)" : "text-(--c-e05d5d)"}>
-            {label}
+        {user && (
+          <span
+            data-testid="role-chip"
+            className="inline-flex h-8 max-w-[220px] items-center truncate rounded-full border border-(--c-ov)/[0.12] px-3 text-[13px] text-(--c-c9d1d9)"
+          >
+            <span dir="ltr" className="font-mono">{user.user_code}</span>
+            <span className="mx-1.5 text-(--c-656d76)">·</span>
+            <span className="truncate">{user.name}</span>
           </span>
-        </div>
-
-        {showHome && (
-          <Link
-            to="/"
-            title={t("Control centre")}
-            className="hidden text-[13px] font-medium text-(--c-8b949e) no-underline transition hover:text-(--c-e6edf3) sm:inline"
-          >
-            {t("Control centre")}
-          </Link>
         )}
 
-        {hasPin && (
-          <button
-            type="button"
-            data-signout="1"
-            title={t("Clear staff PIN from this browser tab")}
-            onClick={signOut}
-            className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-(--c-8b949e) transition hover:text-(--c-e6edf3)"
+        {screens.length > 1 && (
+          <select
+            data-testid="screen-switcher"
+            aria-label={t("Switch screen")}
+            value={screens.some((s) => s.path === pathname) ? pathname : ""}
+            onChange={(e) => e.target.value && navigate(e.target.value)}
+            className="h-9 max-w-[190px] cursor-pointer rounded-lg border border-(--c-ov)/[0.12] bg-(--c-12171e) px-2 text-[13px] text-(--c-e6edf3)"
           >
-            {t("Sign out")}
-          </button>
+            {!screens.some((s) => s.path === pathname) && <option value="">{t("Switch screen")}</option>}
+            {screens.map((s) => (
+              <option key={s.path} value={s.path}>
+                {t(s.title)}
+              </option>
+            ))}
+          </select>
         )}
 
-        <LanguagePicker />
-        <ThemeToggle />
-        <VisionPicker />
+        {actions}
+        <SettingsMenu />
       </div>
     </header>
   );

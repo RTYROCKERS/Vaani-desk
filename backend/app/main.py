@@ -19,8 +19,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import clock, logging_setup
 from .config import Settings, get_settings
 from .hub import Hub
-from .routers import admin_api, counter_api, demo_api, display_api, doctor_api, intake_api, pages, pharmacy_api, system, ws
-from .services import retention_worker
+from .routers import admin_api, auth_api, counter_api, demo_api, display_api, doctor_api, intake_api, pages, pharmacy_api, system, ws
+from .services import accounts, retention_worker
 from .services.llm_worker import LlmWorker
 from .state_machine import DomainError
 
@@ -40,9 +40,15 @@ def create_app(settings: Settings | None = None, ai: Any | None = None, whatsapp
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        if settings.is_production and not settings.staff_pin:
-            log.warning("STAFF_PIN not set: staff endpoints will return 503 until it is configured")
         hub.db.init()
+        with hub.db.tx() as conn:
+            boot = accounts.bootstrap(conn, settings)
+            no_admin = not conn.execute("SELECT 1 FROM users WHERE role='ADMIN' AND active=1").fetchone()
+        if boot["created"]:
+            log.info("accounts bootstrapped", extra={"accounts_created": boot["created"]})
+        if no_admin:
+            log.warning("no admin account: set ADMIN_INITIAL_PASSWORD (and optionally ADMIN_INITIAL_PHONE) and "
+                        "restart to create A0001; staff screens stay locked until then")
         hub.bus.hydrate_recent()
         settings.resolved_audio_dir.mkdir(parents=True, exist_ok=True)
         hub.llm = LlmWorker(hub)
@@ -81,7 +87,8 @@ def create_app(settings: Settings | None = None, ai: Any | None = None, whatsapp
     app.add_middleware(GZipMiddleware, minimum_size=1024)  # low-bandwidth phones: compress JSON + static assets
     app.add_middleware(
         CORSMiddleware, allow_origins=settings.origins, allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "OPTIONS"], allow_headers=["Content-Type", "X-Staff-Pin", "X-Request-ID"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization", "X-Request-ID"],
         expose_headers=["X-Request-ID", "X-TTS-Fallback", "X-TTS-Lang"], max_age=600)
 
     @app.middleware("http")
@@ -105,7 +112,7 @@ def create_app(settings: Settings | None = None, ai: Any | None = None, whatsapp
             response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
             response.headers.setdefault("Permissions-Policy", "microphone=(self), camera=(), geolocation=()")
         if request.url.path not in ("/healthz",):
-            # path only — never query strings (may carry PINs/slugs) or bodies (patient words)
+            # path only — never query strings (may carry tokens/slugs) or bodies (patient words)
             log.info("request", extra={"request_id": rid, "method": request.method, "path": _redact(request.url.path),
                                        "status": response.status_code, "ms": ms})
         return response
@@ -127,7 +134,7 @@ def create_app(settings: Settings | None = None, ai: Any | None = None, whatsapp
         errors = [{"loc": [str(x) for x in e.get("loc", ())], "msg": e.get("msg", "")} for e in exc.errors()]
         return _err(422, "validation_error", "Invalid request", request, details=errors)
 
-    for r in (system.router, intake_api.router, counter_api.router, doctor_api.router, pharmacy_api.router,
+    for r in (system.router, auth_api.router, intake_api.router, counter_api.router, doctor_api.router, pharmacy_api.router,
               pharmacy_api.patient_router, display_api.router,
               admin_api.router, demo_api.router, ws.router, pages.router):
         app.include_router(r)

@@ -45,7 +45,7 @@ class OtpRequest(_Body):
 
 class WebSubmit(_Body):
     phone: str = Field(..., max_length=20)
-    otp: str = Field(..., pattern=r"^\d{4}$")
+    otp: str | None = Field(None, pattern=r"^\d{4}$")   # not needed when a patient account is logged in
     patient_name: str = Field(..., min_length=1, max_length=80)
     patient_age: int = Field(..., ge=0, le=120)
     gender: Gender | None = None
@@ -142,8 +142,64 @@ class TtsBody(_Body):
     text: str = Field(..., min_length=1, max_length=300)
 
 
-class PinCheck(_Body):
-    pin: str = Field(..., max_length=64)
+# --------------------------------------------------------------------------- accounts
+
+Role = Literal["CLIENT", "DOCTOR", "STAFF", "ADMIN"]
+Desk = Literal["COUNTER", "PHARMACY", "EMERGENCY"]
+Otp = Field(..., pattern=r"^\d{4}$")
+
+
+class PhoneBody(_Body):
+    phone: str = Field(..., max_length=20)
+
+
+class RegisterBody(_Body):
+    phone: str = Field(..., max_length=20)
+    otp: str = Otp
+    name: str = Field(..., min_length=1, max_length=80)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class LoginBody(_Body):
+    login: str = Field(..., min_length=1, max_length=40)      # user code (C0001 / D0002 …) or phone
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class OtpLoginBody(_Body):
+    phone: str = Field(..., max_length=20)
+    otp: str = Otp
+
+
+class ResetBody(_Body):
+    phone: str = Field(..., max_length=20)
+    otp: str = Otp
+    new_password: str = Field(..., min_length=1, max_length=128)
+
+
+class UserCreate(_Body):
+    role: Role
+    name: str = Field(..., min_length=1, max_length=80)
+    password: str = Field(..., min_length=1, max_length=128)
+    phone: str | None = Field(None, max_length=20)
+    opd_code: OpdCode | None = None
+    desks: list[Desk] = Field(default_factory=list, max_length=3)
+    on_call: bool = False
+
+
+class UserPatch(_Body):
+    name: str | None = Field(None, max_length=80)
+    phone: str | None = Field(None, max_length=20)
+    opd_code: OpdCode | None = None
+    desks: list[Desk] | None = Field(None, max_length=3)
+    on_call: bool | None = None
+    active: bool | None = None
+    password: str | None = Field(None, min_length=1, max_length=128)
+
+
+class FamilyMember(_Body):
+    name: str = Field(..., min_length=1, max_length=80)
+    age: int | None = Field(None, ge=0, le=120)
+    gender: Gender | None = None
 
 
 class ModeBody(_Body):

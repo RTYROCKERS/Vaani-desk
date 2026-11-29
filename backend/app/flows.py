@@ -329,7 +329,9 @@ def _otp_hash(hub: Hub, phone: str, code: str) -> str:
     return hmac.new(hub.otp_salt, f"{phone}:{code}".encode(), hashlib.sha256).hexdigest()
 
 
-async def web_otp_request(hub: Hub, raw_phone: str, client_ip: str) -> dict[str, Any]:
+async def web_otp_request(hub: Hub, raw_phone: str, client_ip: str, label: str = "/web") -> dict[str, Any]:
+    """WhatsApp OTP (demo OTP on screen when WhatsApp is not configured, never in production).
+    Shared by /web booking and account register / OTP login / password reset."""
     phone = sm.normalize_phone(raw_phone, required=True)
     if not hub.limiter.allow(f"otp-ip:{client_ip}", 10, 600):
         raise DomainError("rate_limited", "Too many OTP requests. Try later.", 429)
@@ -354,12 +356,12 @@ async def web_otp_request(hub: Hub, raw_phone: str, client_ip: str) -> dict[str,
             log.warning("whatsapp_otp_failed", extra={"phone": sm.mask_phone(phone), "error": str(exc)})
 
     if wa_sent:
-        await hub.bus.publish("pipeline_step", "WEB", "INTAKE", f"[/web] WhatsApp OTP sent to {sm.mask_phone(phone)}")
+        await hub.bus.publish("pipeline_step", "WEB", "INTAKE", f"[{label}] WhatsApp OTP sent to {sm.mask_phone(phone)}")
         return {"sent": True, "expires_in_s": OTP_TTL_S, "channel": "whatsapp", "whatsapp_sent": True}
 
-    await hub.bus.publish("pipeline_step", "WEB", "INTAKE", f"[/web] Demo OTP issued for {sm.mask_phone(phone)}")
+    await hub.bus.publish("pipeline_step", "WEB", "INTAKE", f"[{label}] Demo OTP issued for {sm.mask_phone(phone)}")
     out: dict[str, Any] = {"sent": True, "expires_in_s": OTP_TTL_S, "channel": "demo", "whatsapp_sent": False}
-    if hub.settings.demo_otp_visible:
+    if hub.settings.show_demo_otp:
         out["demo_otp"] = code
         out["demo_note"] = (
             "WhatsApp delivery failed — using demo OTP fallback."
@@ -369,7 +371,7 @@ async def web_otp_request(hub: Hub, raw_phone: str, client_ip: str) -> dict[str,
     return out
 
 
-def _verify_otp(conn, hub: Hub, phone: str, code: str) -> None:
+def verify_otp(conn, hub: Hub, phone: str, code: str) -> None:
     r = conn.execute("SELECT * FROM web_otps WHERE phone=? AND verified=0 AND expires_at > ? ORDER BY id DESC LIMIT 1",
                      (phone, clock.ts())).fetchone()
     if not r or r["attempts"] >= OTP_MAX_ATTEMPTS:
@@ -380,31 +382,42 @@ def _verify_otp(conn, hub: Hub, phone: str, code: str) -> None:
     conn.execute("UPDATE web_otps SET verified=1 WHERE id=?", (r["id"],))
 
 
-async def web_submit(hub: Hub, body: Any) -> dict[str, Any]:
+def _link_user(conn, intake_id: int, client: dict[str, Any] | None) -> None:
+    if client:
+        conn.execute("UPDATE intakes SET user_id=? WHERE id=?", (client["id"], intake_id))
+
+
+async def web_submit(hub: Hub, body: Any, client: dict[str, Any] | None = None) -> dict[str, Any]:
     t0 = time.perf_counter()
-    phone = sm.normalize_phone(body.phone, required=True)
+    # a logged-in patient account books with its own (already verified) phone number
+    phone = client["phone"] if client else sm.normalize_phone(body.phone, required=True)
     answers = {**(body.answers or {}), "complaint": body.complaint}
     # Raw-text red-flag blocker runs FIRST — an emergency is always sent to 108, even with a bad OTP.
     pre = sm.evaluate(body.complaint, qs.validate_answers(answers), body.patient_age)["red_flag"]
     otp_ok = True
-    try:
-        with hub.tx() as conn:
-            _verify_otp(conn, hub, phone, body.otp)
-    except DomainError:
-        if not pre.is_red_flag:
-            raise
-        otp_ok = False
+    if not client:
+        try:
+            if not body.otp:
+                raise DomainError("invalid_otp", "Enter the OTP sent to your WhatsApp", 400)
+            with hub.tx() as conn:
+                verify_otp(conn, hub, phone, body.otp)
+        except DomainError:
+            if not pre.is_red_flag:
+                raise
+            otp_ok = False
     if pre.is_red_flag:
         with hub.tx() as conn:
             intake = sm.create_intake(conn, hub.settings, source="WEB", raw_transcript=body.complaint, answers=answers,
                                       name=body.patient_name if otp_ok else None, age=body.patient_age,
                                       gender=body.gender, phone=phone if otp_ok else None, consent=True)
             sm.ack_emergency(conn, intake["id"], "Remote web user shown Dial-108 screen")
+            _link_user(conn, intake["id"], client)
         await _emergency(hub, intake, "WEB", _ms(t0), alert_counter=False)
         return {"result": "108_BLOCK", "booked": False, "message": qs.PROMPTS["web_108"], "tel": "108"}
     with hub.tx() as conn:
         intake = sm.create_intake(conn, hub.settings, source="WEB", raw_transcript=body.complaint, answers=answers,
                                   name=body.patient_name, age=body.patient_age, gender=body.gender, phone=phone)
+        _link_user(conn, intake["id"], client)
         opd = sm.get_opd(conn, intake["suggested_opd"])
     ms = _ms(t0)
     await hub.bus.publish("pipeline_step", "WEB", "RULES", f"[/web] Rules passed ({ms} ms) → {intake['ref_code']} "

@@ -1,4 +1,4 @@
-"""Doctor / door-attendant console (staff PIN)."""
+"""Doctor / door-attendant console (DOCTOR; a doctor works only their own department, ADMIN may open any)."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Path, Request
@@ -7,26 +7,38 @@ from .. import flows
 from ..services import pharmacy
 from .. import state_machine as sm
 from ..models import PrescriptionBody, ReferBody, StatusBody
-from .deps import get_hub, require_staff
+from .deps import check_doctor_opd, get_hub, require_roles
 
-router = APIRouter(prefix="/api/doctor", dependencies=[Depends(require_staff)])
+doctor_user = require_roles("DOCTOR")
+router = APIRouter(prefix="/api/doctor", dependencies=[Depends(doctor_user)])
 OPD = Path(..., pattern=r"^(MED|ORTHO|ENT|GYN|PAED)$")
 
 
+def own_opd(opd_code: str = OPD, user: dict = Depends(doctor_user)) -> str:
+    check_doctor_opd(user, opd_code)
+    return opd_code
+
+
+def own_token(request: Request, token_id: int, user: dict = Depends(doctor_user)) -> int:
+    with get_hub(request).db.read() as conn:
+        check_doctor_opd(user, sm.get_token(conn, token_id)["opd_code"])
+    return token_id
+
+
 @router.get("/{opd_code}/state")
-def state(request: Request, opd_code: str = OPD):
+def state(request: Request, opd_code: str = Depends(own_opd)):
     hub = get_hub(request)
     with hub.tx() as conn:
         return sm.doctor_state(conn, hub.settings, opd_code)
 
 
 @router.post("/{opd_code}/call-next")
-async def call_next(request: Request, opd_code: str = OPD):
+async def call_next(request: Request, opd_code: str = Depends(own_opd)):
     return await flows.doctor_call_next(get_hub(request), opd_code)
 
 
 @router.post("/{opd_code}/status")
-async def status(body: StatusBody, request: Request, opd_code: str = OPD):
+async def status(body: StatusBody, request: Request, opd_code: str = Depends(own_opd)):
     hub = get_hub(request)
     with hub.tx() as conn:
         opd = sm.set_doctor_status(conn, opd_code, body.status)
@@ -42,22 +54,22 @@ def _tok(t: dict) -> dict:
 
 
 @router.post("/token/{token_id}/absent")
-async def absent(token_id: int, request: Request):
+async def absent(request: Request, token_id: int = Depends(own_token)):
     return _tok((await flows.doctor_token_action(get_hub(request), token_id, "absent"))["token"])
 
 
 @router.post("/token/{token_id}/recall")
-async def recall(token_id: int, request: Request):
+async def recall(request: Request, token_id: int = Depends(own_token)):
     return _tok((await flows.doctor_token_action(get_hub(request), token_id, "recall"))["token"])
 
 
 @router.post("/token/{token_id}/complete")
-async def complete(token_id: int, request: Request):
+async def complete(request: Request, token_id: int = Depends(own_token)):
     return _tok((await flows.doctor_token_action(get_hub(request), token_id, "complete"))["token"])
 
 
 @router.post("/token/{token_id}/refer")
-async def refer(token_id: int, body: ReferBody, request: Request):
+async def refer(body: ReferBody, request: Request, token_id: int = Depends(own_token)):
     out = await flows.doctor_token_action(get_hub(request), token_id, "refer", body)
     ref = out.get("referral")
     return {"token": _tok(out["token"]), "next_stops": out["next_stops"],
@@ -65,13 +77,13 @@ async def refer(token_id: int, body: ReferBody, request: Request):
 
 
 @router.put("/token/{token_id}/prescription")
-def save_prescription(token_id: int, body: PrescriptionBody, request: Request):
+def save_prescription(body: PrescriptionBody, request: Request, token_id: int = Depends(own_token)):
     """Doctor writes / replaces the prescription; it reaches the pharmacy counter as a PENDING order."""
     with get_hub(request).db.tx() as conn:
         return pharmacy.save_prescription(conn, token_id, body.doctor_name, body.items)
 
 
 @router.get("/token/{token_id}/prescription")
-def get_prescription(token_id: int, request: Request):
+def get_prescription(request: Request, token_id: int = Depends(own_token)):
     with get_hub(request).db.read() as conn:
         return pharmacy.staff_view(pharmacy.order(conn, token_id))
