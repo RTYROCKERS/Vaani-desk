@@ -1,16 +1,18 @@
 import { useEffect } from "react";
+import { useT } from "../i18n";
 
-export function usePageMeta(title: string, bodyClass?: string, lang = "en"): void {
+/** Page <title> (translated) + optional body class. The page language itself comes from the language picker. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function usePageMeta(title: string, bodyClass?: string, _lang?: string): void {
+  const t = useT();
+  const shown = t(title);
   useEffect(() => {
     const prevTitle = document.title;
-    const prevLang = document.documentElement.lang;
-    document.title = title;
-    document.documentElement.lang = lang;
+    document.title = shown;
     if (bodyClass) document.body.classList.add(bodyClass);
     return () => {
       document.title = prevTitle;
-      document.documentElement.lang = prevLang;
       if (bodyClass) document.body.classList.remove(bodyClass);
     };
-  }, [title, bodyClass, lang]);
+  }, [shown, bodyClass]);
 }

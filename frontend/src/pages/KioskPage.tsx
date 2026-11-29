@@ -34,6 +34,7 @@ import type {
   ScriptQuestion,
 } from "../types/api";
 import { errText } from "../utils/format";
+import { translate, useI18n } from "../i18n";
 
 /**
  * /kiosk — VOICE-FIRST help desk. After one tap ("हाँ, शुरू करें") the kiosk talks and listens by itself:
@@ -56,31 +57,34 @@ const CATEGORY_TO_OPD: Record<string, string | undefined> = {
 const SAFETY_IDS = new Set(["safety", "gyn_danger", "paed_danger"]);
 const AUTO_RESET_MS = 60_000;
 
+/** Spoken prompts: English keys, spoken in the page language (see src/i18n). */
 const P = {
-  consent: "आपकी आवाज़ सिर्फ इलाज के लिए रखी जाएगी, 30 दिन में डिलीट हो जाएगी।",
-  askComplaint: "अपनी तकलीफ बताइए। बीप के बाद बोलिए।",
-  notHeard: "माफ़ कीजिए, आवाज़ नहीं आई। अपनी तकलीफ फिर से बोलिए।",
-  notUnderstood: "माफ़ कीजिए, समझ नहीं आया।",
-  answerHint: "जवाब बोलिए, या स्क्रीन पर बटन दबाइए।",
-  askNameAge: "मरीज़ का नाम और उम्र बताइए।",
-  askAge: "उम्र कितने साल है?",
-  isCorrect: "क्या यह सही है? हाँ या नहीं बोलिए।",
-  restart: "ठीक है, फिर से बताइए।",
-  noConsent: "कोई बात नहीं। कृपया सीधे काउंटर 1 पर जाएं।",
+  consent: "Your voice is kept only for your treatment and deleted after 30 days.",
+  askComplaint: "Please tell me your problem. Speak after the beep.",
+  notHeard: "Sorry, I could not hear you. Please say your problem again.",
+  notUnderstood: "Sorry, I did not understand.",
+  answerHint: "Say your answer, or tap a button on the screen.",
+  askNameAge: "Please tell me the patient's name and age.",
+  askAge: "How old is the patient?",
+  isCorrect: "Is this correct? Please say yes or no.",
+  restart: "Okay, please tell me again.",
+  noConsent: "No problem. Please go directly to Counter 1.",
 };
+const EMERGENCY_TEXT =
+  "This may be an emergency. Please go to the Emergency Ward immediately — hospital staff here will help you.";
 
 type KioskStep = "consent" | "noconsent" | "speak" | "question" | "demographics" | "readback" | "done" | "emergency";
 type VoiceState = "idle" | "speaking" | "listening" | "thinking";
 
-const STEP_META: Record<KioskStep, { index: number; total: number; labelHi: string; labelEn: string }> = {
-  consent: { index: 1, total: 4, labelHi: "सहमति", labelEn: "Consent" },
-  noconsent: { index: 1, total: 4, labelHi: "काउंटर निर्देश", labelEn: "Counter guidance" },
-  speak: { index: 2, total: 4, labelHi: "तकलीफ़", labelEn: "Describe problem" },
-  question: { index: 3, total: 4, labelHi: "त्वरित सवाल", labelEn: "Quick questions" },
-  demographics: { index: 4, total: 4, labelHi: "जानकारी", labelEn: "Patient details" },
-  readback: { index: 4, total: 4, labelHi: "पुष्टि", labelEn: "Confirm" },
-  done: { index: 4, total: 4, labelHi: "पूरा हुआ", labelEn: "Done" },
-  emergency: { index: 0, total: 4, labelHi: "इमरजेंसी", labelEn: "Emergency" },
+const STEP_META: Record<KioskStep, { index: number; total: number; label: string }> = {
+  consent: { index: 1, total: 4, label: "Consent" },
+  noconsent: { index: 1, total: 4, label: "Counter guidance" },
+  speak: { index: 2, total: 4, label: "Describe problem" },
+  question: { index: 3, total: 4, label: "Quick questions" },
+  demographics: { index: 4, total: 4, label: "Patient details" },
+  readback: { index: 4, total: 4, label: "Confirm" },
+  done: { index: 4, total: 4, label: "Done" },
+  emergency: { index: 0, total: 4, label: "Emergency" },
 };
 
 interface Draft {
@@ -118,8 +122,32 @@ async function asWav(blob: Blob): Promise<Blob> {
 }
 
 export default function KioskPage() {
-  usePageMeta("OPD Kiosk — सहायता डेस्क", "kiosk", "hi");
+  usePageMeta("OPD Kiosk — Help desk", "kiosk");
   const toast = useToast();
+  const { t, lang, info } = useI18n();
+  // the voice loop is async: it reads the language through refs so a mid-session switch takes effect at once
+  const langRef = useRef(lang);
+  langRef.current = lang;
+  const speechRef = useRef(info.speech);
+  speechRef.current = info.speech;
+  const tr = useCallback(
+    (key: string, vars?: Record<string, string | number | null | undefined>) => translate(langRef.current, key, vars),
+    []
+  );
+  /** small English line under translated text (for volunteers), hidden when the page is in English */
+  const sub = (english: string) => (lang === "en" ? null : english);
+  /** spoken form of a question (Hindi: the script's own Hindi; others: translated) */
+  const qSpeak = useCallback(
+    (q: ScriptQuestion) => (langRef.current === "hi" ? q.text_hi : translate(langRef.current, q.text_en || q.text_hi)),
+    []
+  );
+  const qText = (q: ScriptQuestion) => (lang === "hi" ? q.text_hi : t(q.text_en || q.text_hi));
+  const optText = (o: { label_hi: string; label_en: string }) => (lang === "hi" ? o.label_hi : t(o.label_en));
+  const deptName = (o: { opd_name_hi: string; opd_name_en: string }) => (lang === "hi" ? o.opd_name_hi : t(o.opd_name_en));
+  const wayText = (w: string) => {
+    const [hi, en] = w.split(" · ");
+    return lang === "hi" ? hi : t(en || w);
+  };
   useWebSocket("kiosk");
 
   const [cfg, setCfg] = useState<PublicConfig | null>(null);
@@ -129,21 +157,15 @@ export default function KioskPage() {
   const [voice, setVoice] = useState<VoiceState>("idle");
   const [level, setLevel] = useState(0);
   const [heard, setHeard] = useState("");
-  const [hint, setHint] = useState<{ hi: string; en: string } | null>(null);
+  const [hint, setHint] = useState<string | null>(null); // English key
   const [sttBadge, setSttBadge] = useState<{ tone: BadgeTone; text: string } | null>(null);
   const [micDenied, setMicDenied] = useState(false);
-  const [formError, setFormError] = useState<{ hi: string; en: string } | null>(null);
+  const [formError, setFormError] = useState<string | null>(null); // English key
   const [doneData, setDoneData] = useState<{
     refCode: string;
-    textHi: string;
-    textEn: string;
     duplicate: boolean;
     opd: PatientOpdInfo | null;
   } | null>(null);
-  const [emgData, setEmgData] = useState({
-    textHi: "कृपया तुरंत इमरजेंसी वार्ड जाइए, यहाँ के स्टाफ आपकी मदद करेंगे।",
-    textEn: "This may be an emergency. Please go to the Emergency Ward immediately — hospital staff here will help you.",
-  });
 
   // The voice loop is async; it reads the latest draft from a ref and stops as soon as the session changes.
   const draftRef = useRef<Draft>(draft);
@@ -176,8 +198,7 @@ export default function KioskPage() {
         setScript(s);
         // fixed prompts are fetched now, so they play instantly later
         const qs = [...s.questions, ...Object.values(s.followups || {}).flat()];
-        prefetchSpeech([P.consent + " " + P.askComplaint, P.askComplaint, P.notHeard, P.answerHint,
-          P.askNameAge, P.askAge, P.isCorrect, ...qs.map((q) => q.text_hi)]);
+        void qs; // prompts are prefetched once the page language is known (effect below)
       })
       .catch((e) => toast(`Server unreachable — ${errText(e)}. Use the paper token book.`, "bad"));
     return () => {
@@ -188,6 +209,16 @@ export default function KioskPage() {
       if (resetTimer.current) window.clearTimeout(resetTimer.current);
     };
   }, [toast]);
+
+  const { ready: i18nReady } = useI18n();
+  // Warm the server voice with this language's fixed prompts (only Hindi uses the server voice).
+  useEffect(() => {
+    if (!script || !i18nReady || lang !== "hi") return;
+    const qs = [...script.questions, ...Object.values(script.followups || {}).flat()];
+    const k = (x: string) => translate("hi", x);
+    prefetchSpeech([`${k(P.consent)} ${k(P.askComplaint)}`, k(P.askComplaint), k(P.notHeard), k(P.answerHint),
+      k(P.askNameAge), k(P.askAge), k(P.isCorrect), ...qs.map((q) => q.text_hi)]);
+  }, [script, lang, i18nReady]);
 
   // ------------------------------------------------------------------------------------------ voice helpers
 
@@ -204,10 +235,27 @@ export default function KioskPage() {
     return sessionRef.current;
   }, []);
 
+  /** "Based on what you said: ENT, room 14 …" in the page language (also shown on the ticket). */
+  const doneSpeech = useCallback(
+    (ref: string, opd: PatientOpdInfo | null) => {
+      const num = ref.replace(/^#/, "");
+      if (!opd) return tr("Your details have been sent to the counter. Please go to Counter 1 and tell them number {ref}.", { ref: num });
+      const dept = langRef.current === "hi" ? opd.opd_name_hi : tr(opd.opd_name_en);
+      return tr("Based on what you said: {dept}, room {room}. First go to Counter 1 and tell them number {ref}.", {
+        dept,
+        room: opd.room_number,
+        ref: num,
+      });
+    },
+    [tr]
+  );
+
   const say = useCallback(async (s: number, text: string): Promise<boolean> => {
     if (!alive(s)) return false;
+    text = translate(langRef.current, text); // keys → page language (already-translated text passes through)
     setVoice("speaking");
-    const r = await speak(text);
+    // Hindi uses the hospital's server voice; every other language the device's own voice for that language
+    const r = await speak(text, { lang: speechRef.current, server: langRef.current === "hi" });
     if (alive(s)) setVoice("idle");
     return alive(s) && r !== "cancelled";
   }, []);
@@ -228,7 +276,7 @@ export default function KioskPage() {
       const name = (err as { name?: string })?.name;
       if (name === "NotAllowedError" || name === "NotFoundError" || name === "NotReadableError") {
         setMicDenied(true);
-        setHint({ hi: "माइक नहीं मिला — कृपया लिखें या बटन दबाएं।", en: "Microphone unavailable — please type or tap." });
+        setHint("Microphone unavailable — please type or tap.");
       }
       return null;
     } finally {
@@ -285,17 +333,13 @@ export default function KioskPage() {
         if (!alive(s)) return;
         setVoice("idle");
         if (r.emergency) {
-          const textHi = r.speak.text_hi || emgData.textHi;
-          const textEn = r.speak.text_en || emgData.textEn;
-          setEmgData({ textHi, textEn });
           goStep("emergency");
-          if (await say(s, textHi)) await say(s, textHi);
+          const emg = tr(EMERGENCY_TEXT);
+          if (await say(s, emg)) await say(s, emg);
           return;
         }
         setDoneData({
           refCode: r.ref_code,
-          textHi: r.speak.text_hi || "",
-          textEn: r.speak.text_en || `Please go to Counter 1 and share reference number ${r.ref_code}.`,
           duplicate: Boolean(r.duplicate_warning),
           opd: r.suggested_opd || null,
         });
@@ -304,21 +348,21 @@ export default function KioskPage() {
         resetTimer.current = window.setTimeout(() => {
           if (alive(s)) newPatient();
         }, AUTO_RESET_MS);
-        await say(s, r.speak.text_hi || "");
+        await say(s, doneSpeech(r.ref_code, r.suggested_opd || null));
       } catch (e: unknown) {
         if (alive(s)) setVoice("idle");
         const err = e as { code?: string; status?: number };
         if (err.code === "simulated_outage" || err.status === 0) {
-          toast("SERVER OFFLINE — USE PAPER TOKEN BOOK. Send the patient to Counter 1.", "bad");
+          toast(tr("SERVER OFFLINE — USE PAPER TOKEN BOOK. Send the patient to Counter 1."), "bad");
         } else if (err.code === "empty_intake") {
-          toast("कृपया पहले तकलीफ़ बताएं या चुनें · Please describe or select the problem first", "bad");
+          toast(tr("Please describe or select the problem first"), "bad");
           goStep("speak");
         } else {
           toast(errText(e), "bad");
         }
       }
     },
-    [emgData.textEn, emgData.textHi, goStep, newPatient, say, toast]
+    [goStep, newPatient, say, toast, tr]
   );
 
   // ------------------------------------------------------------------------------------------ questions
@@ -408,7 +452,7 @@ export default function KioskPage() {
       setHint(null);
       goStep("question"); // the screen changes at once; speech follows (never wait for audio to show it)
       if (preface && !(await say(s, preface))) return;
-      if (!listenNow && !(await say(s, q.text_hi))) return;
+      if (!listenNow && !(await say(s, qSpeak(q)))) return;
       if (!answersByVoiceRef.current) return; // tap-only / demo: wait for a button
       for (let attempt = 0; attempt < 2; attempt++) {
         const blob = await hear(s, { waitMs: 6000, maxMs: 9000 });
@@ -424,12 +468,12 @@ export default function KioskPage() {
             await applyAnswer(s, q, r.code);
             return;
           }
-          if (attempt === 0 && !(await say(s, `${P.notUnderstood} ${q.text_hi}`))) return;
+          if (attempt === 0 && !(await say(s, `${tr(P.notUnderstood)} ${qSpeak(q)}`))) return;
         } else if (attempt === 0 && !(await say(s, P.answerHint))) {
           return;
         }
       }
-      setHint({ hi: "कृपया नीचे दिए बटन में से चुनें, या माइक दबाकर बोलें।", en: "Tap an answer below, or press the mic and speak." });
+      setHint("Tap an answer below, or press the mic and speak.");
     },
     [applyAnswer, askAnswer, goStep, hear, say, setDraft, submitIntake]
   );
@@ -443,12 +487,13 @@ export default function KioskPage() {
     const cat = sc?.questions.find((q) => q.id === "category")?.options.find((o) => o.code === d.answers.category);
     const dur = sc?.questions.find((q) => q.id === "duration")?.options.find((o) => o.code === d.answers.duration);
     const bits: string[] = [];
-    if (d.name.trim()) bits.push(`नाम ${d.name.trim()}।`);
-    if (d.complaint.trim()) bits.push(`तकलीफ: ${d.complaint.trim().slice(0, 120)}।`);
-    else if (cat) bits.push(`तकलीफ: ${cat.label_hi}।`);
-    if (dur) bits.push(`${dur.label_hi}।`);
-    if (d.age.trim()) bits.push(`उम्र ${d.age.trim()} साल।`);
-    return `${bits.join(" ") || "आपकी जानकारी मिल गई है।"} ${P.isCorrect}`;
+    const hi = langRef.current === "hi";
+    if (d.name.trim()) bits.push(tr("Name: {name}.", { name: d.name.trim() }));
+    if (d.complaint.trim()) bits.push(tr("Problem: {text}.", { text: d.complaint.trim().slice(0, 120) }));
+    else if (cat) bits.push(tr("Problem: {text}.", { text: hi ? cat.label_hi : tr(cat.label_en) }));
+    if (dur) bits.push(`${hi ? dur.label_hi : tr(dur.label_en)}.`);
+    if (d.age.trim()) bits.push(tr("Age {age} years.", { age: d.age.trim() }));
+    return `${bits.join(" ") || tr("Your details have been captured.")} ${tr(P.isCorrect)}`;
   }, []);
 
   const runComplaintRef = useRef<(s: number, opts?: { prompt?: string; attempt?: number }) => Promise<void>>(
@@ -480,7 +525,7 @@ export default function KioskPage() {
         }
         if (attempt === 0 && !(await say(s, P.isCorrect))) return;
       }
-      setHint({ hi: "“सही है” या “सुधारें” दबाएँ।", en: "Tap “Correct” or “Edit”." });
+      setHint("Tap “Correct” or “Edit”.");
     },
     [askAnswer, goStep, hear, readbackSpeech, say, setDraft, submitIntake]
   );
@@ -520,7 +565,7 @@ export default function KioskPage() {
         }
         if (attempt < 2 && !(await say(s, d.name.trim() ? P.askAge : P.askNameAge))) return;
       }
-      setHint({ hi: "कृपया नाम और उम्र लिखें — या काउंटर पर बताएं।", en: "Please type the name and age, or tell the counter." });
+      setHint("Please type the name and age, or tell the counter.");
     },
     [askAnswer, goStep, hear, runReadback, say, setDraft]
   );
@@ -537,7 +582,12 @@ export default function KioskPage() {
       if (u?.duration && !answers.duration) answers.duration = u.duration;
       const queue = buildQueue(answers, u);
       setDraft({ complaint: text, understanding: u, answers, queue, qi: 0 });
-      const preface = u?.opd && u.confident ? `आपकी बात के हिसाब से यह ${u.opd.opd_name_hi} का मामला लगता है।` : "";
+      const preface =
+        u?.opd && u.confident
+          ? tr("From what you said, this looks like {dept}.", {
+              dept: langRef.current === "hi" ? u.opd.opd_name_hi : tr(u.opd.opd_name_en),
+            })
+          : "";
       await runQuestion(s, queue, 0, false, preface);
     },
     [buildQueue, runQuestion, say, setDraft]
@@ -560,8 +610,8 @@ export default function KioskPage() {
         setSttBadge({
           tone: r.stt_ok ? (r.low_confidence ? "warn" : "ok") : "warn",
           text: r.stt_ok
-            ? `Transcribed in ${(r.latency_ms / 1000).toFixed(1)}s · ${r.engine || ""}`
-            : "आवाज़ साफ़ नहीं — काउंटर स्टाफ़ सुनेंगे · Audio unclear",
+            ? tr("Transcribed in {s}s · {engine}", { s: (r.latency_ms / 1000).toFixed(1), engine: r.engine || "" })
+            : tr("Audio unclear — counter staff will listen"),
         });
         if (r.red_flag_preview) {
           await submitIntake(s, { transcript: r.transcript || "" });
@@ -596,7 +646,7 @@ export default function KioskPage() {
         await runComplaintRef.current(s, { prompt: P.notHeard, attempt: attempt + 1 });
         return;
       }
-      setHint({ hi: "माइक दबाकर फिर से बोलें, या नीचे लिखें।", en: "Press the mic and speak again, or type below." });
+      setHint("Press the mic and speak again, or type below.");
     },
     [hear, processComplaintAudio, say]
   );
@@ -613,10 +663,10 @@ export default function KioskPage() {
     if (micSupported()) {
       ensureMic().catch(() => {
         setMicDenied(true);
-        setHint({ hi: "माइक की अनुमति नहीं मिली — कृपया लिखें।", en: "Microphone not allowed — please type." });
+        setHint("Microphone not allowed — please type.");
       });
     }
-    void runComplaint(s, { prompt: `${P.consent} ${P.askComplaint}` });
+    void runComplaint(s, { prompt: `${tr(P.consent)} ${tr(P.askComplaint)}` });
   };
 
   const micAgain = () => {
@@ -647,7 +697,7 @@ export default function KioskPage() {
         await afterComplaint(s, "", null); // tap-only: go straight to the buttons
         return;
       }
-      setFormError({ hi: "कृपया बोलकर या लिखकर अपनी तकलीफ़ बताएं।", en: "Please speak or type your problem first." });
+      setFormError("Please speak or type your problem first.");
       return;
     }
     setFormError(null);
@@ -682,11 +732,11 @@ export default function KioskPage() {
     const d = draftRef.current;
     const age = parseInt(d.age.trim(), 10);
     if (!d.age.trim() || !Number.isFinite(age) || age < 0 || age > 120) {
-      setFormError({ hi: "कृपया मरीज़ की सही उम्र (0 से 120 साल) लिखें।", en: "Please enter a valid age (0–120 years)." });
+      setFormError("Please enter a valid age (0–120 years).");
       return;
     }
     if (d.phone.trim() && d.phone.replace(/\D/g, "").length !== 10) {
-      setFormError({ hi: "10 अंकों का मोबाइल नंबर लिखें (या खाली छोड़ दें)।", en: "Enter a 10-digit mobile (or leave blank)." });
+      setFormError("Enter a 10-digit mobile number (or leave it blank).");
       return;
     }
     setFormError(null);
@@ -712,16 +762,20 @@ export default function KioskPage() {
   const catOpt = script?.questions.find((q) => q.id === "category")?.options.find((o) => o.code === draft.answers.category);
   const durOpt = script?.questions.find((q) => q.id === "duration")?.options.find((o) => o.code === draft.answers.duration);
   const opdGuess = draft.understanding?.confident ? draft.understanding.opd : null;
-  const readbackRows: Array<{ label: string; primary: string; secondary?: string }> = [];
-  if (draft.name.trim()) readbackRows.push({ label: "नाम · Name", primary: draft.name.trim() });
+  const readbackRows: Array<{ label: string; primary: string; secondary?: string | null }> = [];
+  if (draft.name.trim()) readbackRows.push({ label: "Name", primary: draft.name.trim() });
   if (draft.complaint.trim())
-    readbackRows.push({ label: "आपके शब्द · You said", primary: `“${draft.complaint.trim().slice(0, 160)}”` });
+    readbackRows.push({ label: "You said", primary: `“${draft.complaint.trim().slice(0, 160)}”` });
   if (opdGuess)
-    readbackRows.push({ label: "विभाग · Department", primary: opdGuess.opd_name_hi, secondary: `${opdGuess.opd_name_en} · Room ${opdGuess.room_number}` });
-  if (catOpt) readbackRows.push({ label: "तकलीफ़ · Problem", primary: catOpt.label_hi, secondary: catOpt.label_en });
-  if (durOpt) readbackRows.push({ label: "अवधि · Duration", primary: durOpt.label_hi, secondary: durOpt.label_en });
+    readbackRows.push({
+      label: "Department",
+      primary: deptName(opdGuess),
+      secondary: `${t("Room {room}", { room: opdGuess.room_number })}${lang === "en" ? "" : ` · ${opdGuess.opd_name_en}`}`,
+    });
+  if (catOpt) readbackRows.push({ label: "Problem", primary: optText(catOpt), secondary: sub(catOpt.label_en) });
+  if (durOpt) readbackRows.push({ label: "Duration", primary: optText(durOpt), secondary: sub(durOpt.label_en) });
   if (draft.age.trim())
-    readbackRows.push({ label: "उम्र · Age", primary: `उम्र ${draft.age.trim()} साल`, secondary: `Age ${draft.age.trim()} years` });
+    readbackRows.push({ label: "Age", primary: t("{age} years", { age: draft.age.trim() }) });
 
   const voicePanel = (compact = false) =>
     draft.consent ? (
@@ -740,47 +794,47 @@ export default function KioskPage() {
     <div
       role="status"
       data-testid="kiosk-hint"
-      className="flex flex-col gap-1 rounded-lg border border-[#4ca3a8]/30 bg-[#4ca3a8]/10 px-4 py-3 text-[#9ad5d8]"
+      className="flex flex-col gap-1 rounded-lg border border-(--c-4ca3a8)/30 bg-(--c-4ca3a8)/10 px-4 py-3 text-(--c-9ad5d8)"
     >
-      <span className="text-[15px] font-medium leading-[1.6]">{hint.hi}</span>
-      <span className="text-[13px] opacity-85">{hint.en}</span>
+      <span className="text-[15px] font-medium leading-[1.6]">{t(hint)}</span>
+      {sub(hint) && <span className="text-[13px] opacity-85">{hint}</span>}
     </div>
   );
   const errorBox = formError && (
     <div
       role="alert"
       data-testid="kiosk-form-error"
-      className="flex flex-col gap-1.5 rounded-lg border border-[#d8a648]/35 bg-[#d8a648]/10 px-4 py-3 text-[#f0ca78]"
+      className="flex flex-col gap-1.5 rounded-lg border border-(--c-d8a648)/35 bg-(--c-d8a648)/10 px-4 py-3 text-(--c-f0ca78)"
     >
-      <span className="text-[14.5px] font-medium leading-[1.6]">{formError.hi}</span>
-      <span className="text-[13px] opacity-85">{formError.en}</span>
+      <span className="text-[14.5px] font-medium leading-[1.6]">{t(formError)}</span>
+      {sub(formError) && <span className="text-[13px] opacity-85">{formError}</span>}
     </div>
   );
 
   return (
-    <PageShell title="Kiosk · सहायता डेस्क">
+    <PageShell title="Kiosk · Help desk">
       <div className="mx-auto flex min-h-[calc(100vh-48px)] max-w-[880px] flex-col px-4 py-6 sm:px-6 sm:py-8">
         {step !== "consent" && step !== "emergency" && (
           <div className="mb-6 space-y-2.5">
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-baseline gap-2.5">
-                <span className="font-mono text-[12px] text-[#656d76] tabular-nums">
+                <span className="font-mono text-[12px] text-(--c-656d76) tabular-nums">
                   {meta.index}/{meta.total}
                 </span>
-                <span className="text-[14px] font-semibold text-[#e6edf3]">{meta.labelHi}</span>
-                <span className="text-[13px] text-[#656d76]">{meta.labelEn}</span>
+                <span className="text-[14px] font-semibold text-(--c-e6edf3)">{t(meta.label)}</span>
+                {sub(meta.label) && <span className="text-[13px] text-(--c-656d76)">{meta.label}</span>}
               </div>
               <button
                 type="button"
-                title="Start over for a new patient"
+                title={t("Start over for a new patient")}
                 onClick={newPatient}
-                className="cursor-pointer border-0 bg-transparent px-1 py-0.5 text-[13px] font-medium text-[#8b949e] transition hover:text-[#e6edf3]"
+                className="cursor-pointer border-0 bg-transparent px-1 py-0.5 text-[13px] font-medium text-(--c-8b949e) transition hover:text-(--c-e6edf3)"
               >
-                ↺ नया मरीज़
+                ↺ {t("New patient")}
               </button>
             </div>
-            <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.06]">
-              <div className="h-full rounded-full bg-[#4ca3a8] transition-all duration-300" style={{ width: `${progressPct}%` }} />
+            <div className="h-1 w-full overflow-hidden rounded-full bg-(--c-ov)/[0.06]">
+              <div className="h-full rounded-full bg-(--c-4ca3a8) transition-all duration-300" style={{ width: `${progressPct}%` }} />
             </div>
           </div>
         )}
@@ -790,23 +844,20 @@ export default function KioskPage() {
           {step === "consent" && (
             <section data-testid="step-consent" className="grid grid-cols-1 items-center gap-8 md:grid-cols-[1.15fr_1fr] md:gap-10">
               <div className="flex flex-col gap-5">
-                <div className="inline-flex items-center gap-2 text-[13px] font-medium text-[#5bb3b8]">
+                <div className="inline-flex items-center gap-2 text-[13px] font-medium text-(--c-5bb3b8)">
                   <SvgIcon name="shield" size={16} />
-                  <span>SRN Aspatal · OPD सहायता डेस्क</span>
+                  <span>SRN Aspatal · {t("OPD Help desk")}</span>
                 </div>
-                <h1 className="text-[clamp(1.75rem,3.6vw,2.35rem)] font-semibold leading-[1.3] tracking-[-0.02em] text-[#e6edf3]">
-                  नमस्ते,
+                <h1 className="text-[clamp(1.75rem,3.6vw,2.35rem)] font-semibold leading-[1.3] tracking-[-0.02em] text-(--c-e6edf3)">
+                  {t("Namaste,")}
                   <br />
-                  बोलकर पंजीकरण करें
+                  {t("Register by speaking")}
                 </h1>
                 <div className="flex flex-col gap-4 pt-1">
-                  <p className="text-[16.5px] leading-[1.7] text-[#c9d1d9]">
-                    एक बार बटन दबाइए — फिर सब कुछ बोलकर। मशीन आपसे सवाल पूछेगी और आपकी बात सुनेगी।
+                  <p className="text-[16.5px] leading-[1.7] text-(--c-c9d1d9)">
+                    {t("Tap once, then just talk — the kiosk asks the questions and listens to you.")}
                   </p>
-                  <p className="text-[14px] leading-relaxed text-[#8b949e]">
-                    Tap once, then just talk — the kiosk asks and listens. {script?.consent_en ||
-                      "Your voice is kept only for your treatment and deleted after 30 days."}
-                  </p>
+                  <p className="text-[14px] leading-relaxed text-(--c-8b949e)">{t(P.consent)}</p>
                 </div>
               </div>
               <div className="space-y-3.5">
@@ -814,14 +865,16 @@ export default function KioskPage() {
                   type="button"
                   data-testid="btn-consent"
                   onClick={startVoice}
-                  className="group flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-[#4ca3a8] bg-[#4ca3a8] p-5 text-left text-[#081315] transition hover:bg-[#5bb3b8] active:translate-y-[1px]"
+                  className="group flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-(--c-4ca3a8) bg-(--c-4ca3a8) p-5 text-left text-(--c-081315) transition hover:bg-(--c-5bb3b8) active:translate-y-[1px]"
                 >
-                  <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[#081315]/12">
+                  <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-(--c-081315)/12">
                     <SvgIcon name="mic" size={28} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[19px] font-bold leading-snug">हाँ, शुरू करें — बोलिए</span>
-                    <span className="mt-1.5 block text-[13px] font-medium opacity-80">Yes, start · Voice check-in</span>
+                    <span className="block text-[19px] font-bold leading-snug">{t("Yes, start — speak")}</span>
+                    {sub("Yes, start — speak") && (
+                      <span className="mt-1.5 block text-[13px] font-medium opacity-80">Yes, start · Voice check-in</span>
+                    )}
                   </span>
                   <span className="text-[20px] font-semibold transition group-hover:translate-x-0.5">→</span>
                 </button>
@@ -835,14 +888,14 @@ export default function KioskPage() {
                     goStep("noconsent");
                     void say(sessionRef.current, P.noConsent);
                   }}
-                  className="group flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-white/[0.1] bg-[#161b22] p-5 text-left text-[#e6edf3] transition hover:border-white/[0.2] hover:bg-[#1b222c] active:translate-y-[1px]"
+                  className="group flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-(--c-ov)/[0.1] bg-(--c-161b22) p-5 text-left text-(--c-e6edf3) transition hover:border-(--c-ov)/[0.2] hover:bg-(--c-1b222c) active:translate-y-[1px]"
                 >
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/[0.05] text-[#8b949e]">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-(--c-ov)/[0.05] text-(--c-8b949e)">
                     <SvgIcon name="clipboard" size={22} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[16px] font-semibold leading-snug">बिना रिकॉर्डिंग काउंटर जाएं</span>
-                    <span className="mt-1.5 block text-[13px] text-[#8b949e]">Go directly to Counter 1 — care is never refused</span>
+                    <span className="block text-[16px] font-semibold leading-snug">{t("Go to the counter without recording")}</span>
+                    <span className="mt-1.5 block text-[13px] text-(--c-8b949e)">{t("Go directly to Counter 1 — care is never refused")}</span>
                   </span>
                 </button>
               </div>
@@ -850,23 +903,23 @@ export default function KioskPage() {
           )}
 
           {step === "noconsent" && (
-            <section data-testid="step-noconsent" className="mx-auto w-full max-w-[520px] space-y-6 rounded-2xl border border-white/[0.08] bg-[#161b22] p-7 text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#4ca3a8]/12 text-[#5bb3b8]">
+            <section data-testid="step-noconsent" className="mx-auto w-full max-w-[520px] space-y-6 rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) p-7 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-(--c-4ca3a8)/12 text-(--c-5bb3b8)">
                 <SvgIcon name="clipboard" size={24} />
               </div>
               <div className="flex flex-col gap-3.5">
-                <h1 className="text-[24px] font-semibold leading-snug text-[#e6edf3]">कृपया सीधे काउंटर 1 पर जाएं</h1>
-                <p className="text-[16px] leading-[1.7] text-[#c9d1d9]">रिकॉर्डिंग के बिना भी आपका पूरा इलाज होगा।</p>
-                <p className="text-[14px] leading-relaxed text-[#8b949e]">
+                <h1 className="text-[24px] font-semibold leading-snug text-(--c-e6edf3)">{t("Please go directly to Counter 1")}</h1>
+                <p className="text-[16px] leading-[1.7] text-(--c-c9d1d9)">{t("You will receive full care even without a voice recording.")}</p>
+                <p className="text-[14px] leading-relaxed text-(--c-8b949e)">
                   Please go directly to Counter 1. You will receive full medical care even without voice recording.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                 <Button size="big" data-testid="btn-tap-only" onClick={() => goStep("speak")}>
-                  सिर्फ बटन से भरें · Tap-only
+                  {t("Use buttons only")}
                 </Button>
                 <Button variant="primary" size="big" onClick={newPatient}>
-                  नया मरीज़ / New patient
+                  {t("New patient")}
                 </Button>
               </div>
             </section>
@@ -877,18 +930,18 @@ export default function KioskPage() {
             <section data-testid="step-speak" className="w-full">
               <div className={draft.consent ? "grid grid-cols-1 items-stretch gap-6 md:grid-cols-[300px_1fr]" : "mx-auto max-w-[540px]"}>
                 {voicePanel()}
-                <div className="flex flex-col justify-between gap-5 rounded-2xl border border-white/[0.08] bg-[#161b22] p-6">
+                <div className="flex flex-col justify-between gap-5 rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) p-6">
                   <div className="space-y-4">
                     <div className="flex flex-col gap-2">
-                      <h1 className="text-[24px] font-semibold text-[#e6edf3]">अपनी तकलीफ बताइए</h1>
-                      <p className="text-[14px] leading-relaxed text-[#8b949e]">
+                      <h1 className="text-[24px] font-semibold text-(--c-e6edf3)">{t("Tell us your problem")}</h1>
+                      <p className="text-[14px] leading-relaxed text-(--c-8b949e)">
                         {draft.consent
-                          ? "बस बोलिए — जैसे “मेरे कान में दो दिन से दर्द है”। लिखना ज़रूरी नहीं · Just speak; typing is optional"
-                          : "तकलीफ लिखें या सीधे अगले सवालों पर जाएं · Type the complaint or continue to the buttons"}
+                          ? t("Just speak — for example “my ear has been hurting for two days”. Typing is optional.")
+                          : t("Type the problem, or go straight to the questions.")}
                       </p>
                     </div>
                     <div>
-                      <label htmlFor="complaint" className="sr-only">Complaint (Hindi or English)</label>
+                      <label htmlFor="complaint" className="sr-only">{t("Problem")}</label>
                       <textarea
                         id="complaint"
                         data-testid="kiosk-complaint"
@@ -900,7 +953,7 @@ export default function KioskPage() {
                           setDraft({ complaint: e.target.value, understanding: null });
                           if (formError) setFormError(null);
                         }}
-                        placeholder="जैसे: घुटने में तीन दिन से दर्द है · e.g. Ear pain for 2 days"
+                        placeholder={t("e.g. Knee pain for 3 days")}
                         className="vaani-input min-h-[110px] resize-y text-[16px] leading-relaxed"
                       />
                     </div>
@@ -912,10 +965,10 @@ export default function KioskPage() {
                     {hintBox}
                     {errorBox}
                   </div>
-                  <div className="flex items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
-                    <span className="text-[12.5px] text-[#656d76]">हिंदी या English दोनों समझेगा</span>
+                  <div className="flex items-center justify-between gap-3 border-t border-(--c-ov)/[0.07] pt-4">
+                    <span className="text-[12.5px] text-(--c-656d76)">{t("You can speak in any language")}</span>
                     <Button variant="primary" size="big" data-testid="btn-speak-next" onClick={() => void typedComplaintNext()} className="min-w-[160px]">
-                      आगे बढ़ें / Next →
+                      {t("Next")} →
                     </Button>
                   </div>
                 </div>
@@ -927,25 +980,26 @@ export default function KioskPage() {
           {step === "question" && currentQuestion && (
             <section data-testid="step-question" className="w-full space-y-6">
               <div className="flex items-center justify-between gap-3">
-                <Button variant="ghost" size="small" onClick={questionBack}>← पिछला / Back</Button>
-                <span className="font-mono text-[13px] text-[#8b949e] tabular-nums">
-                  प्रश्न {draft.qi + 1} / {draft.queue.length}
+                <Button variant="ghost" size="small" onClick={questionBack}>← {t("Back")}</Button>
+                <span className="font-mono text-[13px] text-(--c-8b949e) tabular-nums">
+                  {t("Question {n} of {total}", { n: draft.qi + 1, total: draft.queue.length })}
                 </span>
                 <Button variant="ghost" size="small" data-testid="btn-repeat" onClick={repeatPrompt}>
-                  <SvgIcon name="volume" size={15} /> दोबारा सुनें
+                  <SvgIcon name="volume" size={15} /> {t("Hear again")}
                 </Button>
               </div>
               {opdGuess && draft.qi === 0 && (
-                <div data-testid="opd-guess" className="mx-auto flex max-w-[560px] items-center justify-center gap-2 rounded-full border border-[#4ca3a8]/30 bg-[#4ca3a8]/10 px-4 py-2 text-[14px] text-[#9ad5d8]">
+                <div data-testid="opd-guess" className="mx-auto flex max-w-[560px] items-center justify-center gap-2 rounded-full border border-(--c-4ca3a8)/30 bg-(--c-4ca3a8)/10 px-4 py-2 text-[14px] text-(--c-9ad5d8)">
                   <SvgIcon name="check" size={15} />
                   <span>
-                    आपकी बात से: <b>{opdGuess.opd_name_hi}</b> · {opdGuess.opd_name_en}
+                    {t("From what you said:")} <b>{deptName(opdGuess)}</b>
+                    {lang !== "en" && ` · ${opdGuess.opd_name_en}`}
                   </span>
                 </div>
               )}
               <div className="flex flex-col gap-3 text-center">
-                <h1 className="text-[clamp(1.5rem,3.6vw,2.05rem)] font-semibold leading-snug text-[#e6edf3]">{currentQuestion.text_hi}</h1>
-                {currentQuestion.text_en && <p className="text-[15px] leading-relaxed text-[#8b949e]">{currentQuestion.text_en}</p>}
+                <h1 className="text-[clamp(1.5rem,3.6vw,2.05rem)] font-semibold leading-snug text-(--c-e6edf3)">{qText(currentQuestion)}</h1>
+                {currentQuestion.text_en && <p className="text-[15px] leading-relaxed text-(--c-8b949e)">{currentQuestion.text_en}</p>}
               </div>
               {voicePanel(true)}
               {hintBox}
@@ -961,16 +1015,16 @@ export default function KioskPage() {
                       onClick={() => tapAnswer(currentQuestion, o.code)}
                       className={`relative flex min-h-[104px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border px-4 py-4 text-center transition active:scale-[0.98] ${
                         isSelected
-                          ? "border-[#4ca3a8] bg-[#4ca3a8]/15 text-[#e6edf3] ring-1 ring-[#4ca3a8]/40"
-                          : "border-white/[0.09] bg-[#161b22] text-[#e6edf3] hover:border-[#4ca3a8] hover:bg-[#1b252c]"
+                          ? "border-(--c-4ca3a8) bg-(--c-4ca3a8)/15 text-(--c-e6edf3) ring-1 ring-(--c-4ca3a8)/40"
+                          : "border-(--c-ov)/[0.09] bg-(--c-161b22) text-(--c-e6edf3) hover:border-(--c-4ca3a8) hover:bg-(--c-1b252c)"
                       }`}
                     >
-                      <span className="text-[#5bb3b8]" aria-hidden="true">
+                      <span className="text-(--c-5bb3b8)" aria-hidden="true">
                         <SvgIcon name={o.icon || "other"} size={26} stroke={1.75} />
                       </span>
                       <span className="flex flex-col gap-1">
-                        <span className="block text-[16px] font-semibold leading-snug">{o.label_hi}</span>
-                        <span className="block text-[12.5px] text-[#8b949e]">{o.label_en}</span>
+                        <span className="block text-[16px] font-semibold leading-snug">{optText(o)}</span>
+                        <span className="block text-[12.5px] text-(--c-8b949e)">{o.label_en}</span>
                       </span>
                     </button>
                   );
@@ -981,18 +1035,18 @@ export default function KioskPage() {
 
           {/* 3. NAME / AGE — spoken; the fields fill themselves and stay editable */}
           {step === "demographics" && (
-            <section data-testid="step-demographics" className="mx-auto w-full max-w-[560px] space-y-5 rounded-2xl border border-white/[0.08] bg-[#161b22] p-6 sm:p-7">
+            <section data-testid="step-demographics" className="mx-auto w-full max-w-[560px] space-y-5 rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) p-6 sm:p-7">
               <div className="flex flex-col gap-2">
-                <h1 className="text-[24px] font-semibold text-[#e6edf3]">मरीज़ का नाम और उम्र बताइए</h1>
-                <p className="text-[14px] leading-relaxed text-[#8b949e]">
-                  जैसे “मेरा नाम कमला देवी है, उम्र 62 साल” · Say the name and age — or type them
+                <h1 className="text-[24px] font-semibold text-(--c-e6edf3)">{t(P.askNameAge)}</h1>
+                <p className="text-[14px] leading-relaxed text-(--c-8b949e)">
+                  {t("For example “My name is Kamla Devi, age 62” — or type them")}
                 </p>
               </div>
               {voicePanel(true)}
               {hintBox}
               <div className="space-y-4">
                 <div>
-                  <label htmlFor="p-name" className="mb-1.5 block text-[13.5px] font-medium text-[#c9d1d9]">नाम / Name</label>
+                  <label htmlFor="p-name" className="mb-1.5 block text-[13.5px] font-medium text-(--c-c9d1d9)">{t("Name")}</label>
                   <input
                     id="p-name"
                     type="text"
@@ -1008,8 +1062,8 @@ export default function KioskPage() {
                 </div>
                 <div className="grid grid-cols-[120px_1fr] gap-3.5">
                   <div>
-                    <label htmlFor="p-age" className="mb-1.5 block text-[13.5px] font-medium text-[#c9d1d9]">
-                      उम्र / Age <span className="text-[#e05d5d]">*</span>
+                    <label htmlFor="p-age" className="mb-1.5 block text-[13.5px] font-medium text-(--c-c9d1d9)">
+                      {t("Age")} <span className="text-(--c-e05d5d)">*</span>
                     </label>
                     <input
                       id="p-age"
@@ -1026,14 +1080,14 @@ export default function KioskPage() {
                     />
                   </div>
                   <div>
-                    <label htmlFor="p-phone" className="mb-1.5 block text-[13.5px] font-medium text-[#c9d1d9]">फ़ोन (वैकल्पिक) / Phone</label>
+                    <label htmlFor="p-phone" className="mb-1.5 block text-[13.5px] font-medium text-(--c-c9d1d9)">{t("Phone (optional)")}</label>
                     <input
                       id="p-phone"
                       type="tel"
                       data-testid="kiosk-phone"
                       inputMode="tel"
                       maxLength={14}
-                      placeholder="10-digit mobile"
+                      placeholder={t("10-digit mobile")}
                       value={draft.phone}
                       onFocus={() => voice !== "idle" && interrupt()}
                       onChange={(e) => setDraft({ phone: e.target.value })}
@@ -1044,12 +1098,12 @@ export default function KioskPage() {
               </div>
               {errorBox}
               {Number.isFinite(ageNum) && ageNum >= 60 && (
-                <div className="flex items-center gap-2 rounded-lg border border-[#4ca3a8]/25 bg-[#4ca3a8]/10 px-3.5 py-2.5 text-[13.5px] text-[#9ad5d8]">
+                <div className="flex items-center gap-2 rounded-lg border border-(--c-4ca3a8)/25 bg-(--c-4ca3a8)/10 px-3.5 py-2.5 text-[13.5px] text-(--c-9ad5d8)">
                   <span>★</span>
-                  <span>Senior citizen (60+) — Priority lane will be suggested at the counter.</span>
+                  <span>{t("Senior citizen (60+) — Priority lane will be suggested at the counter.")}</span>
                 </div>
               )}
-              <div className="flex items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
+              <div className="flex items-center justify-between gap-3 border-t border-(--c-ov)/[0.07] pt-4">
                 <Button
                   variant="ghost"
                   onClick={() => {
@@ -1059,10 +1113,10 @@ export default function KioskPage() {
                     else goStep("speak");
                   }}
                 >
-                  ← पिछला
+                  ← {t("Back")}
                 </Button>
                 <Button variant="primary" size="big" data-testid="btn-demo-next" onClick={demographicsNext} className="min-w-[160px]">
-                  आगे बढ़ें / Review →
+                  {t("Review")} →
                 </Button>
               </div>
             </section>
@@ -1070,25 +1124,24 @@ export default function KioskPage() {
 
           {/* 4. READ-BACK — "सही है?" answered by voice (हाँ / नहीं) or by the two buttons */}
           {step === "readback" && (
-            <section data-testid="step-readback" className="mx-auto w-full max-w-[580px] space-y-5 rounded-2xl border border-white/[0.08] bg-[#161b22] p-6 sm:p-7">
+            <section data-testid="step-readback" className="mx-auto w-full max-w-[580px] space-y-5 rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) p-6 sm:p-7">
               <div className="flex flex-col gap-2">
-                <h1 className="text-[24px] font-semibold text-[#e6edf3]">क्या यह जानकारी सही है?</h1>
-                <p className="text-[14px] leading-relaxed text-[#8b949e]">Say “हाँ” to send it to Counter 1, or “नहीं” to start again.</p>
+                <h1 className="text-[24px] font-semibold text-(--c-e6edf3)">{t("Is this information correct?")}</h1>
+                <p className="text-[14px] leading-relaxed text-(--c-8b949e)">{t("Say “yes” to send it to Counter 1, or “no” to start again.")}</p>
               </div>
               {voicePanel(true)}
               {hintBox}
-              <div data-testid="readback-text" className="divide-y divide-white/[0.07] rounded-xl border border-white/[0.06] bg-[#12171e] px-4">
+              <div data-testid="readback-text" className="divide-y divide-(--c-ov)/[0.07] rounded-xl border border-(--c-ov)/[0.06] bg-(--c-12171e) px-4">
                 {!readbackRows.length ? (
                   <div className="flex flex-col gap-2.5 py-4">
-                    <p className="text-[16px] leading-[1.65] text-[#e6edf3]">आपकी जानकारी मिल गई है।</p>
-                    <p className="text-[13.5px] text-[#8b949e]">Your details have been captured.</p>
+                    <p className="text-[16px] leading-[1.65] text-(--c-e6edf3)">{t("Your details have been captured.")}</p>
                   </div>
                 ) : (
                   readbackRows.map((row) => (
                     <div key={row.label} className="py-3.5">
-                      <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#656d76]">{row.label}</div>
-                      <div className="text-[16.5px] font-semibold leading-snug text-[#e6edf3]">{row.primary}</div>
-                      {row.secondary && <div className="mt-1.5 text-[13px] text-[#8b949e]">{row.secondary}</div>}
+                      <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-(--c-656d76)">{t(row.label)}</div>
+                      <div className="text-[16.5px] font-semibold leading-snug text-(--c-e6edf3)">{row.primary}</div>
+                      {row.secondary && <div className="mt-1.5 text-[13px] text-(--c-8b949e)">{row.secondary}</div>}
                     </div>
                   ))
                 )}
@@ -1102,7 +1155,7 @@ export default function KioskPage() {
                     goStep("speak");
                   }}
                 >
-                  ↺ सुधारें / Edit
+                  ↺ {t("Edit")}
                 </Button>
                 <Button
                   variant="primary"
@@ -1112,7 +1165,7 @@ export default function KioskPage() {
                   className="min-w-[220px]"
                 >
                   <SvgIcon name="check" size={18} />
-                  सही है — काउंटर भेजें
+                  {t("Correct — send to counter")}
                 </Button>
               </div>
             </section>
@@ -1120,43 +1173,45 @@ export default function KioskPage() {
 
           {/* 5. DONE — reference ticket + the department the patient's words point to */}
           {step === "done" && doneData && (
-            <section data-testid="step-done" className="mx-auto w-full max-w-[480px] overflow-hidden rounded-2xl border border-white/[0.09] bg-[#161b22] text-center">
-              <div className="h-1.5 w-full bg-[#4ca3a8]" />
+            <section data-testid="step-done" className="mx-auto w-full max-w-[480px] overflow-hidden rounded-2xl border border-(--c-ov)/[0.09] bg-(--c-161b22) text-center">
+              <div className="h-1.5 w-full bg-(--c-4ca3a8)" />
               <div className="space-y-5 p-7">
                 <div className="space-y-2">
-                  <div className="text-[14px] font-medium text-[#5ac48d]">✓ काउंटर 1 पर जानकारी भेज दी गई है</div>
-                  <div className="text-[13px] text-[#8b949e]">Your reference number · आपका रेफ़रेंस नंबर</div>
+                  <div className="text-[14px] font-medium text-(--c-5ac48d)">✓ {t("Your details have been sent to Counter 1")}</div>
+                  <div className="text-[13px] text-(--c-8b949e)">{t("Your reference number")}</div>
                 </div>
                 <div
                   data-testid="ref-number"
-                  className="rounded-xl bg-[#12171e] py-5 text-[clamp(3.2rem,12vw,4.5rem)] font-bold leading-none tracking-tight text-[#5bb3b8] tabular-nums"
+                  className="rounded-xl bg-(--c-12171e) py-5 text-[clamp(3.2rem,12vw,4.5rem)] font-bold leading-none tracking-tight text-(--c-5bb3b8) tabular-nums"
                 >
                   {doneData.refCode}
                 </div>
                 {doneData.opd && (
-                  <div data-testid="done-opd" className="space-y-1 rounded-xl border border-[#4ca3a8]/30 bg-[#4ca3a8]/10 px-4 py-3">
-                    <div className="text-[12px] uppercase tracking-[0.06em] text-[#8b949e]">संभावित विभाग · Likely department</div>
-                    <div className="text-[19px] font-semibold text-[#e6edf3]">
-                      {doneData.opd.opd_name_hi} · {doneData.opd.opd_name_en}
+                  <div data-testid="done-opd" className="space-y-1 rounded-xl border border-(--c-4ca3a8)/30 bg-(--c-4ca3a8)/10 px-4 py-3">
+                    <div className="text-[12px] uppercase tracking-[0.06em] text-(--c-8b949e)">{t("Likely department")}</div>
+                    <div className="text-[19px] font-semibold text-(--c-e6edf3)">
+                      {deptName(doneData.opd)}
+                      {lang !== "en" && ` · ${doneData.opd.opd_name_en}`}
                     </div>
-                    <div className="text-[14px] text-[#9ad5d8]">कमरा / Room {doneData.opd.room_number}</div>
-                    {doneData.opd.wayfinding_hi && <div className="text-[13px] text-[#8b949e]">{doneData.opd.wayfinding_hi}</div>}
+                    <div className="text-[14px] text-(--c-9ad5d8)">{t("Room {room}", { room: doneData.opd.room_number })}</div>
+                    {doneData.opd.wayfinding_hi && <div className="text-[13px] text-(--c-8b949e)">{wayText(doneData.opd.wayfinding_hi)}</div>}
                   </div>
                 )}
                 <div className="flex flex-col gap-3.5">
-                  <p className="text-[16.5px] leading-[1.7] text-[#e6edf3]">{doneData.textHi}</p>
-                  <p className="text-[14px] leading-relaxed text-[#8b949e]">{doneData.textEn}</p>
+                  <p data-testid="done-text" className="text-[16.5px] leading-[1.7] text-(--c-e6edf3)">
+                    {doneSpeech(doneData.refCode, doneData.opd)}
+                  </p>
                 </div>
                 {doneData.duplicate && (
-                  <p className="m-0 rounded-lg border border-[#d8a648]/30 bg-[#d8a648]/10 px-3.5 py-2.5 text-[13px] text-[#e5bc69]">
-                    Same patient already registered today — counter clerk will verify.
+                  <p className="m-0 rounded-lg border border-(--c-d8a648)/30 bg-(--c-d8a648)/10 px-3.5 py-2.5 text-[13px] text-(--c-e5bc69)">
+                    {t("Same patient already registered today — counter clerk will verify.")}
                   </p>
                 )}
                 <div className="pt-2">
                   <Button variant="primary" size="big" data-testid="btn-new" onClick={newPatient} className="min-w-[220px]">
-                    नया मरीज़ / New patient
+                    {t("New patient")}
                   </Button>
-                  <div className="mt-2 text-[12px] text-[#656d76]">Screen resets automatically for the next patient</div>
+                  <div className="mt-2 text-[12px] text-(--c-656d76)">{t("Screen resets automatically for the next patient")}</div>
                 </div>
               </div>
             </section>
@@ -1173,18 +1228,20 @@ export default function KioskPage() {
         <div className="animate-flash" aria-hidden="true">
           <SvgIcon name="alert" size={68} stroke={2} />
         </div>
-        <h1 className="text-[clamp(1.85rem,5.5vw,2.8rem)] font-bold tracking-tight text-white">यह इमरजेंसी हो सकती है · Emergency Detected</h1>
+        <h1 className="text-[clamp(1.85rem,5.5vw,2.8rem)] font-bold tracking-tight text-white">{t("This may be an emergency")}</h1>
         <div className="flex max-w-[680px] flex-col gap-4">
-          <p className="text-[clamp(1.1rem,3vw,1.35rem)] leading-[1.7] text-[#fff2f2]">{emgData.textHi}</p>
-          <p className="text-[clamp(0.98rem,2.5vw,1.2rem)] leading-relaxed text-[#fff2f2]/90">{emgData.textEn}</p>
+          <p className="text-[clamp(1.1rem,3vw,1.35rem)] leading-[1.7] text-(--c-fff2f2)">{t(EMERGENCY_TEXT)}</p>
+          {sub(EMERGENCY_TEXT) && (
+            <p className="text-[clamp(0.98rem,2.5vw,1.2rem)] leading-relaxed text-(--c-fff2f2)/90">{EMERGENCY_TEXT}</p>
+          )}
         </div>
-        <p className="text-[13.5px] opacity-85">Counter staff have received an immediate Casualty Alert. No OPD token was created.</p>
+        <p className="text-[13.5px] opacity-85">{t("Counter staff have received an immediate Casualty Alert. No OPD token was created.")}</p>
         <button
           type="button"
           onClick={newPatient}
-          className="mt-2 inline-flex h-12 cursor-pointer items-center justify-center rounded-xl border-0 bg-white px-7 text-[15.5px] font-bold text-[#8c1616] shadow-[0_8px_24px_rgba(0,0,0,0.3)]"
+          className="mt-2 inline-flex h-12 cursor-pointer items-center justify-center rounded-xl border-0 bg-white px-7 text-[15.5px] font-bold text-(--c-8c1616) shadow-[0_8px_24px_rgba(0,0,0,0.3)]"
         >
-          नया मरीज़ / New patient
+          {t("New patient")}
         </button>
       </EmergencyOverlay>
     </PageShell>
@@ -1209,45 +1266,47 @@ function VoicePanel({
   onMic: () => void;
   onStop: () => void;
 }) {
-  const label = {
-    speaking: { hi: "बोल रहा हूँ… (दबाकर बीच में बोलें)", en: "Speaking — tap to answer now" },
-    listening: { hi: "सुन रहा हूँ — बोलिए", en: "Listening — please speak" },
-    thinking: { hi: "समझ रहा हूँ…", en: "Understanding…" },
-    idle: { hi: "माइक दबाकर बोलें", en: "Tap the mic to speak" },
+  const { t, lang } = useI18n();
+  const key = {
+    speaking: "Speaking — tap to answer now",
+    listening: "Listening — please speak",
+    thinking: "Understanding…",
+    idle: "Tap the mic to speak",
   }[state];
+  const label = { main: t(key), en: key };
   const size = compact ? 92 : 150;
   const ring = state === "listening" ? 6 + Math.round(level * 26) : 0;
   return (
     <div
       data-testid="voice-panel"
       data-state={state}
-      className={`flex items-center gap-4 rounded-2xl border border-white/[0.08] bg-[#161b22] ${
+      className={`flex items-center gap-4 rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) ${
         compact ? "mx-auto max-w-[560px] flex-row p-4 text-left" : "flex-col justify-center p-6 text-center"
       }`}
     >
       <button
         type="button"
         data-testid="btn-ptt"
-        aria-label={label.en}
+        aria-label={label.main}
         disabled={disabled || state === "thinking"}
         onClick={state === "listening" ? onStop : onMic}
         style={{ width: size, height: size, boxShadow: ring ? `0 0 0 ${ring}px rgba(224,93,93,0.18)` : undefined }}
         className={`flex shrink-0 cursor-pointer select-none items-center justify-center rounded-full border-2 transition active:enabled:scale-[0.97] disabled:opacity-45 ${
           state === "listening"
-            ? "border-[#e05d5d] bg-[#e05d5d]/15 text-[#e05d5d]"
+            ? "border-(--c-e05d5d) bg-(--c-e05d5d)/15 text-(--c-e05d5d)"
             : state === "speaking"
-              ? "animate-pulse border-[#4ca3a8] bg-[#4ca3a8]/12 text-[#5bb3b8]"
-              : "border-[#4ca3a8] bg-[#1b222c] text-[#5bb3b8] hover:enabled:bg-[#222a36]"
+              ? "animate-pulse border-(--c-4ca3a8) bg-(--c-4ca3a8)/12 text-(--c-5bb3b8)"
+              : "border-(--c-4ca3a8) bg-(--c-1b222c) text-(--c-5bb3b8) hover:enabled:bg-(--c-222a36)"
         }`}
       >
         <SvgIcon name={state === "speaking" ? "volume" : "mic"} size={compact ? 30 : 44} stroke={1.75} />
       </button>
       <div className="min-w-0 space-y-1.5">
-        <div className="text-[16px] font-semibold text-[#e6edf3]" data-testid="voice-label">{label.hi}</div>
-        <div className="text-[12.5px] text-[#8b949e]">{label.en}</div>
+        <div className="text-[16px] font-semibold text-(--c-e6edf3)" data-testid="voice-label">{label.main}</div>
+        {lang !== "en" && <div className="text-[12.5px] text-(--c-8b949e)">{label.en}</div>}
         {heard && (
-          <div data-testid="voice-heard" className="text-[13.5px] italic text-[#9ad5d8]">
-            आपने कहा: “{heard.slice(0, 120)}”
+          <div data-testid="voice-heard" className="text-[13.5px] italic text-(--c-9ad5d8)">
+            {t("You said:")} “{heard.slice(0, 120)}”
           </div>
         )}
       </div>

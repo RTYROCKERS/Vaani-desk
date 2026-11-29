@@ -20,7 +20,7 @@ export const API_BASE = (
 export const WS_BASE = (CFG.WS_BASE || API_BASE.replace(/^http/, "ws")).replace(/\/+$/, "");
 
 const PIN_KEY = "opd.staffPin";
-const STAFF_RE = /^\/api\/(counter|doctor|admin|demo)\//;
+const STAFF_RE = /^\/api\/(counter|doctor|pharmacy|admin|demo)\//;
 
 export class ApiError extends Error {
   status: number;

@@ -22,10 +22,12 @@ import type {
   OpdInfo,
 } from "../types/api";
 import { errText } from "../utils/format";
+import { useT } from "../i18n";
 
 type CounterTab = "drafts" | "prebooked" | "escalated";
 
 export default function CounterPage() {
+  const t = useT();
   usePageMeta("OPD Registration Counter", undefined, "en");
   const toast = useToast();
   const { ensureStaff } = useAuth();
@@ -194,18 +196,18 @@ export default function CounterPage() {
 
   return (
     <PageShell
-      title="Counter"
+      title={t("Counter")}
       topSlot={<EmergencyStrip emergencies={queue?.emergencies || []} onAck={(it) => void handleAck(it)} />}
     >
       <main className="mx-auto flex max-w-[1320px] flex-col gap-6 px-4 py-7 sm:px-6">
         {/* Clean page header: title + desk utilities */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
-            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#e6edf3]">
-              Registration counter
+            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-(--c-e6edf3)">
+              {t("Registration counter")}
             </h1>
-            <p className="text-[14px] text-[#8b949e]">
-              Verify intake details, confirm OPD routing, and issue numeric tokens.
+            <p className="text-[14px] text-(--c-8b949e)">
+              {t("Verify intake details, confirm OPD routing, and issue numeric tokens.")}
             </p>
           </div>
 
@@ -213,7 +215,7 @@ export default function CounterPage() {
             <Button
               variant={soundOn ? "ok" : "ghost"}
               size="default"
-              title="Browsers need one click before alarm sounds can play"
+              title={t("Browsers need one click before alarm sounds can play")}
               onClick={() => {
                 audioCtx();
                 setSoundOn(true);
@@ -239,7 +241,7 @@ export default function CounterPage() {
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_330px]">
           <section className="flex flex-col gap-4">
             {/* Queue Tabs + Inline Search Filter directly above the queue it filters */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-(--c-ov)/[0.08] pb-0">
               <div role="tablist" className="flex flex-wrap gap-1">
                 {(
                   [
@@ -260,14 +262,14 @@ export default function CounterPage() {
                       onClick={() => setTab(key)}
                       className={`-mb-px inline-flex cursor-pointer items-center gap-2 border-0 border-b-2 bg-transparent px-3.5 py-2.5 text-[14px] font-medium transition ${
                         selected
-                          ? "border-b-[#4ca3a8] text-[#e6edf3]"
-                          : "border-b-transparent text-[#8b949e] hover:text-[#e6edf3]"
+                          ? "border-b-(--c-4ca3a8) text-(--c-e6edf3)"
+                          : "border-b-transparent text-(--c-8b949e) hover:text-(--c-e6edf3)"
                       }`}
                     >
                       <span>{label}</span>
                       <span
                         className={`font-mono text-[12px] tabular-nums ${
-                          selected ? "text-[#5bb3b8]" : "text-[#656d76]"
+                          selected ? "text-(--c-5bb3b8)" : "text-(--c-656d76)"
                         }`}
                       >
                         {count}
@@ -280,8 +282,8 @@ export default function CounterPage() {
               <div className="relative mb-2 w-full sm:w-[230px]">
                 <input
                   type="search"
-                  placeholder="Filter #ref, name, phone…"
-                  aria-label="Filter queue"
+                  placeholder={t("Filter #ref, name, phone…")}
+                  aria-label={t("Filter queue")}
                   value={filterText}
                   onChange={(e) => setFilterText(e.target.value)}
                   className="vaani-input !h-8 !pr-7 !text-[13px]"
@@ -289,9 +291,9 @@ export default function CounterPage() {
                 {filterText && (
                   <button
                     type="button"
-                    aria-label="Clear filter"
+                    aria-label={t("Clear filter")}
                     onClick={() => setFilterText("")}
-                    className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer border-0 bg-transparent p-0 text-[12px] text-[#8b949e] hover:text-[#e6edf3]"
+                    className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer border-0 bg-transparent p-0 text-[12px] text-(--c-8b949e) hover:text-(--c-e6edf3)"
                   >
                     ✕
                   </button>
@@ -301,9 +303,9 @@ export default function CounterPage() {
 
             <div data-testid="intake-list" className="flex flex-col gap-4">
               {!queue ? (
-                <p className="py-10 text-center text-[14px] text-[#656d76]">Loading queue…</p>
+                <p className="py-10 text-center text-[14px] text-(--c-656d76)">{t("Loading queue")}…</p>
               ) : filteredItems.length === 0 ? (
-                <div className="rounded-xl border border-white/[0.07] bg-[#161b22] px-6 py-12 text-center text-[14px] text-[#656d76]">
+                <div className="rounded-xl border border-(--c-ov)/[0.07] bg-(--c-161b22) px-6 py-12 text-center text-[14px] text-(--c-656d76)">
                   {filterText.trim()
                     ? `No matching records for “${filterText.trim()}”.`
                     : "Nothing waiting in this tab."}

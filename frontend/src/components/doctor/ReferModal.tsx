@@ -5,6 +5,7 @@ import type { DoctorActivePatient, OpdInfo, ReferResponse } from "../../types/ap
 import { errText } from "../../utils/format";
 import { Button } from "../common/Button";
 import { Modal } from "../common/Modal";
+import { useT } from "../../i18n";
 
 interface ReferModalProps {
   open: boolean;
@@ -25,6 +26,7 @@ export function ReferModal({
   onClose,
   onSuccess,
 }: ReferModalProps) {
+  const t = useT();
   const toast = useToast();
   const [targetOpd, setTargetOpd] = useState("");
   const [note, setNote] = useState("");
@@ -77,7 +79,7 @@ export function ReferModal({
           "ok"
         );
       } else {
-        toast("Next stop added", "ok");
+        toast(t("Next stop added"), "ok");
       }
       onSuccess();
     } catch (e) {
@@ -92,12 +94,12 @@ export function ReferModal({
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
         {/* Section 1: Cross-OPD Referral */}
         <div className="flex flex-col gap-3">
-          <div className="text-[11.5px] font-semibold uppercase tracking-[0.07em] text-[#656d76]">
-            Cross-OPD Referral (linked token, zero re-registration)
+          <div className="text-[11.5px] font-semibold uppercase tracking-[0.07em] text-(--c-656d76)">
+            {t("Cross-OPD Referral (linked token, zero re-registration)")}
           </div>
 
           <div>
-            <label className="mb-1.5 block text-[13px] font-medium text-[#c9d1d9]">Target OPD</label>
+            <label className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">{t("Target OPD")}</label>
             <select
               name="target"
               data-testid="refer-target"
@@ -108,7 +110,7 @@ export function ReferModal({
               }}
               className="vaani-input h-10"
             >
-              <option value="">— No cross-OPD referral —</option>
+              <option value="">{t("— No cross-OPD referral —")}</option>
               {opds
                 .filter((o) => o.code !== currentOpd)
                 .map((o) => (
@@ -122,13 +124,13 @@ export function ReferModal({
 
           {targetOpd && (
             <div>
-              <label className="mb-1.5 block text-[13px] font-medium text-[#c9d1d9]">
-                1-line clinical note <span className="font-normal text-[#656d76]">(optional)</span>
+              <label className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">
+                1-line clinical note <span className="font-normal text-(--c-656d76)">{t("(optional)")}</span>
               </label>
               <input
                 type="text"
                 maxLength={200}
-                placeholder="e.g. Knee X-ray review"
+                placeholder={t("e.g. Knee X-ray review")}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 className="vaani-input h-10"
@@ -138,9 +140,9 @@ export function ReferModal({
         </div>
 
         {/* Section 2: Lab / X-Ray / Pharmacy Next Stops */}
-        <div className="flex flex-col gap-2.5 border-t border-white/[0.07] pt-4">
-          <div className="text-[11.5px] font-semibold uppercase tracking-[0.07em] text-[#656d76]">
-            Lab / Pharmacy Next Stop (tracker instruction only)
+        <div className="flex flex-col gap-2.5 border-t border-(--c-ov)/[0.07] pt-4">
+          <div className="text-[11.5px] font-semibold uppercase tracking-[0.07em] text-(--c-656d76)">
+            {t("Lab / Pharmacy Next Stop (tracker instruction only)")}
           </div>
           <div className="flex flex-col gap-2">
             {Object.entries(nextStopOptions).map(([code, label]) => {
@@ -150,8 +152,8 @@ export function ReferModal({
                   key={code}
                   className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-2.5 text-[14px] transition ${
                     checked
-                      ? "border-[#4ca3a8] bg-[#4ca3a8]/12 text-[#e6edf3]"
-                      : "border-white/[0.07] bg-[#12171e] text-[#c9d1d9] hover:border-white/[0.15]"
+                      ? "border-(--c-4ca3a8) bg-(--c-4ca3a8)/12 text-(--c-e6edf3)"
+                      : "border-(--c-ov)/[0.07] bg-(--c-12171e) text-(--c-c9d1d9) hover:border-(--c-ov)/[0.15]"
                   }`}
                 >
                   <input
@@ -160,7 +162,7 @@ export function ReferModal({
                     data-testid={`stop-${code}`}
                     checked={checked}
                     onChange={() => toggleStop(code)}
-                    className="h-4 w-4 cursor-pointer accent-[#4ca3a8]"
+                    className="h-4 w-4 cursor-pointer accent-(--c-4ca3a8)"
                   />
                   <span>{label}</span>
                 </label>
@@ -170,13 +172,13 @@ export function ReferModal({
         </div>
 
         {formErr && (
-          <p className="rounded-lg border border-[#d8a648]/35 bg-[#d8a648]/10 px-3.5 py-2.5 text-[13px] text-[#f0ca78]">
+          <p className="rounded-lg border border-(--c-d8a648)/35 bg-(--c-d8a648)/10 px-3.5 py-2.5 text-[13px] text-(--c-f0ca78)">
             {formErr}
           </p>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
-          <span className="text-[12px] text-[#656d76]">Loop guard: max depth 2</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-(--c-ov)/[0.07] pt-4">
+          <span className="text-[12px] text-(--c-656d76)">{t("Loop guard: max depth 2")}</span>
           <Button
             type="submit"
             variant="primary"
