@@ -7,6 +7,7 @@ import { IntakeCard, type IntakeDraftEdit } from "../components/counter/IntakeCa
 import { PaperBackfillModal } from "../components/counter/PaperBackfillModal";
 import { TokenSlipModal } from "../components/counter/TokenSlipModal";
 import { PageShell } from "../components/layout/PageShell";
+import { VoiceCommand } from "../components/voice/VoiceCommand";
 import { useToast } from "../context/ToastContext";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { useDebouncedCallback } from "../hooks/useDebouncedCallback";
@@ -19,6 +20,7 @@ import type {
   CounterQueueResponse,
   FamilyMember,
   OpdInfo,
+  VoiceResult,
 } from "../types/api";
 import { errText } from "../utils/format";
 import { useT } from "../i18n";
@@ -41,6 +43,8 @@ export default function CounterPage() {
     null
   );
   const [backfillOpen, setBackfillOpen] = useState(false);
+  const [sel, setSel] = useState(0);
+  const [command, setCommand] = useState<{ seq: number; id: number; kind: "priority" | "confirm"; reason?: string } | null>(null);
 
   const soundOnRef = useRef(false);
   soundOnRef.current = soundOn;
@@ -191,9 +195,26 @@ export default function CounterPage() {
       })
     : rawItems;
 
+  const selIdx = filteredItems.length ? Math.min(sel, filteredItems.length - 1) : 0;
+  const onVoice = (r: VoiceResult) => {
+    if (r.intent === "search") {
+      setFilterText(String(r.params.query || ""));
+      setSel(0);
+      return undefined;
+    }
+    if (!filteredItems.length) return { key: "Nothing waiting in this tab." };
+    if (r.intent === "next") setSel((selIdx + 1) % filteredItems.length);
+    if (r.intent === "priority" || r.intent === "confirm") {
+      setCommand((c) => ({ seq: (c?.seq || 0) + 1, id: filteredItems[selIdx].id, kind: r.intent as "priority" | "confirm",
+        reason: r.params.priority_reason as string | undefined }));
+    }
+    return undefined;
+  };
+
   return (
     <PageShell
       title={t("Counter")}
+      actions={<VoiceCommand page="counter" onIntent={onVoice} />}
       topSlot={<EmergencyStrip emergencies={queue?.emergencies || []} onAck={(it) => void handleAck(it)} />}
     >
       <main className="mx-auto flex max-w-[1320px] flex-col gap-6 px-4 py-7 sm:px-6">
@@ -308,9 +329,11 @@ export default function CounterPage() {
                     : "Nothing waiting in this tab."}
                 </div>
               ) : (
-                filteredItems.map((it) => (
+                filteredItems.map((it, i) => (
                   <IntakeCard
                     key={it.id}
+                    selected={i === selIdx}
+                    command={command}
                     item={it}
                     opds={opds}
                     linkedMember={linked}

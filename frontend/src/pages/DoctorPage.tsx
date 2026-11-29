@@ -8,6 +8,7 @@ import { EmergencyBanner } from "../components/doctor/EmergencyBanner";
 import { ReferModal } from "../components/doctor/ReferModal";
 import { PrescriptionEditor } from "../components/pharmacy/PrescriptionEditor";
 import { PageShell } from "../components/layout/PageShell";
+import { VoiceCommand } from "../components/voice/VoiceCommand";
 import { OPD_COLORS } from "../constants/opd";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
@@ -22,6 +23,7 @@ import type {
   DoctorStatus,
   OpdInfo,
   PharmacyRecord,
+  VoiceResult,
 } from "../types/api";
 import { errText, fmtPriority } from "../utils/format";
 import { useT } from "../i18n";
@@ -64,6 +66,7 @@ export default function DoctorPage() {
   // a doctor works their own department; only an admin may switch between OPDs
   const ownOpd = user?.role === "DOCTOR" ? user.opd_code : null;
   const [emSignal, setEmSignal] = useState(0);
+  const [dictation, setDictation] = useState<{ seq: number; text: string } | null>(null);
 
   const [ready, setReady] = useState(false);
   const [opds, setOpds] = useState<OpdInfo[]>([]);
@@ -224,6 +227,30 @@ export default function DoctorPage() {
     };
   }, [activeTokenId]);
   const nextUp = state?.waiting[0] || null;
+
+  // voice: the same actions as the buttons below (call next, absent, refer, break / back, dictate notes)
+  const onVoice = async (r: VoiceResult) => {
+    if (r.intent === "call_next") return void (await handleCallNext());
+    if (r.intent === "pause") return void (await handleStatusChange("ON_BREAK"));
+    if (r.intent === "resume") return void (await handleStatusChange("IN_OPD"));
+    if (!active) return { key: "No patient is with you right now." };
+    if (r.intent === "mark_absent") return void (await handleTokenAction(active.token_id, "absent"));
+    if (r.intent === "refer") {
+      await api(`/api/doctor/token/${active.token_id}/refer`, {
+        method: "POST",
+        json: { target_opd: r.params.target_opd, next_stops: [] },
+      });
+      refresh();
+      return undefined;
+    }
+    if (r.intent === "dictate") {
+      setRxOpen(true);
+      const text = String(r.params.text || "");
+      // after the editor has mounted, so it sees a new dictation
+      window.setTimeout(() => setDictation((d) => ({ seq: (d?.seq || 0) + 1, text })), 60);
+    }
+    return undefined;
+  };
   const col = (state && OPD_COLORS[state.opd.code]?.color) || "#4ca3a8";
   const bg = (state && OPD_COLORS[state.opd.code]?.bg) || "rgba(76, 163, 168, 0.14)";
 
@@ -241,7 +268,7 @@ export default function DoctorPage() {
     : [];
 
   return (
-    <PageShell title="Doctor / Attendant">
+    <PageShell title="Doctor / Attendant" actions={<VoiceCommand page="doctor" onIntent={onVoice} />}>
       <main className="mx-auto flex max-w-[1320px] flex-col gap-6 px-4 py-7 sm:px-6">
         {user?.role === "DOCTOR" && <EmergencyBanner signal={emSignal} />}
         {/* Top OPD & Shift Control Bar — Room selector, availability toggle, live stats, and Call Next */}
@@ -523,7 +550,7 @@ export default function DoctorPage() {
                   </div>
                   {rxOpen && (
                     <div className="mt-3">
-                      <PrescriptionEditor tokenId={active.token_id} endpoint="doctor" record={rx} onSaved={setRx} />
+                      <PrescriptionEditor tokenId={active.token_id} endpoint="doctor" record={rx} onSaved={setRx} dictation={dictation} />
                     </div>
                   )}
                 </div>

@@ -5,6 +5,7 @@ import { OpdDot } from "../components/common/OpdDot";
 import { SvgIcon } from "../components/common/SvgIcon";
 import { PeopleTab } from "../components/admin/PeopleTab";
 import { PageShell } from "../components/layout/PageShell";
+import { VoiceCommand } from "../components/voice/VoiceCommand";
 import { CHANNEL_LABELS, RULE_SOURCE_LABELS } from "../constants/opd";
 import { useToast } from "../context/ToastContext";
 import { usePageMeta } from "../hooks/useBodyClass";
@@ -135,7 +136,7 @@ export default function AdminPage() {
     : [];
 
   return (
-    <PageShell title="Admin">
+    <PageShell title="Admin" actions={<VoiceCommand page="admin" />}>
       <main className="mx-auto flex max-w-[1320px] flex-col gap-7 px-4 py-7 sm:px-6 sm:py-8">
         {/* Clean page header */}
         <div className="flex flex-wrap items-end justify-between gap-4">

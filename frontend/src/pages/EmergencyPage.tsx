@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Call108Bar } from "../components/emergency/Call108";
 import { PageShell } from "../components/layout/PageShell";
+import { VoiceCommand } from "../components/voice/VoiceCommand";
 import { useAuth } from "../context/AuthContext";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { useT } from "../i18n";
@@ -11,7 +12,7 @@ import { errText } from "../utils/format";
 
 /** /emergency — public, never behind a login. Name/phone/token come prefilled from a red-flag screen or the
  *  logged-in household; "Use my current location" adds a maps link to the address. */
-export default function EmergencyPage({ voice }: { voice?: React.ReactNode }) {
+export default function EmergencyPage() {
   const t = useT();
   usePageMeta("Emergency");
   const [params] = useSearchParams();
@@ -83,7 +84,16 @@ export default function EmergencyPage({ voice }: { voice?: React.ReactNode }) {
         <p className="text-[16px] leading-relaxed text-(--c-c9d1d9)">
           {t("If someone may die, call 108 first. This form also alerts our emergency desk to send an ambulance.")}
         </p>
-        {voice}
+        <VoiceCommand
+          page="emergency"
+          big
+          onIntent={(r) => {
+            if (r.intent === "dictate_address") {
+              const said = String(r.params.text || "");
+              setAddress((a) => (a.trim() ? `${a.trim()}, ${said}` : said));
+            }
+          }}
+        />
         <form onSubmit={submit} noValidate className="flex flex-col gap-4 rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) p-5">
           <h1 className="text-[22px] font-semibold text-(--c-e6edf3)">{t("Request ambulance")}</h1>
           {tokenSlug && (

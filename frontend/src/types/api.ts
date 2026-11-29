@@ -616,3 +616,22 @@ export interface DoctorEmergency {
   pickup_address: string;
   created_at: string;
 }
+
+// ------------------------------------------------------------------ voice commands
+
+export interface SpeakText {
+  key: string;
+  vars?: Record<string, string | number | null>;
+}
+
+export interface VoiceResult {
+  transcript: string;
+  stt: { engine: string; confidence: number; ok: boolean };
+  page: string;
+  intent: string;
+  params: Record<string, unknown>;
+  needs_confirm: boolean;
+  confirm_text: SpeakText | null;
+  speak: SpeakText | null;
+  examples: string[];
+}

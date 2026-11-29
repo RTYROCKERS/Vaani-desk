@@ -194,6 +194,80 @@ test("emergency: request ambulance (no login) → desk dispatches → family pag
   await docCtx.close();
 });
 
+test("voice: doctor says 'call next' → confirm by saying yes → patient called; unknown phrase shows examples", async ({ browser, request }) => {
+  const tok = await (await request.post(`${API}/api/counter/backfill`, { headers: bearer(await token(request, "S0001")),
+    data: { opd_code: "ORTHO", patient_name: "Smoke Voice", patient_age: 50, complaint: "ghutne me dard" } })).json();
+  const ctx = await signedIn(browser, request, "D0002");
+  const page = await ctx.newPage();
+  await page.goto("/doctor");
+  await page.getByTestId("status-IN_OPD").click();
+  for (let i = 0; i < 20; i++) { // earlier ORTHO patients from other tests are called through first
+    if (((await page.getByTestId("active-token").textContent({ timeout: 2000 }).catch(() => "")) || "").trim() === String(tok.token_number)) break;
+    await page.getByTestId("voice-mic").click(); // opens the panel (headless: no microphone → typed command)
+    await page.getByTestId("voice-text").fill("agle ko bulao");
+    await page.getByTestId("voice-send").click();
+    await expect(page.getByTestId("voice-heard")).toContainText("agle ko bulao");
+    await expect(page.getByTestId("voice-reply")).toHaveText("Call the next patient?");
+    await page.getByTestId("voice-text").fill("haan"); // spoken "yes" confirms
+    await page.getByTestId("voice-send").click();
+    await expect(page.getByTestId("voice-confirm")).toHaveCount(0);
+    await page.waitForTimeout(400);
+  }
+  await expect(page.getByTestId("active-token")).toHaveText(String(tok.token_number));
+  await page.getByTestId("voice-text").fill("what a lovely day");
+  await page.getByTestId("voice-send").click();
+  await expect(page.getByTestId("voice-examples")).toContainText("Call next");
+  await page.getByTestId("voice-text").fill("note after food twice a day");
+  await page.getByTestId("voice-send").click();
+  await expect(page.getByTestId("rx-editor")).toBeVisible();
+  await expect(page.getByPlaceholder("Notes (after food…)").first()).toHaveValue("after food twice a day");
+  await ctx.close();
+});
+
+test("voice: patient says 'book … ear pain' → booking form prefilled; emergency desk 'send ambulance' with the confirm button", async ({ browser, request }) => {
+  const ctx = await signedIn(browser, request, "C0001");
+  const page = await ctx.newPage();
+  await page.goto("/home");
+  await page.getByTestId("voice-big").click();
+  await page.getByTestId("voice-text").fill("book a visit, kaan me dard hai");
+  await page.getByTestId("voice-send").click();
+  await expect(page).toHaveURL(/\/web\?complaint=/);
+  await expect(page.getByTestId("web-complaint")).toHaveValue("book a visit, kaan me dard hai");
+  await ctx.close();
+
+  const anon = await browser.newPage();
+  await anon.goto("/emergency");
+  await anon.getByTestId("voice-big").click();
+  await anon.getByTestId("voice-text").fill("Plot 9, Mall Road, behind the post office");
+  await anon.getByTestId("voice-send").click();
+  await expect(anon.getByTestId("em-address")).toHaveValue("Plot 9, Mall Road, behind the post office");
+  await anon.getByTestId("em-name").fill("Smoke Voice Emergency");
+  await anon.getByTestId("em-phone").fill(randPhone());
+  await anon.getByTestId("em-submit").click();
+  await expect(anon.getByTestId("em-status")).toBeVisible();
+
+  const deskCtx = await signedIn(browser, request, "S0003");
+  const desk = await deskCtx.newPage();
+  await desk.goto("/emergency-board");
+  await desk.getByTestId("voice-mic").click();
+  await desk.getByTestId("voice-text").fill("ambulance bhejo");
+  await desk.getByTestId("voice-send").click();
+  await expect(desk.getByTestId("voice-reply")).toHaveText("Send an ambulance?");
+  await desk.getByTestId("voice-confirm").click();
+  await expect(desk.getByTestId("voice-reply")).toHaveText("Done.");
+  await desk.getByTestId("voice-text").fill("on the way, 5 minutes");
+  await desk.getByTestId("voice-send").click();
+  await desk.getByTestId("voice-confirm").click();
+  await expect(anon.getByTestId("em-status")).toHaveAttribute("data-trip", "ON_THE_WAY");
+  await expect(anon.getByTestId("em-eta")).toHaveText("About 5 minutes");
+  await desk.getByTestId("voice-text").fill("resolve");
+  await desk.getByTestId("voice-send").click();
+  await desk.getByTestId("voice-confirm").click();
+  await expect(anon.getByTestId("em-status")).toContainText("The hospital has closed this case.");
+  await deskCtx.close();
+  await anon.close();
+});
+
 test("web red flag is blocked and shows the 108 screen", async ({ page }) => {
   await page.goto("/web");
   await page.getByTestId("web-phone").fill(randPhone());

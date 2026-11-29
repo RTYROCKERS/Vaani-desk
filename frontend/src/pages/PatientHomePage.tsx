@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { PageShell } from "../components/layout/PageShell";
+import { VoiceCommand } from "../components/voice/VoiceCommand";
 import { useAuth } from "../context/AuthContext";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { opdName, useI18n } from "../i18n";
@@ -22,10 +23,11 @@ const STAGE_LABEL: Record<string, string> = {
 };
 
 /** /home — the simplest screen in the app: greeting, (mic, phase 3), and three big tiles. Nothing else. */
-export default function PatientHomePage({ voice }: { voice?: ReactNode }) {
+export default function PatientHomePage() {
   const { t, lang } = useI18n();
   usePageMeta("My health desk");
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [visits, setVisits] = useState<Visit[] | null>(null);
   const [showVisits, setShowVisits] = useState(false);
   const [opds, setOpds] = useState<OpdInfo[]>([]);
@@ -51,7 +53,19 @@ export default function PatientHomePage({ voice }: { voice?: ReactNode }) {
           <span dir="ltr" className="font-mono text-[15px] font-normal text-(--c-8b949e)">{user?.user_code}</span>
         </h1>
 
-        {voice}
+        <VoiceCommand
+          page="home"
+          big
+          onIntent={(r) => {
+            if (r.intent === "book") {
+              const q = new URLSearchParams({ complaint: String(r.params.complaint || "") });
+              if (r.params.member_id) q.set("for", String(r.params.member_id));
+              navigate(`/web?${q.toString()}`);
+            } else if (r.intent === "emergency") {
+              navigate("/emergency");
+            }
+          }}
+        />
 
         <Link
           to="/web"

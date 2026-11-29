@@ -11,6 +11,7 @@ import {
 } from "../components/control/LivePipelineSvg";
 import { SplitFrameDrawer } from "../components/control/SplitFrameDrawer";
 import { PageShell } from "../components/layout/PageShell";
+import { VoiceCommand } from "../components/voice/VoiceCommand";
 import { useToast } from "../context/ToastContext";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { useDebouncedCallback } from "../hooks/useDebouncedCallback";
@@ -525,7 +526,7 @@ export default function ControlCentrePage() {
   };
 
   return (
-    <PageShell title="Control Centre" showHome={false}>
+    <PageShell title="Control Centre" actions={<VoiceCommand page="control" />}>
       <main id="app" className="mx-auto max-w-[1320px] space-y-8 px-4 py-7 sm:px-6 sm:py-8">
         {/* 1. Clean Masthead + Integrated Ops Bar */}
         <section className="space-y-5">

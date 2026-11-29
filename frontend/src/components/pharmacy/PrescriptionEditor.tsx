@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../common/Button";
 import { useToast } from "../../context/ToastContext";
 import { api } from "../../services/api";
@@ -27,12 +27,15 @@ export function PrescriptionEditor({
   record,
   defaultDoctor = "",
   onSaved,
+  dictation,
 }: {
   tokenId: number;
   endpoint: "doctor" | "pharmacy";
   record: PharmacyRecord | null;
   defaultDoctor?: string;
   onSaved: (r: PharmacyRecord) => void;
+  /** voice dictation ("note: after food, twice a day") appended to the last medicine's notes */
+  dictation?: { seq: number; text: string } | null;
 }) {
   const t = useT();
   const toast = useToast();
@@ -57,6 +60,17 @@ export function PrescriptionEditor({
     );
     setDoctor(record?.token.doctor_name || record?.order?.doctor_name || defaultDoctor);
   }, [record, defaultDoctor, tokenId]);
+
+  const seenDictation = useRef(dictation?.seq ?? 0); // a remount never re-appends old dictation
+  useEffect(() => {
+    if (!dictation?.text || locked || dictation.seq <= seenDictation.current) return;
+    seenDictation.current = dictation.seq;
+    setRows((rs) => {
+      const i = rs.length - 1;
+      return rs.map((r, j) => (j === i ? { ...r, doctor_notes: `${r.doctor_notes ? `${r.doctor_notes} ` : ""}${dictation.text}`.slice(0, 500) } : r));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dictation?.seq]);
 
   const set = (i: number, k: keyof Row, v: string) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
 
