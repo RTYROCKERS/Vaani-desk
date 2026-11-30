@@ -31,6 +31,16 @@ The API runs on http://localhost:8000.
 > from your `.env` / secrets and set **`ADMIN_INITIAL_PASSWORD`** (≥ 8 chars, optional `ADMIN_INITIAL_PHONE`)
 > once: on startup, if no admin exists, `A0001` is created with it. The admin then creates doctors and staff under
 > **Admin → People**. In `APP_ENV=production` there are no demo accounts.
+* **Opening it from another device** (a phone or laptop on the same Wi-Fi): on the same computer nothing needs
+  setting, but other devices need the computer's LAN IP allowed. Put a `.env` next to `docker-compose.yml`
+  (replace `192.168.1.50` with that computer's IP), then run `docker compose up` again:
+  ```bash
+  FRONTEND_BASE_URL=http://192.168.1.50:8080
+  ALLOWED_ORIGINS=http://192.168.1.50:8080,http://localhost:8080,http://127.0.0.1:8080
+  ```
+  Without it, the page from another device can't reach the API (its address isn't allowed), and QR codes and tracker
+  links point to `localhost`. Give the computer a fixed IP so printed QR codes keep working. The production deploy
+  (GitHub Pages) sets both values itself.
 * Synthetic demo data only. Log in as `A0001` → control centre (`/control`): **Reset Demo DB** / **Inject scenario** drive the flow.
 * Stop with `docker compose down` (add `-v` to wipe the demo database volume).
 
