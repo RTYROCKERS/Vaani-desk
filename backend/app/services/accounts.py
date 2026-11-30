@@ -81,6 +81,7 @@ def public_user(u: dict[str, Any]) -> dict[str, Any]:
     """What the browser may see about an account (never the password hash or lockout counters)."""
     return {"id": u["id"], "user_code": u["user_code"], "role": u["role"], "name": u["name"],
             "phone": u["phone"], "opd_code": u["opd_code"], "desks": _desks(u.get("desks")),
+            "room_number": u.get("room_number"), "duty_status": u.get("duty_status", "IN_OPD"),
             "on_call": bool(u["on_call"]), "active": bool(u["active"]), "created_at": u["created_at"],
             "last_login_at": u["last_login_at"]}
 
@@ -137,6 +138,7 @@ def _clean_opd(conn: sqlite3.Connection, role: str, opd_code: str | None) -> str
 
 def create_user(conn: sqlite3.Connection, *, role: str, name: str, password: str, phone: str | None = None,
                 opd_code: str | None = None, desks: list[str] | None = None, on_call: bool = False,
+                room_number: str | None = None, duty_status: str = "IN_OPD",
                 code: str | None = None, scrypt_n: int = 2 ** 14, check_policy: bool = True) -> dict[str, Any]:
     if role not in ROLES:
         raise DomainError("invalid_role", "Unknown role", 422)
@@ -150,12 +152,17 @@ def create_user(conn: sqlite3.Connection, *, role: str, name: str, password: str
         raise DomainError("phone_registered", "This phone number already has an account. Log in instead.", 409)
     desks_v = _clean_desks(role, desks)
     opd = _clean_opd(conn, role, opd_code)
+    room = (room_number or (sm.get_opd(conn, opd)["room_number"] if opd else None)) if role == "DOCTOR" else None
+    if role == "DOCTOR" and conn.execute(
+            "SELECT 1 FROM users WHERE role='DOCTOR' AND active=1 AND opd_code=? AND room_number=?",
+            (opd, room)).fetchone():
+        raise DomainError("room_in_use", "Another active doctor in this department already uses that room", 409)
     code = code or next_code(conn, role)
     cur = conn.execute(
-        "INSERT INTO users(user_code, role, name, phone, password_hash, opd_code, desks, on_call, created_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO users(user_code, role, name, phone, password_hash, opd_code, desks, on_call, room_number, duty_status, created_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (code, role, name[:80], phone, hash_password(password, scrypt_n), opd, json.dumps(desks_v),
-         int(bool(on_call) and role == "DOCTOR"), clock.ts()))
+         int(bool(on_call) and role == "DOCTOR"), room, duty_status if role == "DOCTOR" else "IN_OPD", clock.ts()))
     return get_user(conn, cur.lastrowid)
 
 
@@ -175,6 +182,19 @@ def update_user(conn: sqlite3.Connection, user: dict[str, Any], changes: dict[st
         sets["phone"] = phone
     if changes.get("opd_code") is not None:
         sets["opd_code"] = _clean_opd(conn, role, changes["opd_code"])
+    target_opd = sets.get("opd_code", user.get("opd_code"))
+    if role == "DOCTOR" and "room_number" in changes:
+        room = (changes["room_number"] or sm.get_opd(conn, target_opd)["room_number"]).strip()
+        sets["room_number"] = room
+    elif role == "DOCTOR" and "opd_code" in sets and not user.get("room_number"):
+        sets["room_number"] = sm.get_opd(conn, target_opd)["room_number"]
+    if role == "DOCTOR" and ("opd_code" in sets or "room_number" in sets or changes.get("active") is True):
+        room = sets.get("room_number", user.get("room_number"))
+        if conn.execute("SELECT 1 FROM users WHERE role='DOCTOR' AND active=1 AND opd_code=? AND room_number=? AND id!=?",
+                        (target_opd, room, user["id"])).fetchone():
+            raise DomainError("room_in_use", "Another active doctor in this department already uses that room", 409)
+    if role == "DOCTOR" and changes.get("duty_status") is not None:
+        sets["duty_status"] = changes["duty_status"]
     if changes.get("desks") is not None:
         sets["desks"] = json.dumps(_clean_desks(role, changes["desks"]))
     if changes.get("on_call") is not None:

@@ -130,6 +130,7 @@ def create_user(body: UserCreate, request: Request, _: dict = Depends(admin_only
     with hub.tx() as conn:
         u = accounts.create_user(conn, role=body.role, name=body.name, password=body.password, phone=body.phone,
                                  opd_code=body.opd_code, desks=list(body.desks), on_call=body.on_call,
+                                 room_number=body.room_number, duty_status=body.duty_status,
                                  scrypt_n=hub.settings.password_scrypt_n)
         return accounts.public_user(u)
 

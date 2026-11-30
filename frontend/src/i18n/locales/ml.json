@@ -705,5 +705,11 @@
  "{who}: please ask at the registration counter.": "{who}: രജിസ്ട്രേഷൻ കൗണ്ടറിൽ ചോദിക്കുക.",
  "{who}: token {token}, {n} patients ahead of you. Room {room}.": "{who}: ടോക്കൺ {token}, നിങ്ങൾക്കു മുമ്പ് {n} പേർ. മുറി {room}.",
  "{who}: your turn now. Please go to room {room}.": "{who}: ഇപ്പോൾ നിങ്ങളുടെ ഊഴം. മുറി {room}-ലേക്ക് പോകുക.",
- "— No cross-OPD referral —": "— മറ്റൊരു OPD-യിലേക്ക് റഫറൽ ഇല്ല —"
+ "— No cross-OPD referral —": "— മറ്റൊരു OPD-യിലേക്ക് റഫറൽ ഇല്ല —",
+ "Cabin / room number": "Cabin / room number",
+ "Duty status": "Duty status",
+ "IN_OPD": "Available",
+ "ON_BREAK": "On break",
+ "CLOSED": "Unavailable",
+ "Live cabin queues": "Live cabin queues"
 }

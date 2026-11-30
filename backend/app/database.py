@@ -103,6 +103,8 @@ CREATE TABLE IF NOT EXISTS tokens (
     referral_depth      INTEGER NOT NULL DEFAULT 0,
     parent_token_id     INTEGER REFERENCES tokens(id),
     referral_note       TEXT,
+    doctor_user_id     INTEGER REFERENCES users(id),
+    doctor_name        TEXT,
     next_stop_markers   TEXT NOT NULL DEFAULT '[]',
     is_next_day_priority INTEGER NOT NULL DEFAULT 0,
     service_date        TEXT NOT NULL,
@@ -228,6 +230,9 @@ CREATE TABLE IF NOT EXISTS users (
     opd_code            TEXT REFERENCES opd_config(code),
     desks               TEXT NOT NULL DEFAULT '[]',
     on_call             INTEGER NOT NULL DEFAULT 0,
+    room_number         TEXT,
+    duty_status         TEXT NOT NULL DEFAULT 'IN_OPD',
+    last_assigned_at    TEXT,
     emergency_status    TEXT NOT NULL DEFAULT 'AVAILABLE',
     active              INTEGER NOT NULL DEFAULT 1,
     failed_logins       INTEGER NOT NULL DEFAULT 0,
@@ -284,6 +289,8 @@ ALL_TABLES = ("system_events", "audio_clips", "emergency_cases", "emergency_room
 # Columns added after the first release: CREATE TABLE IF NOT EXISTS does not add them to an existing database.
 COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "intakes": {"user_id": "INTEGER"},
+    "users": {"room_number": "TEXT", "duty_status": "TEXT NOT NULL DEFAULT 'IN_OPD'", "last_assigned_at": "TEXT"},
+    "tokens": {"doctor_user_id": "INTEGER REFERENCES users(id)", "doctor_name": "TEXT"},
 }
 
 
@@ -366,6 +373,21 @@ def migrate_columns(conn: sqlite3.Connection) -> None:
         for col, ddl in cols.items():
             if col not in have:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+    # Give legacy doctors a usable cabin and separate duplicate legacy rooms deterministically.
+    for opd in conn.execute("SELECT code, room_number FROM opd_config ORDER BY code").fetchall():
+        doctors = conn.execute("SELECT id, room_number FROM users WHERE role='DOCTOR' AND opd_code=? ORDER BY id",
+                               (opd["code"],)).fetchall()
+        used: set[str] = set()
+        for doctor in doctors:
+            room = doctor["room_number"] or opd["room_number"]
+            if room in used:
+                suffix = 2
+                while f"{room}-{suffix}" in used:
+                    suffix += 1
+                room = f"{room}-{suffix}"
+            used.add(room)
+            if doctor["room_number"] != room:
+                conn.execute("UPDATE users SET room_number=? WHERE id=?", (room, doctor["id"]))
 
 
 def seed_opds(conn: sqlite3.Connection) -> None:

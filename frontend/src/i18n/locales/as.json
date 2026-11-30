@@ -705,5 +705,11 @@
  "{who}: please ask at the registration counter.": "{who}: পঞ্জীয়ন কাউণ্টাৰত সোধক।",
  "{who}: token {token}, {n} patients ahead of you. Room {room}.": "{who}: টোকেন {token}, আপোনাৰ আগত {n} জন। কোঠা {room}।",
  "{who}: your turn now. Please go to room {room}.": "{who}: এতিয়া আপোনাৰ পাল। কোঠা {room}লৈ যাওক।",
- "— No cross-OPD referral —": "— আন OPD লৈ কোনো ৰেফাৰেল নাই —"
+ "— No cross-OPD referral —": "— আন OPD লৈ কোনো ৰেফাৰেল নাই —",
+ "Cabin / room number": "Cabin / room number",
+ "Duty status": "Duty status",
+ "IN_OPD": "Available",
+ "ON_BREAK": "On break",
+ "CLOSED": "Unavailable",
+ "Live cabin queues": "Live cabin queues"
 }

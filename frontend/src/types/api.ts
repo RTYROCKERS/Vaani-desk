@@ -225,11 +225,14 @@ export interface CounterQueueResponse {
 }
 
 export interface ConfirmTokenResponse {
+  token_id: number;
   token_number: number;
   opd_code: OpdCode;
   opd_name_hi: string;
   opd_name_en: string;
   room_number: string;
+  doctor_id: number | null;
+  doctor_name: string | null;
   wayfinding_hi: string;
   priority_reason?: string;
   qr_svg: string;
@@ -266,6 +269,9 @@ export interface BackfillResponse {
   token_id?: number;
   token_number?: number;
   opd_code?: OpdCode;
+  room_number?: string;
+  doctor_id?: number | null;
+  doctor_name?: string | null;
   track_slug?: string;
   track_url?: string;
 }
@@ -359,6 +365,8 @@ export interface TrackResponse {
   opd_name_hi: string;
   opd_name_en: string;
   room_number: string;
+  doctor_id?: number | null;
+  doctor_name?: string | null;
   wayfinding_hi: string;
   doctor_status: DoctorStatus;
   stage: string;
@@ -511,6 +519,8 @@ export interface User {
   name: string;
   phone: string | null;
   opd_code: string | null;
+  room_number: string | null;
+  duty_status: DoctorStatus;
   desks: Desk[];
   on_call: boolean;
   active: boolean;

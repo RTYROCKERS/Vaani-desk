@@ -22,6 +22,12 @@ def queue(request: Request):
         return sm.counter_queue(conn, hub.settings)
 
 
+@router.get("/cabin-queues")
+def cabin_queues(request: Request):
+    with get_hub(request).db.read() as conn:
+        return sm.cabin_queues(conn)
+
+
 @router.get("/lookup")
 def lookup(request: Request, phone: str = Query(..., max_length=20)):
     hub = get_hub(request)
@@ -78,6 +84,7 @@ async def backfill(body: BackfillBody, request: Request):
     await flows._queue_changed(hub, tok["opd_code"], "backfill", token_id=tok["id"])
     return {"emergency": False, "intake_id": intake["id"], "ref_code": intake["ref_code"], "token_id": tok["id"],
             "token_number": tok["token_number"], "opd_code": tok["opd_code"], "track_slug": tok["track_slug"],
+            "doctor_id": tok["doctor_user_id"], "doctor_name": tok["doctor_name"], "room_number": tok["room_number"],
             "track_url": flows.track_url(hub, tok["track_slug"])}
 
 

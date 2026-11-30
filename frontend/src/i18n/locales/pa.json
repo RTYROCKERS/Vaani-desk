@@ -705,5 +705,11 @@
  "{who}: please ask at the registration counter.": "{who}: ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਕਾਊਂਟਰ 'ਤੇ ਪੁੱਛੋ।",
  "{who}: token {token}, {n} patients ahead of you. Room {room}.": "{who}: ਟੋਕਨ {token}, ਤੁਹਾਡੇ ਤੋਂ ਪਹਿਲਾਂ {n} ਮਰੀਜ਼। ਕਮਰਾ {room}।",
  "{who}: your turn now. Please go to room {room}.": "{who}: ਹੁਣ ਤੁਹਾਡੀ ਵਾਰੀ। ਕਮਰਾ {room} ਵਿੱਚ ਜਾਓ।",
- "— No cross-OPD referral —": "— ਦੂਜੀ OPD ਵਿੱਚ ਕੋਈ ਰੈਫ਼ਰਲ ਨਹੀਂ —"
+ "— No cross-OPD referral —": "— ਦੂਜੀ OPD ਵਿੱਚ ਕੋਈ ਰੈਫ਼ਰਲ ਨਹੀਂ —",
+ "Cabin / room number": "Cabin / room number",
+ "Duty status": "Duty status",
+ "IN_OPD": "Available",
+ "ON_BREAK": "On break",
+ "CLOSED": "Unavailable",
+ "Live cabin queues": "Live cabin queues"
 }

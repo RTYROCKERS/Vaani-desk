@@ -36,6 +36,7 @@ export function TokenSlipModal({ data, onClose }: TokenSlipModalProps) {
           <div className="mt-1 text-[15.5px] font-medium text-(--c-c9d1d9)">
             {t("Room {room}", { room: r.room_number })} — {wayfinding(r.wayfinding_hi, lang, t)}
           </div>
+          {r.doctor_name && <div className="text-[15px] font-semibold text-(--c-e6edf3)">{t("Doctor")}: {r.doctor_name}</div>}
         </div>
         {r.priority_reason && r.priority_reason !== "NONE" && (
           <Badge tone="warn">Priority: {prioLabel}</Badge>

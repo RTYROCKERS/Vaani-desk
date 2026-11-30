@@ -189,6 +189,7 @@ export default function TrackPage() {
                 <span>
                   {t("Room {room}", { room: data.room_number })} — {wayfinding(data.wayfinding_hi, lang, t)}
                 </span>
+                {data.doctor_name && <span className="w-full text-center">{t("Doctor")}: {data.doctor_name}</span>}
               </div>
 
               {/* Doctor Status & Stage */}

@@ -381,6 +381,7 @@ async def counter_confirm(hub: Hub, intake_id: int, body: Any) -> dict[str, Any]
                                    "token_number": token["token_number"]})
     await _queue_changed(hub, token["opd_code"], "token_issued", token_id=token["id"])
     return {"token_id": token["id"], "token_number": token["token_number"], "opd_code": token["opd_code"],
+            "doctor_id": token["doctor_user_id"], "doctor_name": token["doctor_name"],
             "room_number": token["room_number"], "queue_bucket": token["queue_bucket"],
             "priority_reason": token["priority_reason"], "track_slug": token["track_slug"], "track_url": url,
             "qr_svg": qr_service.qr_data_uri(url), "wayfinding_hi": token["opd"]["wayfinding_hi"],
@@ -391,9 +392,9 @@ async def counter_confirm(hub: Hub, intake_id: int, body: Any) -> dict[str, Any]
 # --------------------------------------------------------------------------- doctor
 
 
-async def doctor_call_next(hub: Hub, opd_code: str) -> dict[str, Any]:
+async def doctor_call_next(hub: Hub, opd_code: str, doctor_id: int | None = None) -> dict[str, Any]:
     with hub.tx() as conn:
-        res = sm.call_next(conn, opd_code)
+        res = sm.call_next(conn, opd_code, doctor_id)
     called = res["called"]
     if not called:
         await _queue_changed(hub, opd_code, "queue_empty")

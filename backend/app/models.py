@@ -204,6 +204,8 @@ class UserCreate(_Body):
     password: str = Field(..., min_length=1, max_length=128)
     phone: str | None = Field(None, max_length=20)
     opd_code: OpdCode | None = None
+    room_number: str | None = Field(None, min_length=1, max_length=20)
+    duty_status: DoctorStatus = "IN_OPD"
     desks: list[Desk] = Field(default_factory=list, max_length=3)
     on_call: bool = False
 
@@ -212,6 +214,8 @@ class UserPatch(_Body):
     name: str | None = Field(None, max_length=80)
     phone: str | None = Field(None, max_length=20)
     opd_code: OpdCode | None = None
+    room_number: str | None = Field(None, min_length=1, max_length=20)
+    duty_status: DoctorStatus | None = None
     desks: list[Desk] | None = Field(None, max_length=3)
     on_call: bool | None = None
     active: bool | None = None

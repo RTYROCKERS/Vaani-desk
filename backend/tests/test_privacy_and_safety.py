@@ -205,7 +205,7 @@ def test_tracker_shows_no_pii_no_medical_data_no_time_estimate(client):
     body = tr.json()
     assert body["patients_ahead"] == 0 and body["token_number"] == tok["token_number"]
     assert set(body) <= {"stage", "token_number", "room_number", "opd_code", "opd_name_en", "opd_name_hi",
-                         "wayfinding_hi", "doctor_status", "patients_ahead", "next_stops", "referral", "service_date",
+                         "doctor_id", "doctor_name", "wayfinding_hi", "doctor_status", "patients_ahead", "next_stops", "referral", "service_date",
                          "checkin_cutoff_at", "pharmacy"}
     assert body.get("pharmacy") is None  # no prescription yet
 

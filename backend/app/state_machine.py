@@ -155,13 +155,15 @@ def rollover(conn: sqlite3.Connection, settings: Settings, today: str) -> None:
     sched = conn.execute("SELECT * FROM tokens WHERE status=? AND service_date<=? ORDER BY id", (SCHEDULED, today)).fetchall()
     for t in sched:
         opd = get_opd(conn, t["opd_code"])
+        doctor_id, doctor_name, room_number = _select_doctor(conn, opd["code"], strict=False)
         number = _next_number(conn, opd["code"])
         front = conn.execute("SELECT MIN(queue_position) FROM tokens WHERE opd_code=? AND service_date=?",
                              (opd["code"], today)).fetchone()[0]
         pos = (front if front is not None else 1.0) - 1.0
         conn.execute("UPDATE tokens SET status=?, token_number=?, queue_position=?, service_date=?, checked_in_at=?, "
-                     "expires_at=?, room_number=? WHERE id=?",
-                     (WAITING, number, pos, today, clock.ts(), _day_end(settings), opd["room_number"], t["id"]))
+                     "expires_at=?, room_number=?, doctor_user_id=?, doctor_name=? WHERE id=?",
+                     (WAITING, number, pos, today, clock.ts(), _day_end(settings), room_number, doctor_id,
+                      doctor_name, t["id"]))
     set_meta(conn, "service_day", today)
 
 
@@ -175,6 +177,32 @@ def _next_position(conn: sqlite3.Connection, opd_code: str) -> float:
     m = conn.execute("SELECT MAX(queue_position) FROM tokens WHERE opd_code=? AND service_date=?",
                      (opd_code, _today())).fetchone()[0]
     return float(m) + 1.0 if m is not None else 1.0
+
+
+def _select_doctor(conn: sqlite3.Connection, opd_code: str, *, strict: bool = True) -> tuple[int | None, str | None, str]:
+    opd = get_opd(conn, opd_code)
+    doctors = conn.execute(
+        "SELECT id, name, room_number, duty_status, last_assigned_at FROM users "
+        "WHERE role='DOCTOR' AND active=1 AND opd_code=? AND room_number IS NOT NULL ORDER BY id", (opd_code,)
+    ).fetchall()
+    available = [d for d in doctors if d["duty_status"] == "IN_OPD"]
+    if doctors and not available:
+        if strict:
+            raise DomainError("doctor_unavailable", f"No doctor is currently available for {opd_code}", 409)
+        return None, None, opd["room_number"]
+    candidates = []
+    for doctor in available:
+        count = conn.execute(
+            "SELECT COUNT(*) FROM tokens WHERE doctor_user_id=? AND service_date=? AND status IN (?,?,?)",
+            (doctor["id"], _today(), WAITING, CALLING, IN_CONSULT),
+        ).fetchone()[0]
+        candidates.append((int(count), doctor["last_assigned_at"] or "", int(doctor["id"]), doctor))
+    if not candidates:
+        return None, None, opd["room_number"]
+    _, _, doctor_id, selected = min(candidates, key=lambda x: (x[0], x[1], x[2]))
+    room = selected["room_number"]
+    conn.execute("UPDATE users SET last_assigned_at=? WHERE id=?", (clock.ts(), doctor_id))
+    return doctor_id, selected["name"], room
 
 
 # --------------------------------------------------------------------------- intake creation
@@ -312,6 +340,7 @@ def issue_token(conn: sqlite3.Connection, settings: Settings, *, intake_id: int,
                 referral_depth: int = 0, referral_note: str | None = None,
                 token_number: int | None = None) -> dict[str, Any]:
     opd = get_opd(conn, opd_code)
+    doctor_id, doctor_name, room_number = _select_doctor(conn, opd_code)
     if token_number is not None:
         dup = conn.execute("SELECT 1 FROM tokens WHERE opd_code=? AND service_date=? AND token_number=? LIMIT 1",
                            (opd_code, _today(), token_number)).fetchone()
@@ -325,10 +354,10 @@ def issue_token(conn: sqlite3.Connection, settings: Settings, *, intake_id: int,
     cur = conn.execute(
         """INSERT INTO tokens (token_number, track_slug, intake_id, patient_id, opd_code, room_number, queue_bucket,
            priority_reason, queue_position, status, referral_depth, parent_token_id, referral_note, service_date,
-           checked_in_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-        (number, slug or new_slug(), intake_id, patient_id, opd_code, opd["room_number"], bucket, priority_reason,
+           checked_in_at, expires_at, doctor_user_id, doctor_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (number, slug or new_slug(), intake_id, patient_id, opd_code, room_number, bucket, priority_reason,
          _next_position(conn, opd_code), WAITING, referral_depth, parent_token_id, referral_note, _today(),
-         clock.ts(), _day_end(settings)))
+         clock.ts(), _day_end(settings), doctor_id, doctor_name))
     return get_token(conn, int(cur.lastrowid))
 
 
@@ -408,10 +437,13 @@ def backfill(conn: sqlite3.Connection, settings: Settings, *, opd_code: str, nam
 # --------------------------------------------------------------------------- queue selection
 
 
-def waiting_tokens(conn: sqlite3.Connection, opd_code: str) -> list[dict[str, Any]]:
-    return [dict(r) for r in conn.execute(
-        "SELECT * FROM tokens WHERE opd_code=? AND status=? AND service_date=? ORDER BY queue_position, id",
-        (opd_code, WAITING, _today())).fetchall()]
+def waiting_tokens(conn: sqlite3.Connection, opd_code: str, doctor_id: int | None = None) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM tokens WHERE opd_code=? AND status=? AND service_date=?"
+    args: tuple[Any, ...] = (opd_code, WAITING, _today())
+    if doctor_id is not None:
+        sql += " AND doctor_user_id=?"
+        args += (doctor_id,)
+    return [dict(r) for r in conn.execute(sql + " ORDER BY queue_position, id", args).fetchall()]
 
 
 def _pick(waiting: list[dict[str, Any]], last_was_priority: bool, cycle_pos: int, walkin_ratio: int,
@@ -437,10 +469,11 @@ def _pick(waiting: list[dict[str, Any]], last_was_priority: bool, cycle_pos: int
     return None, last_was_priority, cycle_pos
 
 
-def preview_order(conn: sqlite3.Connection, opd_code: str, limit: int | None = None) -> list[dict[str, Any]]:
+def preview_order(conn: sqlite3.Connection, opd_code: str, limit: int | None = None,
+                  doctor_id: int | None = None) -> list[dict[str, Any]]:
     """Simulate future Call-Next picks without mutating state (Up Next strip and 'N ahead')."""
     opd = get_opd(conn, opd_code)
-    waiting = waiting_tokens(conn, opd_code)
+    waiting = waiting_tokens(conn, opd_code, doctor_id)
     lwp, pos = bool(opd["last_was_priority"]), int(opd["cycle_pos"])
     order = []
     while waiting and (limit is None or len(order) < limit):
@@ -452,22 +485,27 @@ def preview_order(conn: sqlite3.Connection, opd_code: str, limit: int | None = N
     return order
 
 
-def active_token(conn: sqlite3.Connection, opd_code: str) -> dict[str, Any] | None:
-    return row(conn.execute(
-        f"SELECT * FROM tokens WHERE opd_code=? AND status IN ({','.join('?' * len(ACTIVE_TOKEN))}) "
-        "AND service_date=? ORDER BY called_at DESC LIMIT 1", (opd_code, *ACTIVE_TOKEN, _today())).fetchone())
+def active_token(conn: sqlite3.Connection, opd_code: str, doctor_id: int | None = None) -> dict[str, Any] | None:
+    sql = f"SELECT * FROM tokens WHERE opd_code=? AND status IN ({','.join('?' * len(ACTIVE_TOKEN))}) AND service_date=?"
+    args: tuple[Any, ...] = (opd_code, *ACTIVE_TOKEN, _today())
+    if doctor_id is not None:
+        sql += " AND doctor_user_id=?"
+        args += (doctor_id,)
+    return row(conn.execute(sql + " ORDER BY called_at DESC LIMIT 1", args).fetchone())
 
 
-def call_next(conn: sqlite3.Connection, opd_code: str) -> dict[str, Any]:
+def call_next(conn: sqlite3.Connection, opd_code: str, doctor_id: int | None = None) -> dict[str, Any]:
     opd = get_opd(conn, opd_code)
-    if opd["doctor_status"] != "IN_OPD":
-        raise DomainError("doctor_unavailable", f"Doctor status is {opd['doctor_status']}", 409)
+    duty = conn.execute("SELECT duty_status, active FROM users WHERE id=? AND role='DOCTOR'", (doctor_id,)).fetchone() if doctor_id else None
+    status = duty["duty_status"] if duty else opd["doctor_status"]
+    if status != "IN_OPD" or (duty and not duty["active"]):
+        raise DomainError("doctor_unavailable", f"Doctor status is {status}", 409)
     completed = None
-    cur_active = active_token(conn, opd_code)
+    cur_active = active_token(conn, opd_code, doctor_id)
     if cur_active:  # Call Next finishes the patient currently with the doctor
         conn.execute("UPDATE tokens SET status=?, completed_at=? WHERE id=?", (COMPLETED, clock.ts(), cur_active["id"]))
         completed = cur_active["id"]
-    waiting = waiting_tokens(conn, opd_code)
+    waiting = waiting_tokens(conn, opd_code, doctor_id)
     t, lwp, pos = _pick(waiting, bool(opd["last_was_priority"]), int(opd["cycle_pos"]),
                         opd["walkin_ratio"], opd["booked_ratio"])
     if t is None:
@@ -706,6 +744,40 @@ def counter_queue(conn: sqlite3.Connection, settings: Settings) -> dict[str, lis
     }
 
 
+def cabin_queues(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Current same-day patients waiting or being seen in each active doctor's cabin."""
+    rows = conn.execute(
+        "SELECT u.id doctor_id, u.name doctor_name, u.opd_code, COALESCE(t.room_number,u.room_number) room_number, "
+        "u.duty_status, u.active, "
+        "COUNT(t.id) queue_count FROM users u LEFT JOIN tokens t ON t.doctor_user_id=u.id "
+        "AND t.service_date=? AND t.status IN (?,?,?) WHERE u.role='DOCTOR' "
+        "AND u.room_number IS NOT NULL GROUP BY u.id, COALESCE(t.room_number,u.room_number) "
+        "ORDER BY u.opd_code, room_number, u.id",
+        (_today(), WAITING, CALLING, IN_CONSULT),
+    ).fetchall()
+    out = [dict(r) for r in rows]
+    configured = {r["opd_code"] for r in rows}
+    configured_rooms = {(r["opd_code"], r["room_number"]) for r in rows}
+    # Preserve visibility of legacy/department-routed tokens and departments without configured doctor accounts.
+    legacy = conn.execute(
+        "SELECT t.opd_code, t.room_number, COUNT(*) queue_count FROM tokens t WHERE t.doctor_user_id IS NULL "
+        "AND t.service_date=? AND t.status IN (?,?,?) GROUP BY t.opd_code, t.room_number",
+        (_today(), WAITING, CALLING, IN_CONSULT),
+    ).fetchall()
+    legacy_rooms = {(r["opd_code"], r["room_number"]): int(r["queue_count"]) for r in legacy}
+    for (code, room), count in legacy_rooms.items():
+        if count and (code, room) not in configured_rooms:
+            out.append({"doctor_id": None, "doctor_name": "Department queue", "opd_code": code,
+                        "room_number": room, "duty_status": "IN_OPD", "queue_count": count})
+    for opd in list_opds(conn):
+        if opd["code"] in configured:
+            continue
+        out.append({"doctor_id": None, "doctor_name": opd["name_en"], "opd_code": opd["code"],
+                    "room_number": opd["room_number"], "duty_status": opd["doctor_status"],
+                    "queue_count": legacy_rooms.get((opd["code"], opd["room_number"]), 0)})
+    return out
+
+
 def family_lookup(conn: sqlite3.Connection, phone: str) -> list[dict[str, Any]]:
     out = []
     for p in conn.execute("SELECT * FROM patients WHERE phone=? ORDER BY name", (phone,)).fetchall():
@@ -726,23 +798,38 @@ def _token_brief(t: dict[str, Any]) -> dict[str, Any]:
             "status": t["status"], "checked_in_at": t["checked_in_at"]}
 
 
-def doctor_state(conn: sqlite3.Connection, settings: Settings, opd_code: str) -> dict[str, Any]:
+def doctor_state(conn: sqlite3.Connection, settings: Settings, opd_code: str,
+                 doctor_id: int | None = None) -> dict[str, Any]:
     opd = get_opd(conn, opd_code)
-    act = active_token(conn, opd_code)
+    opd_view = opd_public(opd)
+    if doctor_id is not None:
+        doctor = conn.execute("SELECT name, room_number, duty_status FROM users WHERE id=? AND role='DOCTOR'",
+                              (doctor_id,)).fetchone()
+        if doctor:
+            opd_view.update(room_number=doctor["room_number"], doctor_name=doctor["name"],
+                            doctor_status=doctor["duty_status"])
+    act = active_token(conn, opd_code, doctor_id)
     active = None
     if act:
         intake = get_intake(conn, act["intake_id"])
         active = {**_token_brief(act), "patient_name": intake["patient_name"], "patient_age": intake["patient_age"],
                   "gender": intake["gender"], "ref_code": intake["ref_code"], "brief": _brief(intake, act),
                   "next_stops": _loads(act["next_stop_markers"], []), "referral_note": act["referral_note"]}
-    absent = [dict(r) for r in conn.execute(
-        "SELECT * FROM tokens WHERE opd_code=? AND status=? AND service_date=? ORDER BY id",
-        (opd_code, ABSENT, _today())).fetchall()]
-    completed = conn.execute("SELECT COUNT(*) FROM tokens WHERE opd_code=? AND status=? AND service_date=?",
-                             (opd_code, COMPLETED, _today())).fetchone()[0]
+    absent_sql = "SELECT * FROM tokens WHERE opd_code=? AND status=? AND service_date=?"
+    absent_args: tuple[Any, ...] = (opd_code, ABSENT, _today())
+    if doctor_id is not None:
+        absent_sql += " AND doctor_user_id=?"
+        absent_args += (doctor_id,)
+    absent = [dict(r) for r in conn.execute(absent_sql + " ORDER BY id", absent_args).fetchall()]
+    completed_sql = "SELECT COUNT(*) FROM tokens WHERE opd_code=? AND status=? AND service_date=?"
+    completed_args: tuple[Any, ...] = (opd_code, COMPLETED, _today())
+    if doctor_id is not None:
+        completed_sql += " AND doctor_user_id=?"
+        completed_args += (doctor_id,)
+    completed = conn.execute(completed_sql, completed_args).fetchone()[0]
     return {
-        "opd": opd_public(opd), "active": active,
-        "waiting": [_token_brief(t) for t in preview_order(conn, opd_code)],
+        "opd": opd_view, "active": active,
+        "waiting": [_token_brief(t) for t in preview_order(conn, opd_code, doctor_id=doctor_id)],
         "absent": [{**_token_brief(t), "can_recall": t["recall_count"] < MAX_RECALLS} for t in absent],
         "completed_count": completed, "next_stop_options": NEXT_STOPS,
     }
@@ -800,9 +887,15 @@ def resolve_track(conn: sqlite3.Connection, slug: str) -> dict[str, Any] | None:
         referral = {"from_opd": get_token(conn, t["parent_token_id"])["opd_code"], "to_opd": t["opd_code"],
                     "next_day": bool(t["is_next_day_priority"]), "note_present": bool(t["referral_note"])}
     from .services import pharmacy  # local import: services import state_machine
+    doctor_status = opd["doctor_status"]
+    if t["doctor_user_id"] is not None:
+        doctor = conn.execute("SELECT duty_status, active FROM users WHERE id=?", (t["doctor_user_id"],)).fetchone()
+        if doctor:
+            doctor_status = doctor["duty_status"] if doctor["active"] else "CLOSED"
     return {"stage": t["status"], "token_number": t["token_number"] or None, "room_number": t["room_number"],
+            "doctor_id": t["doctor_user_id"], "doctor_name": t["doctor_name"],
             "opd_code": t["opd_code"], "opd_name_en": opd["name_en"], "opd_name_hi": opd["name_hi"],
-            "wayfinding_hi": opd["wayfinding_hi"], "doctor_status": opd["doctor_status"],
+            "wayfinding_hi": opd["wayfinding_hi"], "doctor_status": doctor_status,
             "patients_ahead": ahead, "next_stops": markers, "referral": referral,
             "service_date": t["service_date"], "pharmacy": pharmacy.public_status(conn, t["id"])}
 
