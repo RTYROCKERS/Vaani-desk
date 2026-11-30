@@ -158,6 +158,16 @@ export interface CallDtmfResponse {
   speak: SpeakBlock;
 }
 
+export interface DoctorCabin {
+  id: number;
+  user_code: string;
+  name: string;
+  room_number: string;
+  duty_status: DoctorStatus;
+  is_bot: boolean;
+  queue_count: number;
+}
+
 export interface WebOtpResponse {
   sent: boolean;
   expires_in_s: number;

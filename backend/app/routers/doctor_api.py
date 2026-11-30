@@ -1,7 +1,7 @@
 """Doctor / door-attendant console (DOCTOR; a doctor works only their own department, ADMIN may open any)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Path, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 
 from .. import flows
 from ..services import emergency, pharmacy
@@ -29,32 +29,67 @@ def own_token(request: Request, token_id: int, user: dict = Depends(doctor_user)
     return token_id
 
 
+CABIN = Query(None, ge=1, description="ADMIN only: one doctor's cabin (user id); omitted = the whole department")
+
+
+def _cabin(request: Request, user: dict, opd_code: str, cabin: int | None) -> int | None:
+    """Whose queue: a doctor always works their own cabin; an admin sees the whole department, or one doctor's
+    cabin when `cabin` is given (to watch the per-cabin scheduling)."""
+    if user["role"] == "DOCTOR":
+        return user["id"]
+    if cabin is None:
+        return None
+    with get_hub(request).db.read() as conn:
+        ok = conn.execute("SELECT 1 FROM users WHERE id=? AND role='DOCTOR' AND opd_code=?", (cabin, opd_code)).fetchone()
+    if not ok:
+        raise DomainError("cabin_not_found", "No such doctor in this department", 404)
+    return cabin
+
+
+@router.get("/{opd_code}/cabins")
+def cabins(request: Request, opd_code: str = Depends(own_opd)):
+    """The department's doctors and their cabins, with how many patients each has right now (cabin picker)."""
+    with get_hub(request).db.read() as conn:
+        rows = conn.execute(
+            "SELECT u.id, u.user_code, u.name, u.room_number, u.duty_status, u.is_bot, "
+            "(SELECT COUNT(*) FROM tokens t WHERE t.doctor_user_id=u.id AND t.service_date=? "
+            " AND t.status IN ('WAITING','CALLING','IN_CONSULT')) AS queue_count "
+            "FROM users u WHERE u.role='DOCTOR' AND u.active=1 AND u.opd_code=? AND u.room_number IS NOT NULL "
+            "ORDER BY u.room_number, u.id", (sm._today(), opd_code)).fetchall()
+    return [{**dict(r), "is_bot": bool(r["is_bot"])} for r in rows]
+
+
 @router.get("/{opd_code}/state")
-def state(request: Request, opd_code: str = Depends(own_opd), user: dict = Depends(doctor_user)):
+def state(request: Request, opd_code: str = Depends(own_opd), user: dict = Depends(doctor_user),
+          cabin: int | None = CABIN):
     hub = get_hub(request)
+    doctor_id = _cabin(request, user, opd_code, cabin)
     with hub.tx() as conn:
-        return sm.doctor_state(conn, hub.settings, opd_code, user["id"] if user["role"] == "DOCTOR" else None)
+        return sm.doctor_state(conn, hub.settings, opd_code, doctor_id)
 
 
 @router.post("/{opd_code}/call-next")
-async def call_next(request: Request, opd_code: str = Depends(own_opd), user: dict = Depends(doctor_user)):
-    return await flows.doctor_call_next(get_hub(request), opd_code, user["id"] if user["role"] == "DOCTOR" else None)
+async def call_next(request: Request, opd_code: str = Depends(own_opd), user: dict = Depends(doctor_user),
+                    cabin: int | None = CABIN):
+    return await flows.doctor_call_next(get_hub(request), opd_code, _cabin(request, user, opd_code, cabin))
 
 
 @router.post("/{opd_code}/status")
-async def status(body: StatusBody, request: Request, opd_code: str = Depends(own_opd), user: dict = Depends(doctor_user)):
+async def status(body: StatusBody, request: Request, opd_code: str = Depends(own_opd), user: dict = Depends(doctor_user),
+                 cabin: int | None = CABIN):
     hub = get_hub(request)
+    doctor_id = _cabin(request, user, opd_code, cabin)
     with hub.tx() as conn:
-        if user["role"] == "DOCTOR":
-            conn.execute("UPDATE users SET duty_status=? WHERE id=?", (body.status, user["id"]))
+        if doctor_id is not None:
+            conn.execute("UPDATE users SET duty_status=? WHERE id=?", (body.status, doctor_id))
             opd = sm.get_opd(conn, opd_code)
         else:
             opd = sm.set_doctor_status(conn, opd_code, body.status)
     await hub.bus.publish("pipeline_step", "DOCTOR", "QUEUE", f"[/doctor] {opd_code} doctor status → {body.status}",
-                          payload={"opd_code": opd_code, "doctor_status": body.status, "doctor_id": user["id"]})
-    await flows._queue_changed(hub, opd_code, "doctor_status", doctor_status=body.status, doctor_id=user["id"])
+                          payload={"opd_code": opd_code, "doctor_status": body.status, "doctor_id": doctor_id})
+    await flows._queue_changed(hub, opd_code, "doctor_status", doctor_status=body.status, doctor_id=doctor_id)
     public = sm.opd_public(opd)
-    if user["role"] == "DOCTOR":
+    if doctor_id is not None:
         public["doctor_status"] = body.status
     return public
 

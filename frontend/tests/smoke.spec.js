@@ -151,6 +151,24 @@ test("control centre: demo traffic starts with bot doctors and staff, then is re
   await ctx.close();
 });
 
+test("doctor screen: admin picks one cabin and sees only that doctor's queue", async ({ browser, request }) => {
+  const admin = bearer(await token(request, "A0001"));
+  const room = `C-${Date.now() % 100000}`;
+  const made = await request.post(`${API}/api/admin/users`, { headers: admin, data: {
+    role: "DOCTOR", name: "Dr Cabin Smoke", password: "doctorpass1", opd_code: "GYN", room_number: room } });
+  expect(made.ok(), await made.text()).toBeTruthy();
+  const doc = await made.json();
+  const ctx = await signedIn(browser, request, "A0001");
+  const page = await ctx.newPage();
+  await page.goto("/doctor?opd=GYN");
+  const picker = page.getByTestId("doctor-cabin");
+  await expect(picker).toBeVisible();
+  await picker.selectOption(String(doc.id));
+  await expect(page.locator("strong", { hasText: room })).toBeVisible(); // header shows that cabin's room
+  await request.patch(`${API}/api/admin/users/${doc.user_code}`, { headers: admin, data: { active: false } });
+  await ctx.close();
+});
+
 test("admin: People tab creates a doctor who lands on their own OPD", async ({ browser, request }) => {
   const ctx = await signedIn(browser, request, "A0001");
   const page = await ctx.newPage();
