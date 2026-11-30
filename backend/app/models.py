@@ -39,8 +39,13 @@ class CallDtmf(_Body):
     digit: str = Field(..., pattern=r"^[0-9]$")
 
 
+class OtpRequest(_Body):
+    phone: str = Field(..., max_length=20)
+
+
 class WebSubmit(_Body):
     phone: str = Field(..., max_length=20)
+    otp: str | None = Field(None, pattern=r"^\d{4}$")
     patient_name: str = Field(..., min_length=1, max_length=80)
     patient_age: int = Field(..., ge=0, le=120)
     gender: Gender | None = None

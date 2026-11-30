@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import os
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from dotenv import load_dotenv
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -45,6 +47,12 @@ class Settings(BaseSettings):
     groq_stt_prompt: str = ""            # optional Whisper prompt to bias script/vocabulary
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_stt_timeout_s: float = 8.0      # kept short so the local fallback still answers in time
+    # TextBee Android SMS gateway (optional: sends real SMS alerts via your linked Android SIM)
+    textbee_api_key: str = Field("", validation_alias=AliasChoices("textbee_api_key", "sms_api_key"))
+    textbee_device_id: str = Field("", validation_alias=AliasChoices("textbee_device_id", "sms_device_id"))
+    textbee_base_url: str = "https://api.textbee.dev/api/v1"
+    textbee_country_code: str = "91"
+    textbee_timeout_s: float = 10.0
     llm_timeout_s: float = 8.0
     stt_timeout_s: float = 20.0
     tts_timeout_s: float = 8.0
@@ -62,6 +70,7 @@ class Settings(BaseSettings):
     password_scrypt_n: int = 2 ** 14     # scrypt cost (tests lower it); stored per hash, so it can change later
     session_hours_staff: float = 12.0    # DOCTOR / STAFF / ADMIN
     session_days_client: float = 30.0    # CLIENT (patient household)
+    demo_otp_visible: bool = True        # show simulated OTP in API response when SMS isn't configured (never in prod)
     enable_docs: bool = True
     stt_low_confidence: float = 0.72
 
@@ -107,7 +116,14 @@ class Settings(BaseSettings):
         """Demo logins (password demo1234) exist only outside production: in DEMO_MODE, development or test."""
         return not self.is_production and (self.demo_mode or self.app_env in ("development", "test"))
 
+    @property
+    def show_demo_otp(self) -> bool:
+        return self.demo_otp_visible and not self.is_production
+
 
 @lru_cache
 def get_settings() -> Settings:
+    if os.environ.get("APP_ENV", "").lower() != "test":
+        load_dotenv(BACKEND_DIR.parent / ".env", override=False)
+        load_dotenv(BACKEND_DIR / ".env", override=False)
     return Settings()

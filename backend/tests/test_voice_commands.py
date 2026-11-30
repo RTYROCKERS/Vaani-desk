@@ -134,13 +134,10 @@ def test_api_demo_mode_audio_uses_hint_as_transcript(client):
     assert body["confirm_text"]["key"] == "Call the next patient?" and "Call next" in body["examples"]
 
 
-def test_api_role_gating(client):
-    assert post(client, "doctor", "call next").status_code == 401
-    assert post(client, "doctor", "call next", headers=auth(client, "S0001")).status_code == 403
-    assert post(client, "counter", "confirm", headers=auth(client, "S0002")).status_code == 403
-    assert post(client, "counter", "confirm", headers=auth(client, "A0001")).status_code == 200
-    assert post(client, "nowhere", "x", headers=auth(client, "A0001")).status_code == 422
-    # the public emergency page needs no login
+def test_api_open_across_pages(client):
+    assert post(client, "doctor", "call next").status_code == 200
+    assert post(client, "counter", "confirm").status_code == 200
+    assert post(client, "nowhere", "x").status_code == 422
     r = post(client, "emergency", "12 Station Road near the temple")
     assert r.status_code == 200 and r.json()["intent"] == "dictate_address"
 

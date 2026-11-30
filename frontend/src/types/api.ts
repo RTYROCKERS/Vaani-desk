@@ -28,6 +28,7 @@ export interface FeatureFlags {
   stt?: string;
   tts?: string;
   llm?: string;
+  sms?: string;
   accounts?: "demo_accounts" | "ready" | "no_admin" | string;
   telephony?: string;
   [key: string]: string | undefined;
@@ -152,9 +153,20 @@ export interface CallDtmfResponse {
   ref_code?: string;
   checkin_cutoff_at?: string;
   track_url?: string;
+  sms_sent?: boolean;
+  sms_status?: "sent" | "failed" | "not_configured" | string;
   record_again?: boolean;
   hangup?: boolean;
   speak: SpeakBlock;
+}
+
+export interface WebOtpResponse {
+  sent: boolean;
+  expires_in_s: number;
+  channel?: "sms" | "demo" | string;
+  sms_sent?: boolean;
+  demo_otp?: string;
+  demo_note?: string;
 }
 
 export interface WebSubmitResponse {
@@ -171,6 +183,8 @@ export interface WebSubmitResponse {
   checkin_note: string;
   qr_svg: string;
   track_url: string;
+  sms_sent?: boolean;
+  sms_status?: "sent" | "failed" | "not_configured" | string;
 }
 
 export interface BriefFact {

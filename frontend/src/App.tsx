@@ -1,11 +1,6 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { RoleGuard } from "./components/auth/RoleGuard";
 
-const WelcomePage = lazy(() => import("./pages/WelcomePage"));
-const LoginPage = lazy(() => import("./pages/LoginPage"));
-const RegisterPage = lazy(() => import("./pages/RegisterPage"));
-const ForgotPage = lazy(() => import("./pages/ForgotPage"));
 const PatientHomePage = lazy(() => import("./pages/PatientHomePage"));
 const ControlCentrePage = lazy(() => import("./pages/ControlCentrePage"));
 const KioskPage = lazy(() => import("./pages/KioskPage"));
@@ -26,8 +21,6 @@ function LegacyHtmlRedirect({ target }: { target: string }) {
   return <Navigate to={`${target}${search}`} replace />;
 }
 
-const guarded = (path: string, el: ReactNode) => <RoleGuard path={path}>{el}</RoleGuard>;
-
 export default function App() {
   return (
     <Suspense
@@ -38,11 +31,12 @@ export default function App() {
       }
     >
       <Routes>
-        {/* public — no login, ever (emergency help is never behind a login) */}
-        <Route path="/" element={<WelcomePage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
-        <Route path="/forgot" element={<ForgotPage />} />
+        {/* All screens open directly — no role-based login */}
+        <Route path="/" element={<ControlCentrePage />} />
+        <Route path="/control" element={<ControlCentrePage />} />
+        <Route path="/login" element={<Navigate to="/" replace />} />
+        <Route path="/register" element={<Navigate to="/" replace />} />
+        <Route path="/forgot" element={<Navigate to="/" replace />} />
         <Route path="/kiosk" element={<KioskPage />} />
         <Route path="/call" element={<CallPage />} />
         <Route path="/web" element={<WebBookingPage />} />
@@ -51,15 +45,12 @@ export default function App() {
         <Route path="/track/:slug" element={<TrackPage />} />
         <Route path="/emergency" element={<EmergencyPage />} />
         <Route path="/emergency/case/:slug" element={<EmergencyCasePage />} />
-
-        {/* one home per role */}
-        <Route path="/home" element={guarded("/home", <PatientHomePage />)} />
-        <Route path="/doctor" element={guarded("/doctor", <DoctorPage />)} />
-        <Route path="/counter" element={guarded("/counter", <CounterPage />)} />
-        <Route path="/pharmacy" element={guarded("/pharmacy", <PharmacyPage />)} />
-        <Route path="/emergency-board" element={guarded("/emergency-board", <EmergencyBoardPage />)} />
-        <Route path="/control" element={guarded("/control", <ControlCentrePage />)} />
-        <Route path="/admin" element={guarded("/admin", <AdminPage />)} />
+        <Route path="/home" element={<PatientHomePage />} />
+        <Route path="/doctor" element={<DoctorPage />} />
+        <Route path="/counter" element={<CounterPage />} />
+        <Route path="/pharmacy" element={<PharmacyPage />} />
+        <Route path="/emergency-board" element={<EmergencyBoardPage />} />
+        <Route path="/admin" element={<AdminPage />} />
 
         {/* GitHub Pages / legacy .html compatibility */}
         <Route path="/index.html" element={<LegacyHtmlRedirect target="/" />} />

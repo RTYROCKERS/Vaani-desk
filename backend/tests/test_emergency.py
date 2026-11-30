@@ -152,12 +152,9 @@ def test_create_validates_token_and_address(client):
     assert r.status_code == 422 and r.json()["error"]["code"] == "invalid_phone"
 
 
-@pytest.mark.parametrize("code,expected", [(None, 401), ("S0001", 403), ("S0002", 403), ("D0002", 403),
-                                           ("C0001", 403), ("S0003", 200), ("A0001", 200)])
-def test_desk_role_access(client, code, expected):
-    headers = auth(client, code) if code else {}
-    assert client.get("/api/emergency/cases", headers=headers).status_code == expected
-    assert client.get("/api/emergency/resources", headers=headers).status_code == expected
+def test_desk_open_without_role_login(client):
+    assert client.get("/api/emergency/cases").status_code == 200
+    assert client.get("/api/emergency/resources").status_code == 200
 
 
 def test_setup_drawer_adds_resources(client, desk):
@@ -176,14 +173,8 @@ def test_no_whatsapp_on_the_desk(client, desk):
     assert client.post(f"/api/emergency/cases/{cid}/whatsapp/retry", headers=desk).status_code in (404, 405)
 
 
-def test_ws_desk_channel_requires_emergency_desk(client):
-    from starlette.websockets import WebSocketDisconnect
-    clerk = auth(client, "S0001")["Authorization"][7:]
-    with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/ws/emergency?token={clerk}") as ws:
-            ws.receive_text()
-    desk_tok = auth(client, "S0003")["Authorization"][7:]
-    with client.websocket_connect(f"/ws/emergency?token={desk_tok}") as ws:
+def test_ws_desk_channel_receives_new_case(client):
+    with client.websocket_connect("/ws/emergency") as ws:
         assert json.loads(ws.receive_text())["type"] == "hello"
         request_case(client)
         for _ in range(20):

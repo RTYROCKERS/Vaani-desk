@@ -62,8 +62,11 @@ def list_active(conn: sqlite3.Connection) -> list[dict[str, Any]]:
 
 
 def cases_for_doctor(conn: sqlite3.Connection, user_id: int) -> list[dict[str, Any]]:
-    ids = conn.execute("SELECT id FROM emergency_cases WHERE status='ACTIVE' AND doctor_user_id=? ORDER BY id DESC",
-                       (user_id,)).fetchall()
+    if not user_id:
+        ids = conn.execute("SELECT id FROM emergency_cases WHERE status='ACTIVE' AND doctor_user_id IS NOT NULL ORDER BY id DESC").fetchall()
+    else:
+        ids = conn.execute("SELECT id FROM emergency_cases WHERE status='ACTIVE' AND doctor_user_id=? ORDER BY id DESC",
+                           (user_id,)).fetchall()
     return [_case(conn, x["id"]) for x in ids]
 
 

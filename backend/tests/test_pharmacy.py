@@ -33,10 +33,10 @@ def test_prescription_to_counter_pickup(client):
     assert client.put(f"/api/doctor/token/{tid}/prescription", json=RX, headers=STAFF).status_code == 409  # locked
 
 
-def test_staff_endpoints_need_pin(client):
+def test_staff_endpoints_open_without_login(client):
     tok = _token(client)
-    assert client.put(f"/api/doctor/token/{tok['token_id']}/prescription", json=RX).status_code == 401
-    assert client.get(f"/api/pharmacy/lookup?token_id={tok['token_id']}").status_code == 401
+    assert client.put(f"/api/doctor/token/{tok['token_id']}/prescription", json=RX).status_code == 200
+    assert client.get(f"/api/pharmacy/lookup?token_id={tok['token_id']}").status_code == 200
 
 
 def test_home_delivery_and_tracker_shows_status_only(client):

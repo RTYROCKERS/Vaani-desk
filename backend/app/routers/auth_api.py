@@ -10,7 +10,7 @@ from .. import state_machine as sm
 from ..models import FamilyMember, LoginBody, RegisterBody, UserCreate, UserPatch
 from ..services import accounts
 from ..state_machine import DomainError
-from .deps import bearer_token, client_ip, current_user, get_hub, rate_limit, require_roles
+from .deps import bearer_token, client_ip, get_hub, optional_user, rate_limit, require_roles
 
 router = APIRouter(prefix="/api")
 
@@ -58,7 +58,9 @@ def login(body: LoginBody, request: Request):
 
 
 @router.get("/auth/me")
-def me(request: Request, user: dict = Depends(current_user)):
+def me(request: Request, user: dict | None = Depends(optional_user)):
+    if not user:
+        raise HTTPException(401, detail={"code": "unauthorized", "message": "Not signed in"})
     with get_hub(request).db.read() as conn:
         return _me(conn, user)
 

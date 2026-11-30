@@ -49,9 +49,11 @@ async def inject(hub, scenario_id: str) -> dict[str, Any]:
         a = step["action"]
         if a == "web_phone":
             ctx["phone"] = _phone(step.get("phone", "auto"))
-            r = {"phone": sm.mask_phone(ctx["phone"])}
+            otp_res = await flows.web_otp_request(hub, ctx["phone"], "127.0.0.1")
+            ctx["otp"] = otp_res.get("demo_otp")
+            r = {"phone": sm.mask_phone(ctx["phone"]), **otp_res}
         elif a == "web_submit":
-            body = WebSubmit(phone=ctx["phone"], patient_name=step["patient_name"],
+            body = WebSubmit(phone=ctx["phone"], otp=ctx.get("otp"), patient_name=step["patient_name"],
                              patient_age=step["patient_age"], gender=step.get("gender"), complaint=step["complaint"],
                              answers=step.get("answers", {}))
             r = await flows.web_submit(hub, body)

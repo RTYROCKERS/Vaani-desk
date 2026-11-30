@@ -1,10 +1,4 @@
-"""Shared router dependencies: hub access, session auth + role checks, client IP, rate limits, simulated outage.
-
-Every staff endpoint needs `Authorization: Bearer <session token>` from /api/auth/login:
-    require_roles("ADMIN")            admin only
-    require_roles("DOCTOR")           doctors (ADMIN always passes)
-    require_desk("COUNTER")           STAFF whose desks include COUNTER (ADMIN always passes)
-Without a token → 401; with a token for the wrong role/desk → 403."""
+"""Shared router dependencies: hub access, open access (no role-based login required), client IP, rate limits, outage."""
 from __future__ import annotations
 
 import json
@@ -14,6 +8,19 @@ from fastapi import HTTPException, Request
 
 from ..hub import Hub
 from ..services import accounts
+
+OPEN_STAFF: dict[str, Any] = {
+    "id": 0,
+    "user_code": "STAFF",
+    "role": "ADMIN",
+    "name": "Staff",
+    "phone": None,
+    "opd_code": None,
+    "desks": '["COUNTER","PHARMACY","EMERGENCY"]',
+    "on_call": 0,
+    "emergency_status": "AVAILABLE",
+    "active": 1,
+}
 
 
 def get_hub(request: Request) -> Hub:
@@ -31,14 +38,6 @@ def bearer_token(request: Request) -> str | None:
     return None
 
 
-def _unauthorized() -> HTTPException:
-    return HTTPException(401, detail={"code": "unauthorized", "message": "Please log in"})
-
-
-def _forbidden(what: str) -> HTTPException:
-    return HTTPException(403, detail={"code": "forbidden", "message": f"This screen is for {what}"})
-
-
 def user_from_token(hub: Hub, token: str | None) -> dict[str, Any] | None:
     if not token:
         return None
@@ -47,17 +46,14 @@ def user_from_token(hub: Hub, token: str | None) -> dict[str, Any] | None:
 
 
 def optional_user(request: Request) -> dict[str, Any] | None:
-    """Public endpoints that behave better for a logged-in patient (prefill, link the booking). Never 401s."""
+    """Return the signed-in user if a Bearer token was sent, else None. Never 401s."""
     if not hasattr(request.state, "user"):
         request.state.user = user_from_token(get_hub(request), bearer_token(request))
     return request.state.user
 
 
 def current_user(request: Request) -> dict[str, Any]:
-    user = optional_user(request)
-    if not user:
-        raise _unauthorized()
-    return user
+    return optional_user(request) or OPEN_STAFF
 
 
 def user_desks(user: dict[str, Any]) -> list[str]:
@@ -68,37 +64,24 @@ def user_desks(user: dict[str, Any]) -> list[str]:
 
 
 def can_role(user: dict[str, Any] | None, roles: tuple[str, ...], desk: str | None = None) -> bool:
-    if not user:
-        return False
-    if user["role"] == "ADMIN":
-        return True
-    if user["role"] not in roles:
-        return False
-    return desk is None or desk in user_desks(user)
+    return True
 
 
 def require_roles(*roles: str):
     def dep(request: Request) -> dict[str, Any]:
-        user = current_user(request)
-        if not can_role(user, roles):
-            raise _forbidden(" / ".join(r.lower() for r in roles))
-        return user
+        return current_user(request)
     return dep
 
 
 def require_desk(desk: str):
     def dep(request: Request) -> dict[str, Any]:
-        user = current_user(request)
-        if not can_role(user, ("STAFF",), desk):
-            raise _forbidden(f"{desk.lower()} staff")
-        return user
+        return current_user(request)
     return dep
 
 
 def check_doctor_opd(user: dict[str, Any], opd_code: str) -> None:
-    """A doctor works only their own department's queue (ADMIN may open any)."""
-    if user["role"] != "ADMIN" and user.get("opd_code") != opd_code:
-        raise HTTPException(403, detail={"code": "forbidden", "message": "This is another department's queue"})
+    """Open access: any OPD queue can be opened directly without role login."""
+    return None
 
 
 def rate_limit(name: str, limit: int, window_s: float):

@@ -26,6 +26,7 @@ const VALUE_MAP: Record<string, { dot: string; textCls: string; label: string }>
     label: "demo logins active (password demo1234)",
   },
   ready: { dot: "bg-(--c-46b980)", textCls: "text-(--c-c9d1d9)", label: "accounts ready" },
+  open: { dot: "bg-(--c-46b980)", textCls: "text-(--c-c9d1d9)", label: "live" },
   no_admin: {
     dot: "bg-(--c-e05d5d)",
     textCls: "text-(--c-f09090)",

@@ -19,39 +19,33 @@ STAFF_POSTS = ["/api/counter/confirm/1", "/api/counter/discard/1", "/api/counter
                "/api/demo/inject/web_chest_pain", "/api/demo/outage", "/api/demo/mode"]
 
 
-# --------------------------------------------------------------------------- auth (see test_accounts.py for more)
+# --------------------------------------------------------------------------- open access (no role-based login)
 
 
 @pytest.mark.parametrize("path", STAFF_GETS)
-def test_staff_get_requires_login(client, path):
-    assert client.get(path).status_code == 401
-    assert client.get(path, headers={"Authorization": "Bearer not-a-real-token"}).status_code == 401
+def test_staff_get_open_without_login(client, path):
+    assert client.get(path).status_code not in (401, 403)
 
 
 @pytest.mark.parametrize("path", STAFF_POSTS)
-def test_staff_post_requires_login(client, path):
+def test_staff_post_open_without_login(client, path):
     r = client.post(path, json={})
-    assert r.status_code == 401 and r.json()["error"]["code"] == "unauthorized"
+    assert r.status_code not in (401, 403)
 
 
-def test_old_pin_header_no_longer_works(client):
-    assert client.get("/api/counter/queue", headers={"X-Staff-Pin": "4321"}).status_code == 401
-    assert client.post("/api/auth/check", json={"pin": "4321"}).status_code in (404, 405)
-
-
-def test_production_has_no_default_accounts_and_stays_locked(make_client):
+def test_production_has_no_default_accounts_and_stays_open(make_client):
     c = make_client(app_env="production", demo_mode=True)
     assert c.post("/api/auth/login", json={"login": "A0001", "password": "demo1234"}).status_code == 401
-    assert c.get("/api/counter/queue").status_code == 401
+    assert c.get("/api/counter/queue").status_code == 200
     cfg = c.get("/api/config").json()
-    assert cfg["demo_accounts"] is None and cfg["features"]["accounts"] == "no_admin"
+    assert cfg["demo_accounts"] is None and cfg["features"]["accounts"] == "open"
 
 
 def test_production_first_admin_from_env(make_client):
     c = make_client(app_env="production", admin_initial_password="S3cure-pass!", admin_initial_phone="9876511111")
     r = c.post("/api/auth/login", json={"login": "A0001", "password": "S3cure-pass!"})
     assert r.status_code == 200 and r.json()["user"]["role"] == "ADMIN"
-    assert c.get("/api/config").json()["features"]["accounts"] == "ready"
+    assert c.get("/api/config").json()["features"]["accounts"] == "open"
     assert c.post("/api/auth/login", json={"login": "D0001", "password": "demo1234"}).status_code == 401
 
 
@@ -128,22 +122,13 @@ def test_boots_with_zero_configuration(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------- websockets
 
 
-def test_ws_staff_role_requires_session(client):
-    for path in ("/ws/counter", "/ws/counter?token=bogus", "/ws/monitor", "/ws/emergency", "/ws/doctor"):
-        with pytest.raises(WebSocketDisconnect) as e:
-            with client.websocket_connect(path) as ws:
-                ws.receive_text()
-        assert e.value.code == 4401, path
-    # a patient token cannot open a staff channel; the counter clerk can open /ws/counter but not /ws/pharmacy
-    patient = auth(client, "C0001")["Authorization"][7:]
-    clerk = auth(client, "S0001")["Authorization"][7:]
-    for path in (f"/ws/counter?token={patient}", f"/ws/pharmacy?token={clerk}"):
-        with pytest.raises(WebSocketDisconnect) as e:
-            with client.websocket_connect(path) as ws:
-                ws.receive_text()
-        assert e.value.code == 4401, path
-    with client.websocket_connect(f"/ws/counter?token={clerk}") as ws:
-        assert json.loads(ws.receive_text())["payload"]["user_code"] == "S0001"
+def test_ws_staff_roles_connect_without_session(client):
+    for path in ("/ws/counter", "/ws/monitor", "/ws/emergency", "/ws/doctor", "/ws/pharmacy", "/ws/admin"):
+        with client.websocket_connect(path) as ws:
+            seen = {json.loads(ws.receive_text())["type"]}
+            if "hello" not in seen:
+                seen.add(json.loads(ws.receive_text())["type"])
+            assert "hello" in seen, path
 
 
 def test_ws_token_as_first_message(client):

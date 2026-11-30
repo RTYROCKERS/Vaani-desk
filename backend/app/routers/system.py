@@ -69,17 +69,13 @@ def feature_status(hub, ai_health: dict[str, bool] | None = None) -> dict[str, s
         ai = {k: "live" if (ai_health or {}).get(k) else "unavailable" for k in ("stt", "tts", "llm")}
     if not hub.runtime.demo_mode and hub.groq_stt.enabled:
         ai["stt"] = "live"   # Groq cloud STT configured (AI-box Whisper stays as fallback)
-    return {**ai, "accounts": accounts_status(hub), "telephony": "browser_simulator"}
+    sms_status = "live" if hub.sms.enabled else "not_configured"
+    return {**ai, "sms": sms_status, "accounts": accounts_status(hub), "telephony": "browser_simulator"}
 
 
 def accounts_status(hub) -> str:
-    """demo_accounts — demo logins exist (never in production); ready — an active admin exists;
-    no_admin — nobody can log in yet: set ADMIN_INITIAL_PASSWORD and restart."""
-    if hub.settings.demo_accounts_enabled:
-        return "demo_accounts"
-    with hub.db.read() as conn:
-        has_admin = conn.execute("SELECT 1 FROM users WHERE role='ADMIN' AND active=1").fetchone()
-    return "ready" if has_admin else "no_admin"
+    """open — role-based login disabled; all screens open directly."""
+    return "open"
 
 
 @router.get("/api/config")

@@ -217,9 +217,8 @@ def test_web_has_zero_history_and_no_public_phone_lookup(client):
     txt = r.text
     assert "Old Visit" not in txt and "sugar" not in txt and "visits" not in txt
     assert set(r.json()) == {"result", "booked", "ref_code", "opd", "checkin_cutoff_at", "checkin_note",
-                             "track_slug", "track_url", "qr_svg"}
-    # family lookup is counter-only
-    assert client.get("/api/counter/lookup", params={"phone": "9876501200"}).status_code == 401
+                             "track_slug", "track_url", "qr_svg", "sms_sent", "sms_status"}
+    # public web/call channels never expose lookup or history endpoints
     for path in ("/api/web/lookup", "/api/call/lookup", "/api/web/history"):
         assert client.get(path, params={"phone": "9876501200"}).status_code in (404, 405)
 

@@ -2,13 +2,19 @@
 EMERGENCY desk; ADMIN passes). Ported from f-santosh."""
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, Path, Request
 
+from .. import state_machine as sm
 from ..models import (EmergencyAddressUpdate, EmergencyAmbulanceAssign, EmergencyAmbulanceCreate,
                       EmergencyCaseCreate, EmergencyDoctorAssign, EmergencyRoomAssign, EmergencyRoomCreate,
                       EmergencyTripUpdate)
 from ..services import emergency
+from ..services.sms import SmsError
 from .deps import get_hub, optional_user, rate_limit, require_desk
+
+log = logging.getLogger("opd.emergency")
 
 router = APIRouter(prefix="/api/emergency", dependencies=[Depends(require_desk("EMERGENCY"))])
 public_router = APIRouter(prefix="/api/emergency")
@@ -38,8 +44,26 @@ async def create_case(body: EmergencyCaseCreate, request: Request,
         case = emergency.create_case(conn, name=body.patient_name or "", phone=body.phone or "",
                                      address=body.pickup_address, token_slug=body.token_slug, user=user)
     await changed(hub, case, "new ambulance request")
+    url = status_url(hub, case["public_slug"])
+    sms_status = "not_configured"
+    if hub.sms.enabled and case["phone"]:
+        try:
+            await hub.sms.send_emergency_confirmation(
+                case["phone"],
+                case_ref=case["case_ref"],
+                status_url=url,
+                hospital_name=hub.settings.hospital_name_hi,
+            )
+            sms_status = "sent"
+        except SmsError as exc:
+            sms_status = "failed"
+            log.warning(
+                "sms_emergency_failed",
+                extra={"case_ref": case["case_ref"], "phone": sm.mask_phone(case["phone"]), "error": str(exc)},
+            )
     return {"case_ref": case["case_ref"], "slug": case["public_slug"], "status": case["status"],
-            "status_url": status_url(hub, case["public_slug"]), "dispatch_phone": "108"}
+            "status_url": url, "dispatch_phone": "108",
+            "sms_sent": sms_status == "sent", "sms_status": sms_status}
 
 
 @public_router.get("/case/{slug}", dependencies=[Depends(rate_limit("emergency-status", 120, 60))])

@@ -5,8 +5,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 
 from .. import flows
-from ..models import CallDtmf, KioskSubmit, KioskUnderstand, WebSubmit
-from .deps import get_hub, not_in_outage, optional_user, rate_limit
+from ..models import CallDtmf, KioskSubmit, KioskUnderstand, OtpRequest, WebSubmit
+from .deps import client_ip, get_hub, not_in_outage, optional_user, rate_limit
 
 router = APIRouter(prefix="/api", dependencies=[Depends(not_in_outage)])
 
@@ -54,9 +54,13 @@ async def call_dtmf(body: CallDtmf, request: Request):
     return await flows.call_dtmf(get_hub(request), intake_id=body.intake_id, call_token=body.call_token, digit=body.digit)
 
 
+@router.post("/web/otp/request", dependencies=[Depends(rate_limit("otp", 10, 600))])
+async def web_otp(body: OtpRequest, request: Request):
+    return await flows.web_otp_request(get_hub(request), body.phone, client_ip(request))
+
+
 @router.post("/web/submit", dependencies=[Depends(rate_limit("web-submit", 20, 600))])
 async def web_submit(body: WebSubmit, request: Request, user: dict | None = Depends(optional_user)):
-    """Anyone books with just their phone number (no OTP). A logged-in patient (CLIENT) books with the account's
-    phone and the booking is linked to the account (My visits)."""
+    """Verify phone via 4-digit OTP (SMS via TextBee, or demo fallback) and create a pre-booking."""
     client = user if user and user["role"] == "CLIENT" else None
     return await flows.web_submit(get_hub(request), body, client=client)

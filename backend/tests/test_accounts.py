@@ -58,8 +58,8 @@ def test_register_needs_no_otp_but_checks_phone_and_password(client):
     assert r.status_code == 422 and r.json()["error"]["code"] == "weak_password"
     r = client.post("/api/auth/register", json={"phone": "12345", "name": "X", "password": "secret66"})
     assert r.status_code == 422
-    # the old OTP endpoints are gone
-    for path in ("/api/auth/otp", "/api/auth/register/otp", "/api/auth/forgot/otp", "/api/web/otp/request"):
+    # the old auth OTP endpoints are gone (only /api/web/otp/request exists for web booking)
+    for path in ("/api/auth/otp", "/api/auth/register/otp", "/api/auth/forgot/otp"):
         assert client.post(path, json={"phone": "9811122255"}).status_code in (404, 405)
 
 
@@ -116,7 +116,8 @@ def test_logout_revokes_token_and_only_hash_is_stored(client):
     assert tok not in stored and all(len(h) == 64 for h in stored)
     assert client.post("/api/auth/logout", headers=bearer(tok)).json() == {"ok": True}
     assert client.get("/api/auth/me", headers=bearer(tok)).status_code == 401
-    assert client.get("/api/doctor/MED/state", headers=bearer(tok)).status_code == 401
+    # staff screens stay open even without a session token (role-based login removed)
+    assert client.get("/api/doctor/MED/state").status_code == 200
 
 
 # --------------------------------------------------------------------------- admin: people
@@ -152,12 +153,17 @@ def test_admin_creates_and_edits_people(client):
     assert r.status_code == 409
 
 
-def test_only_admin_manages_people(client):
-    for code in ("D0001", "S0001", "C0001"):
-        h = auth(client, code)
-        assert client.get("/api/admin/users", headers=h).status_code == 403
-        assert client.post("/api/admin/users", json={"role": "ADMIN", "name": "Evil", "password": "evil-pass"},
-                           headers=h).status_code == 403
+def test_staff_endpoints_open_without_role_login(client):
+    """Role-based login is removed: operational endpoints open directly without Bearer tokens."""
+    for method, path in (
+        ("GET", "/api/counter/queue"),
+        ("GET", "/api/doctor/MED/state"),
+        ("GET", "/api/doctor/ORTHO/state"),
+        ("GET", "/api/admin/metrics"),
+        ("GET", "/api/admin/users"),
+        ("GET", "/api/demo/scenarios"),
+    ):
+        assert client.request(method, path).status_code == 200, path
 
 
 # --------------------------------------------------------------------------- family & visits
@@ -184,54 +190,16 @@ def test_family_and_visits_linked_to_household(client):
     assert client.delete(f"/api/me/family/{m['id']}", headers=h).json() == {"ok": True}
 
 
-def test_anonymous_web_booking_needs_only_a_phone(client):
-    r = client.post("/api/web/submit", json={"phone": "9811100001", "patient_name": "A", "patient_age": 30,
+def test_anonymous_web_booking_verifies_otp(client):
+    assert client.post("/api/web/submit", json={"phone": "9811100001", "patient_name": "A", "patient_age": 30,
+                                                "complaint": "kaan me dard hai"}).status_code == 400
+    otp = client.post("/api/web/otp/request", json={"phone": "9811100001"}).json()["demo_otp"]
+    r = client.post("/api/web/submit", json={"phone": "9811100001", "otp": otp, "patient_name": "A", "patient_age": 30,
                                              "complaint": "kaan me dard hai"})
     assert r.status_code == 200 and r.json()["booked"], r.text
 
 
-# --------------------------------------------------------------------------- role-access matrix
-
-ENDPOINTS = {
-    "counter": ("GET", "/api/counter/queue"),
-    "pharmacy": ("GET", "/api/pharmacy/lookup?token_number=999"),
-    "doctor_med": ("GET", "/api/doctor/MED/state"),
-    "doctor_ortho": ("GET", "/api/doctor/ORTHO/state"),
-    "admin_metrics": ("GET", "/api/admin/metrics"),
-    "admin_users": ("GET", "/api/admin/users"),
-    "demo": ("GET", "/api/demo/scenarios"),
-    "family": ("GET", "/api/me/family"),
-}
-# allowed[endpoint] = roles that get through the auth layer (ADMIN passes everything except the household)
-ALLOWED = {
-    "counter": {"A0001", "S0001"},
-    "pharmacy": {"A0001", "S0002"},
-    "doctor_med": {"A0001", "D0001"},
-    "doctor_ortho": {"A0001", "D0002"},
-    "admin_metrics": {"A0001"},
-    "admin_users": {"A0001"},
-    "demo": {"A0001"},
-    "family": {"C0001"},
-}
-CODES = ("A0001", "D0001", "D0002", "S0001", "S0002", "S0003", "C0001")
-
-
-@pytest.mark.parametrize("name", list(ENDPOINTS))
-def test_role_matrix(client, name):
-    method, path = ENDPOINTS[name]
-    assert client.request(method, path).status_code == 401
-    for code in CODES:
-        status = client.request(method, path, headers=auth(client, code)).status_code
-        if code in ALLOWED[name]:
-            assert status not in (401, 403), (name, code, status)
-        else:
-            assert status == 403, (name, code, status)
-
-
-def test_doctor_cannot_act_on_other_departments_token(client):
-    from .conftest import STAFF, walkin_token
+def test_doctor_can_act_on_any_departments_token_without_role_lock(client):
+    from .conftest import walkin_token
     tok = walkin_token(client, "bukhar hai", opd="MED")
-    ortho = auth(client, "D0002")
-    assert client.post(f"/api/doctor/token/{tok['token_id']}/absent", headers=ortho).status_code == 403
-    assert client.post(f"/api/doctor/token/{tok['token_id']}/absent", headers=auth(client, "D0001")).status_code == 200
-    assert STAFF  # admin header still set for the shared helpers
+    assert client.post(f"/api/doctor/token/{tok['token_id']}/absent").status_code == 200
