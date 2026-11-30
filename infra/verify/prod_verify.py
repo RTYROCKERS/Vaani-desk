@@ -386,18 +386,12 @@ class Verifier:
     def web(self) -> None:
         r, http = self.r, self.http
         phone = "9" + "".join(random.choice("0123456789") for _ in range(9))
-        o = http.post("/api/web/otp/request", json={"phone": phone})
-        if o.status_code != 200 or "demo_otp" not in o.json():
-            r.add("Web OTP (demo, on screen)", False, f"HTTP {o.status_code}")
-            return
-        otp = o.json()["demo_otp"]
-        w = http.post("/api/web/submit", json={"phone": phone, "otp": otp, "patient_name": "Prod Verify Web",
+        w = http.post("/api/web/submit", json={"phone": phone, "patient_name": "Prod Verify Web",
                                                "patient_age": 30, "complaint": "kaan mein dard hai do din se"})
         ok = w.status_code == 200 and w.json().get("result") == "PRE_BOOKED"
         r.add("Web booking → PRE_BOOKED with tracker link", ok,
               f"HTTP {w.status_code} opd={(w.json().get('opd') or {}).get('code') if w.status_code == 200 else '-'}")
-        o2 = http.post("/api/web/otp/request", json={"phone": phone})
-        e = http.post("/api/web/submit", json={"phone": phone, "otp": o2.json().get("demo_otp", "0000"),
+        e = http.post("/api/web/submit", json={"phone": phone,
                                                "patient_name": "Prod Verify Web", "patient_age": 58,
                                                "complaint": "Papa ko chest me bhaari pan, saans phool rahi hai"})
         r.add("Web red flag → 108_BLOCK", e.status_code == 200 and e.json().get("result") == "108_BLOCK", f"HTTP {e.status_code}")

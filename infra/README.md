@@ -66,7 +66,7 @@ secrets are masked by GitHub. No step runs with `set -x`.
 * Fixed prod settings live in the compose `environment:` (reviewable): `APP_ENV=production`, `DEMO_MODE=false`,
   `ALLOWED_ORIGINS` / `FRONTEND_BASE_URL` = the deploying repo's Pages origin / URL (`https://<owner>.github.io[/<repo>]`,
   derived by deploy-backend and written to `/opt/vaani/deploy.env`; override with the variable `PAGES_BASE_URL`),
-  `ENABLE_DOCS=false`, `DEMO_OTP_VISIBLE=true`, `LLM_TIMEOUT_S=8`.
+  `ENABLE_DOCS=false`, `LLM_TIMEOUT_S=8`.
 
 Backups: `vaani-backup.timer` every 6 h (`systemctl list-timers vaani-backup.timer`), plus one before every
 deploy. Restore (on the box):

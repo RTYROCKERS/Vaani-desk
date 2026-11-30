@@ -28,7 +28,6 @@ export interface FeatureFlags {
   stt?: string;
   tts?: string;
   llm?: string;
-  sms_otp?: string;
   accounts?: "demo_accounts" | "ready" | "no_admin" | string;
   telephony?: string;
   [key: string]: string | undefined;
@@ -40,7 +39,6 @@ export interface PublicConfig {
   ai_configured: boolean;
   features: FeatureFlags;
   app_env: string;
-  demo_otp_visible: boolean;
   /** demo logins (only outside production) */
   demo_accounts?: Array<{ code: string; label: string; password: string }> | null;
   hospital_name_hi: string;
@@ -159,13 +157,6 @@ export interface CallDtmfResponse {
   speak: SpeakBlock;
 }
 
-export interface WebOtpResponse {
-  demo_otp?: string;
-  demo_note?: string;
-  channel?: "whatsapp" | "demo";
-  whatsapp_sent?: boolean;
-}
-
 export interface WebSubmitResponse {
   result: "PRE_BOOKED" | "108_BLOCK" | string;
   ref_code: string;
@@ -180,8 +171,6 @@ export interface WebSubmitResponse {
   checkin_note: string;
   qr_svg: string;
   track_url: string;
-  whatsapp_sent?: boolean;
-  whatsapp_status?: "sent" | "failed" | "not_configured";
 }
 
 export interface BriefFact {
@@ -593,8 +582,6 @@ export interface EmergencyCard {
   doctor_user_id: number | null;
   doctor_code: string | null;
   doctor_name: string | null;
-  whatsapp_status: string;
-  whatsapp_error: string | null;
   created_at: string;
 }
 

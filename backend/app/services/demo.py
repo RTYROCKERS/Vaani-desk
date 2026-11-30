@@ -47,12 +47,11 @@ async def inject(hub, scenario_id: str) -> dict[str, Any]:
     results = []
     for step in sc["steps"]:
         a = step["action"]
-        if a == "web_otp":
+        if a == "web_phone":
             ctx["phone"] = _phone(step.get("phone", "auto"))
-            r = await flows.web_otp_request(hub, ctx["phone"], "demo-inject")
-            ctx["otp"] = r.get("demo_otp") or _peek_otp(hub, ctx["phone"])
+            r = {"phone": sm.mask_phone(ctx["phone"])}
         elif a == "web_submit":
-            body = WebSubmit(phone=ctx["phone"], otp=ctx["otp"], patient_name=step["patient_name"],
+            body = WebSubmit(phone=ctx["phone"], patient_name=step["patient_name"],
                              patient_age=step["patient_age"], gender=step.get("gender"), complaint=step["complaint"],
                              answers=step.get("answers", {}))
             r = await flows.web_submit(hub, body)
@@ -78,10 +77,6 @@ async def inject(hub, scenario_id: str) -> dict[str, Any]:
         r = {k: v for k, v in r.items() if k not in ("qr_svg", "call_token")}
         results.append({"action": a, "result": r})
     return {"scenario": scenario_id, "title": sc["title"], "steps": results}
-
-
-def _peek_otp(hub, phone: str) -> str:  # pragma: no cover - only when demo OTP display is disabled
-    raise DomainError("otp_hidden", "Scenario needs DEMO_OTP_VISIBLE=true", 409)
 
 
 def seed_demo(hub) -> dict[str, Any]:

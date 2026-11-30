@@ -15,7 +15,6 @@ from .database import Database
 from .event_bus import EventBus
 from .services.ai_client import AIGateway, AIUnavailable
 from .services.groq_stt import GroqSttClient
-from .services.whatsapp import WhatsAppClient
 from .services.tts_service import TtsCache
 
 
@@ -60,8 +59,7 @@ class RateLimiter:
 
 
 class Hub:
-    def __init__(self, settings: Settings, ai: Any | None = None, groq_stt: Any | None = None,
-                 whatsapp: Any | None = None):
+    def __init__(self, settings: Settings, ai: Any | None = None, groq_stt: Any | None = None):
         self.settings = settings
         self.db = Database(settings.resolved_db_path)
         self.bus = EventBus(self.db)
@@ -70,17 +68,9 @@ class Hub:
         self.groq_stt = groq_stt or GroqSttClient(settings.groq_api_key, model=settings.groq_stt_model,
                                                   language=settings.groq_stt_language,
                                                   prompt=settings.groq_stt_prompt, base_url=settings.groq_base_url)
-        self.whatsapp = whatsapp or WhatsAppClient(
-            settings.whatsapp_token, settings.whatsapp_phone_number_id,
-            api_version=settings.whatsapp_api_version, base_url=settings.whatsapp_base_url,
-            country_code=settings.whatsapp_country_code, otp_template=settings.whatsapp_otp_template,
-            booking_template=settings.whatsapp_booking_template,
-            emergency_template=settings.whatsapp_emergency_template, timeout_s=settings.whatsapp_timeout_s,
-        )
         self.runtime = Runtime(demo_mode=settings.demo_mode)
         self.limiter = RateLimiter()
         self.tts_cache = TtsCache()
-        self.otp_salt = secrets.token_bytes(16)
         self.llm = None  # set in main (LlmWorker)
 
     @contextmanager

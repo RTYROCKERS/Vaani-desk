@@ -155,8 +155,7 @@ def walkin_token(client, transcript="bukhar hai", opd="MED", age=30, priority="N
 
 
 def web_book(client, phone, complaint, age=40, name="Web Patient", answers=None):
-    otp = client.post("/api/web/otp/request", json={"phone": phone}).json()["demo_otp"]
-    return client.post("/api/web/submit", json={"phone": phone, "otp": otp, "patient_name": name,
+    return client.post("/api/web/submit", json={"phone": phone, "patient_name": name,
                                                 "patient_age": age, "complaint": complaint,
                                                 "answers": answers or {}})
 

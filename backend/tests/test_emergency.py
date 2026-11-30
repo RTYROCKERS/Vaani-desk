@@ -1,15 +1,10 @@
 """Emergency ambulance (ported from f-santosh, extended): request without login, desk dispatch, trip status,
-on-call doctor assignment, public status page privacy, WhatsApp updates through the shared client, role access."""
+on-call doctor assignment, public status page privacy, no WhatsApp messaging, role access."""
 import json
-from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.main import create_app
-from app.services.whatsapp import WhatsAppError, WhatsAppClient
-
-from .conftest import auth, make_settings, walkin_token, wait_for
+from .conftest import auth, walkin_token
 
 ADDRESS = "12 Lake Road, Civil Lines, Prayagraj 211001"
 
@@ -174,66 +169,11 @@ def test_setup_drawer_adds_resources(client, desk):
                        headers=desk).json()["room_type"] == "ICU"
 
 
-def test_whatsapp_not_configured_is_shown_not_an_error(client, desk):
+def test_no_whatsapp_on_the_desk(client, desk):
     cid = case_id(client, desk, request_case(client)["case_ref"])
-    wait_for(lambda: client.get("/api/emergency/cases", headers=desk).json()["cases"][0]["whatsapp_status"]
-             == "NOT_CONFIGURED")
-    assert client.post(f"/api/emergency/cases/{cid}/whatsapp/retry", headers=desk).json()["configured"] is False
-
-
-class FakeWA:
-    enabled = True
-
-    def __init__(self, fail=False):
-        self.fail, self.sent = fail, []
-
-    async def send_otp(self, phone, code, **kw):
-        return {"messages": [{"id": "wamid.otp"}]}
-
-    async def send_emergency_update(self, phone, *, lines, link, hospital_name=""):
-        if self.fail:
-            raise WhatsAppError("simulated outage")
-        self.sent.append({"phone": phone, "lines": lines, "link": link})
-        return {"messages": [{"id": f"wamid.em{len(self.sent)}"}]}
-
-    async def close(self):
-        pass
-
-
-@pytest.mark.parametrize("fail,status", [(False, "SENT"), (True, "FAILED")])
-def test_whatsapp_updates_through_shared_client(tmp_path, fail, status):
-    wa = FakeWA(fail=fail)
-    with TestClient(create_app(make_settings(tmp_path), whatsapp=wa)) as c:
-        desk = auth(c, "S0003")
-        made = request_case(c)
-        cid = case_id(c, desk, made["case_ref"])
-        c.post(f"/api/emergency/cases/{cid}/ambulance", json={"eta_minutes": 10}, headers=desk)
-        card = wait_for(lambda: next(x for x in c.get("/api/emergency/cases", headers=desk).json()["cases"]
-                                     if x["id"] == cid and x["whatsapp_status"] != "QUEUED") or None)
-        assert card["whatsapp_status"] == status
-        if not fail:
-            assert wa.sent[-1]["phone"] == "9876543210"
-            assert wa.sent[-1]["link"].endswith(f"/emergency/case/{made['slug']}")
-            assert wa.sent[-1]["lines"][:4] == [made["case_ref"], "Dispatched", "AMB-01", "10 min"]
-
-
-def test_whatsapp_client_payloads_text_and_template():
-    payloads: list[dict[str, Any]] = []
-
-    class Capture(WhatsAppClient):
-        async def _post_message(self, payload):
-            payloads.append(payload)
-            return {"messages": [{"id": "x"}]}
-
-    import asyncio
-    lines = ["EM-ABC123", "On The Way", "AMB-01", "10 min", "ER-1", "Yes", "https://h/emergency/case/s"]
-    asyncio.run(Capture("t", "p").send_emergency_update("9876543210", lines=lines, link=lines[-1]))
-    asyncio.run(Capture("t", "p", emergency_template="em_update").send_emergency_update("9876543210", lines=lines,
-                                                                                         link=lines[-1]))
-    assert payloads[0]["type"] == "text" and "EM-ABC123" in payloads[0]["text"]["body"]
-    assert "108" in payloads[0]["text"]["body"] and payloads[0]["to"] == "919876543210"
-    assert payloads[1]["template"]["name"] == "em_update"
-    assert [p["text"] for p in payloads[1]["template"]["components"][0]["parameters"]] == lines
+    card = client.get("/api/emergency/cases", headers=desk).json()["cases"][0]
+    assert not any(k.startswith("whatsapp") for k in card)
+    assert client.post(f"/api/emergency/cases/{cid}/whatsapp/retry", headers=desk).status_code in (404, 405)
 
 
 def test_ws_desk_channel_requires_emergency_desk(client):

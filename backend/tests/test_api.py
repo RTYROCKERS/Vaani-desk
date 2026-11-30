@@ -45,7 +45,6 @@ def test_production_has_no_default_accounts_and_stays_locked(make_client):
     assert c.get("/api/counter/queue").status_code == 401
     cfg = c.get("/api/config").json()
     assert cfg["demo_accounts"] is None and cfg["features"]["accounts"] == "no_admin"
-    assert "demo_otp" not in c.post("/api/web/otp/request", json={"phone": "9876543210"}).json()
 
 
 def test_production_first_admin_from_env(make_client):

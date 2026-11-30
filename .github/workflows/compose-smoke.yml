@@ -44,7 +44,7 @@ jobs:
           f = json.load(sys.stdin)["features"]
           print(f)
           assert f == {"stt": "demo_simulation", "tts": "demo_simulation", "llm": "demo_simulation",
-                       "sms_otp": "demo_simulation", "accounts": "demo_accounts",
+                       "accounts": "demo_accounts",
                        "telephony": "browser_simulator"}, f
           '
           test "$(docker compose exec -T backend id -u)" != "0"

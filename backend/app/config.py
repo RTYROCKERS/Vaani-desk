@@ -45,16 +45,6 @@ class Settings(BaseSettings):
     groq_stt_prompt: str = ""            # optional Whisper prompt to bias script/vocabulary
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_stt_timeout_s: float = 8.0      # kept short so the local fallback still answers in time
-    # Meta WhatsApp Cloud API (optional: sends real WhatsApp OTP + booking QR PNG & tracker link)
-    whatsapp_token: str = ""
-    whatsapp_phone_number_id: str = ""
-    whatsapp_api_version: str = "v21.0"
-    whatsapp_base_url: str = "https://graph.facebook.com"
-    whatsapp_country_code: str = "91"
-    whatsapp_otp_template: str = ""
-    whatsapp_booking_template: str = ""
-    whatsapp_emergency_template: str = ""   # optional approved template (7 body params); empty = plain text
-    whatsapp_timeout_s: float = 10.0
     llm_timeout_s: float = 8.0
     stt_timeout_s: float = 20.0
     tts_timeout_s: float = 8.0
@@ -66,7 +56,6 @@ class Settings(BaseSettings):
     frontend_dir: Path | None = None     # defaults to ../frontend/dist (after `npm run build`) or ./frontend
     allowed_origins: str = "http://localhost:8000,http://127.0.0.1:8000,http://localhost:8080,http://127.0.0.1:8080"
     frontend_base_url: str = "http://localhost:8000"
-    demo_otp_visible: bool = True        # show simulated OTP in API response (never in production)
     # Accounts. The first ADMIN (A0001) is created on startup from ADMIN_INITIAL_PASSWORD when no admin exists.
     admin_initial_password: str = ""
     admin_initial_phone: str = ""
@@ -117,11 +106,6 @@ class Settings(BaseSettings):
     def demo_accounts_enabled(self) -> bool:
         """Demo logins (password demo1234) exist only outside production: in DEMO_MODE, development or test."""
         return not self.is_production and (self.demo_mode or self.app_env in ("development", "test"))
-
-    @property
-    def show_demo_otp(self) -> bool:
-        """The on-screen OTP fallback is a demo aid only: never in production."""
-        return self.demo_otp_visible and not self.is_production
 
 
 @lru_cache

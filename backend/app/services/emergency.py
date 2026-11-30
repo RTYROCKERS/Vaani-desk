@@ -1,6 +1,6 @@
 """Emergency ambulance cases (ported from the f-santosh branch, reworked).
 
-Resource changes are transactional; WhatsApp messaging is best-effort and tracked durably per attempt.
+Resource changes are transactional. The family follows the case on its public status page.
 On-call doctors are accounts (role DOCTOR, on_call=1) — their AVAILABLE / ASSIGNED state is users.emergency_status.
 
 Ambulance trip, one step at a time (the desk may skip forward, never back):
@@ -132,8 +132,8 @@ def create_case(conn: sqlite3.Connection, *, name: str, phone: str, address: str
     ref = "EM-" + secrets.token_hex(3).upper()
     cur = conn.execute(
         """INSERT INTO emergency_cases(case_ref, public_slug, token_id, intake_id, user_id, patient_name, phone,
-           pickup_address, status, whatsapp_status, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,'ACTIVE','QUEUED',?,?)""",
+           pickup_address, status, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,'ACTIVE',?,?)""",
         (ref, sm.new_slug(), token_id, intake_id, user["id"] if user and user["role"] == "CLIENT" else None,
          (name or "Patient").strip()[:80], phone, address.strip(), now, now))
     return _case(conn, cur.lastrowid)
@@ -144,15 +144,6 @@ def _active_case(conn: sqlite3.Connection, case_id: int) -> dict[str, Any]:
     if case["status"] != "ACTIVE":
         raise DomainError("case_closed", "This emergency case is already resolved", 409)
     return case
-
-
-def queue_message(conn: sqlite3.Connection, case_id: int, now: str | None = None) -> str:
-    """New WhatsApp attempt: only the latest attempt may record its outcome (older sends are ignored)."""
-    now = now or clock.ts()
-    attempt = secrets.token_urlsafe(12)
-    conn.execute("""UPDATE emergency_cases SET whatsapp_status='QUEUED', whatsapp_error=NULL,
-        whatsapp_attempt_id=?, whatsapp_updated_at=?, updated_at=? WHERE id=?""", (attempt, now, now, case_id))
-    return attempt
 
 
 def acknowledge(conn: sqlite3.Connection, case_id: int) -> dict[str, Any]:
@@ -166,7 +157,7 @@ def update_address(conn: sqlite3.Connection, case_id: int, address: str) -> tupl
     _active_case(conn, case_id)
     now = clock.ts()
     conn.execute("UPDATE emergency_cases SET pickup_address=?, updated_at=? WHERE id=?", (address.strip(), now, case_id))
-    return _case(conn, case_id), queue_message(conn, case_id, now)
+    return _case(conn, case_id)
 
 
 def assign_ambulance(conn: sqlite3.Connection, case_id: int, ambulance_id: int | None = None,
@@ -190,7 +181,7 @@ def assign_ambulance(conn: sqlite3.Connection, case_id: int, ambulance_id: int |
     conn.execute("UPDATE emergency_cases SET ambulance_id=?, trip_status='DISPATCHED', eta_minutes=?, "
                  "trip_updated_at=?, acknowledged_at=COALESCE(acknowledged_at, ?), updated_at=? "
                  "WHERE id=? AND status='ACTIVE'", (unit["id"], eta_minutes, now, now, now, case_id))
-    return _case(conn, case_id), queue_message(conn, case_id, now)
+    return _case(conn, case_id)
 
 
 def set_trip(conn: sqlite3.Connection, case_id: int, trip_status: str | None = None,
@@ -212,7 +203,7 @@ def set_trip(conn: sqlite3.Connection, case_id: int, trip_status: str | None = N
     now = clock.ts()
     conn.execute("UPDATE emergency_cases SET trip_status=?, eta_minutes=?, trip_updated_at=?, updated_at=? "
                  "WHERE id=?", (new_status, eta, now, now, case_id))
-    return _case(conn, case_id), queue_message(conn, case_id, now)
+    return _case(conn, case_id)
 
 
 def assign_room(conn: sqlite3.Connection, case_id: int, room_id: int | None, status: str) -> tuple[dict[str, Any], str]:
@@ -233,7 +224,7 @@ def assign_room(conn: sqlite3.Connection, case_id: int, room_id: int | None, sta
         conn.execute("UPDATE emergency_rooms SET status='AVAILABLE', updated_at=? WHERE id=?", (now, case["room_id"]))
     conn.execute("UPDATE emergency_rooms SET status=?, updated_at=? WHERE id=?", (status, now, room["id"]))
     conn.execute("UPDATE emergency_cases SET room_id=?, updated_at=? WHERE id=?", (room["id"], now, case_id))
-    return _case(conn, case_id), queue_message(conn, case_id, now)
+    return _case(conn, case_id)
 
 
 def assign_doctor(conn: sqlite3.Connection, case_id: int, doctor_user_id: int | None) -> tuple[dict[str, Any], str]:
@@ -255,7 +246,7 @@ def assign_doctor(conn: sqlite3.Connection, case_id: int, doctor_user_id: int | 
         conn.execute("UPDATE users SET emergency_status='AVAILABLE' WHERE id=?", (case["doctor_user_id"],))
     conn.execute("UPDATE users SET emergency_status='ASSIGNED' WHERE id=?", (doctor["id"],))
     conn.execute("UPDATE emergency_cases SET doctor_user_id=?, updated_at=? WHERE id=?", (doctor["id"], now, case_id))
-    return _case(conn, case_id), queue_message(conn, case_id, now)
+    return _case(conn, case_id)
 
 
 def resolve_case(conn: sqlite3.Connection, case_id: int) -> dict[str, Any]:
@@ -278,7 +269,7 @@ def staff_view(case: dict[str, Any]) -> dict[str, Any]:
     keys = ("id", "case_ref", "public_slug", "status", "patient_name", "phone", "pickup_address", "acknowledged_at",
             "ambulance_id", "ambulance_code", "trip_status", "eta_minutes", "trip_updated_at", "room_id",
             "room_code", "room_type", "room_status", "doctor_user_id", "doctor_code", "doctor_name", "doctor_opd",
-            "whatsapp_status", "whatsapp_error", "created_at", "updated_at", "resolved_at")
+            "created_at", "updated_at", "resolved_at")
     return {k: case.get(k) for k in keys}
 
 
@@ -286,10 +277,3 @@ def doctor_view(case: dict[str, Any]) -> dict[str, Any]:
     """Red banner on the assigned doctor's console: what they need to get ready."""
     return {k: case.get(k) for k in ("id", "case_ref", "trip_status", "eta_minutes", "ambulance_code", "room_code",
                                        "room_type", "room_status", "pickup_address", "created_at")}
-
-
-def whatsapp_lines(case: dict[str, Any], link: str) -> list[str]:
-    trip = (case.get("trip_status") or "REQUESTED").replace("_", " ").title()
-    eta = f"{case['eta_minutes']} min" if case.get("eta_minutes") is not None else "—"
-    return [case["case_ref"], trip, case.get("ambulance_code") or "—", eta,
-            case.get("room_code") or "—", "Yes" if case.get("doctor_user_id") else "Not yet", link]

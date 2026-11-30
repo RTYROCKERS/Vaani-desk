@@ -1,4 +1,4 @@
-"""Accounts: register (WhatsApp OTP), login (password or patient OTP), forgot password, me, family, visits,
+"""Accounts: register (phone + password, no OTP), login (password), me, family, visits,
 and admin user management. Sessions are opaque Bearer tokens (only their SHA-256 is stored)."""
 from __future__ import annotations
 
@@ -6,10 +6,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from .. import flows
 from .. import state_machine as sm
-from ..models import (FamilyMember, LoginBody, OtpLoginBody, PhoneBody, RegisterBody, ResetBody, UserCreate,
-                      UserPatch)
+from ..models import FamilyMember, LoginBody, RegisterBody, UserCreate, UserPatch
 from ..services import accounts
 from ..state_machine import DomainError
 from .deps import bearer_token, client_ip, current_user, get_hub, rate_limit, require_roles
@@ -32,30 +30,6 @@ def _signed_in(hub, conn, user: dict[str, Any]) -> dict[str, Any]:
             "expires_in_s": int(accounts.session_ttl(hub.settings, user["role"]).total_seconds())}
 
 
-# --------------------------------------------------------------------------- OTP (WhatsApp, demo fallback)
-
-
-async def _otp(request: Request, phone: str, label: str) -> dict[str, Any]:
-    return await flows.web_otp_request(get_hub(request), phone, client_ip(request), label=label)
-
-
-@router.post("/auth/otp", dependencies=[Depends(rate_limit("auth-otp", 10, 600))])
-async def otp(body: PhoneBody, request: Request):
-    """One OTP sender for register, OTP login and password reset (the same WhatsApp flow as /web)."""
-    return await _otp(request, body.phone, "/login")
-
-
-@router.post("/auth/register/otp", dependencies=[Depends(rate_limit("auth-otp", 10, 600))])
-async def register_otp(body: PhoneBody, request: Request):
-    return await _otp(request, body.phone, "/register")
-
-
-@router.post("/auth/forgot/otp", dependencies=[Depends(rate_limit("auth-otp", 10, 600))])
-async def forgot_otp(body: PhoneBody, request: Request):
-    # same answer whether or not an account exists, so the endpoint cannot be used to find patients
-    return await _otp(request, body.phone, "/forgot")
-
-
 # --------------------------------------------------------------------------- register / login / logout
 
 
@@ -64,8 +38,6 @@ def register(body: RegisterBody, request: Request):
     hub = get_hub(request)
     phone = sm.normalize_phone(body.phone, required=True)
     accounts.check_password_policy("CLIENT", body.password)
-    with hub.tx() as conn:
-        flows.verify_otp(conn, hub, phone, body.otp)
     with hub.tx() as conn:
         user = accounts.create_user(conn, role="CLIENT", name=body.name, password=body.password, phone=phone,
                                     scrypt_n=hub.settings.password_scrypt_n)
@@ -83,38 +55,6 @@ def login(body: LoginBody, request: Request):
         if user:
             return _signed_in(hub, conn, user)
     raise err
-
-
-@router.post("/auth/login/otp", dependencies=[Depends(rate_limit("auth-otp-login", 10, 600))])
-def login_otp(body: OtpLoginBody, request: Request):
-    """Passwordless login for patients (CLIENT accounts) with a WhatsApp OTP."""
-    hub = get_hub(request)
-    phone = sm.normalize_phone(body.phone, required=True)
-    with hub.tx() as conn:
-        flows.verify_otp(conn, hub, phone, body.otp)
-    with hub.tx() as conn:
-        r = conn.execute("SELECT * FROM users WHERE role='CLIENT' AND phone=? AND active=1", (phone,)).fetchone()
-        if not r:
-            raise DomainError("no_account", "No patient account for this number. Register first.", 404)
-        return _signed_in(hub, conn, dict(r))
-
-
-@router.post("/auth/forgot/reset", dependencies=[Depends(rate_limit("auth-reset", 10, 600))])
-def forgot_reset(body: ResetBody, request: Request):
-    """Reset the password of every account (any role) registered with this phone; signs out their other sessions."""
-    hub = get_hub(request)
-    phone = sm.normalize_phone(body.phone, required=True)
-    with hub.tx() as conn:
-        flows.verify_otp(conn, hub, phone, body.otp)
-    with hub.tx() as conn:
-        users = [dict(r) for r in conn.execute("SELECT * FROM users WHERE phone=? AND active=1", (phone,))]
-        if not users:
-            raise DomainError("no_account", "No account uses this phone number", 404)
-        for u in users:
-            accounts.check_password_policy(u["role"], body.new_password)
-        for u in users:
-            accounts.update_user(conn, u, {"password": body.new_password}, hub.settings.password_scrypt_n)
-        return {"ok": True, "accounts": [u["user_code"] for u in users]}
 
 
 @router.get("/auth/me")

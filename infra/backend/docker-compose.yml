@@ -18,7 +18,7 @@ services:
       - path: ${VAANI_ENV_FILE:-/opt/vaani/backend.env}
         required: true
     environment:
-      APP_ENV: production                    # no demo logins / demo OTP; staff screens need a real account
+      APP_ENV: production                    # no demo logins; staff screens need a real account
       DEMO_MODE: "false"                     # use the AI box; template fallbacks if it is down
       # Pages origin + base URL of the repo that deploys (written to /opt/vaani/deploy.env by deploy-backend;
       # e.g. https://<owner>.github.io and https://<owner>.github.io/<repo>)
@@ -27,7 +27,6 @@ services:
       DATA_DIR: /data
       FORWARDED_ALLOW_IPS: 172.30.10.0/24    # trust X-Forwarded-* only from the Caddy network below
       ENABLE_DOCS: "false"
-      DEMO_OTP_VISIBLE: "true"               # no SMS provider: OTP shown on screen (labelled simulation)
       WHISPER_MODEL: base
       OLLAMA_MODEL: qwen2.5:3b
       LLM_TIMEOUT_S: "8"
