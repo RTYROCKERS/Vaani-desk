@@ -103,6 +103,7 @@ jobs:
         env:
           VERIFY_LOGIN: ${{ vars.VERIFY_LOGIN || 'A0001' }}
           VERIFY_PASSWORD: ${{ secrets.VERIFY_PASSWORD }}
+          VERIFY_PHONE: ${{ vars.VERIFY_PHONE }}   # optional: your own number; the /web test texts it a real OTP
           BASE_URL: ${{ env.PAGES_BASE_URL }}/
           ALLOW_AI_DOWN: ${{ inputs.allow_ai_down }}
         run: npx playwright test -c playwright.prod.config.js --trace off

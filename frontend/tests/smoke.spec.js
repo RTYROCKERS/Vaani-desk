@@ -41,7 +41,7 @@ test.beforeAll(async ({ request }) => {
 test("backend config reports every key-dependent feature as simulated", async ({ request }) => {
   const cfg = await (await request.get(`${API}/api/config`)).json();
   expect(cfg.features).toEqual({ stt: "demo_simulation", tts: "demo_simulation", llm: "demo_simulation",
-    sms_otp: "demo_simulation", accounts: "demo_accounts", telephony: "browser_simulator" });
+    sms: "demo_simulation", accounts: "demo_accounts", telephony: "browser_simulator" });
   expect(cfg.demo_accounts.map((a) => a.code)).toContain("S0003");
 });
 
@@ -71,7 +71,7 @@ test("welcome: emergency without login, then log in with a demo account → role
   await expect(page).toHaveURL(/\/login\?next=%2Fcounter$/); // also behind nginx, which serves /counter/
 });
 
-test("patient: register with WhatsApp OTP (demo) → home tiles → book for a family member → My visits", async ({ page }) => {
+test("patient: register with SMS OTP (demo) → home tiles → book for a family member → My visits", async ({ page }) => {
   const phone = randPhone();
   await page.goto("/register");
   await page.getByTestId("reg-phone").fill(phone);
@@ -106,6 +106,69 @@ test("patient: register with WhatsApp OTP (demo) → home tiles → book for a f
   await expect(page.getByTestId(`visit-${ref}`)).toContainText("Smoke Child");
 });
 
+test("register: doctor and staff sign up with an admin's ID + password; a wrong admin password is refused", async ({ page }) => {
+  await page.goto("/register");
+  await page.getByTestId("reg-kind-DOCTOR").click();
+  await page.getByTestId("reg-name").fill("Dr Smoke Register");
+  await page.getByTestId("reg-password").fill("doctorpass1");
+  await page.getByTestId("reg-opd").selectOption("PAED");
+  await page.getByTestId("reg-room").fill(`P-${Date.now() % 100000}`);
+  await page.getByTestId("reg-admin-id").fill("A0001");
+  await page.getByTestId("reg-admin-password").fill("not-the-password");
+  await page.getByTestId("reg-submit").click();
+  await expect(page.getByTestId("auth-error")).toContainText("Wrong admin ID or admin password");
+  await page.getByTestId("reg-admin-password").fill(PASSWORD);
+  await page.getByTestId("reg-submit").click();
+  await expect(page).toHaveURL(/\/doctor/); // straight to their own OPD
+
+  const staff = await page.context().browser().newContext();
+  await staff.addInitScript(() => { try { localStorage.setItem("opd.lang", "en"); } catch (e) {} });
+  const p2 = await staff.newPage();
+  await p2.goto("/register");
+  await p2.getByTestId("reg-kind-STAFF").click();
+  await p2.getByTestId("reg-name").fill("Smoke Clerk");
+  await p2.getByTestId("reg-password").fill("clerkpass1");
+  await p2.getByTestId("reg-desk-COUNTER").check();
+  await p2.getByTestId("reg-admin-id").fill("A0001");
+  await p2.getByTestId("reg-admin-password").fill(PASSWORD);
+  await p2.getByTestId("reg-submit").click();
+  await expect(p2).toHaveURL(/\/counter$/);
+  await staff.close();
+});
+
+test("control centre: demo traffic starts with bot doctors and staff, then is removed", async ({ browser, request }) => {
+  const ctx = await signedIn(browser, request, "A0001");
+  const page = await ctx.newPage();
+  await page.goto("/control");
+  await expect(page.getByTestId("demo-traffic")).toContainText("Demo traffic");
+  await page.getByTestId("btn-traffic").click();
+  await expect(page.getByTestId("demo-traffic-status")).toContainText("15 bot doctors · 6 bot staff");
+  await expect(page.getByTestId("btn-traffic")).toHaveText("Stop demo traffic");
+  page.once("dialog", (d) => d.accept());
+  await page.getByTestId("btn-traffic-clear").click();
+  await expect(page.getByTestId("demo-traffic-status")).toContainText("0 bot doctors · 0 bot staff");
+  await expect(page.getByTestId("btn-traffic")).toHaveText("Start demo traffic");
+  await ctx.close();
+});
+
+test("doctor screen: admin picks one cabin and sees only that doctor's queue", async ({ browser, request }) => {
+  const admin = bearer(await token(request, "A0001"));
+  const room = `C-${Date.now() % 100000}`;
+  const made = await request.post(`${API}/api/admin/users`, { headers: admin, data: {
+    role: "DOCTOR", name: "Dr Cabin Smoke", password: "doctorpass1", opd_code: "GYN", room_number: room } });
+  expect(made.ok(), await made.text()).toBeTruthy();
+  const doc = await made.json();
+  const ctx = await signedIn(browser, request, "A0001");
+  const page = await ctx.newPage();
+  await page.goto("/doctor?opd=GYN");
+  const picker = page.getByTestId("doctor-cabin");
+  await expect(picker).toBeVisible();
+  await picker.selectOption(String(doc.id));
+  await expect(page.locator("strong", { hasText: room })).toBeVisible(); // header shows that cabin's room
+  await request.patch(`${API}/api/admin/users/${doc.user_code}`, { headers: admin, data: { active: false } });
+  await ctx.close();
+});
+
 test("admin: People tab creates a doctor who lands on their own OPD", async ({ browser, request }) => {
   const ctx = await signedIn(browser, request, "A0001");
   const page = await ctx.newPage();
@@ -130,7 +193,7 @@ test("control centre renders with feature-status badges and live connection", as
   await page.goto("/");
   await expect(page).toHaveURL(/\/control$/); // the admin's home
   await expect(page.getByRole("heading", { name: /Server Control Centre/ })).toBeVisible();
-  for (const f of ["stt", "tts", "llm", "sms_otp"]) {
+  for (const f of ["stt", "tts", "llm", "sms"]) {
     await expect(page.getByTestId(`feature-${f}`)).toHaveText("key not set — demo simulation");
   }
   await expect(page.getByTestId("feature-accounts")).toHaveText("demo logins active (password demo1234)");
@@ -273,7 +336,7 @@ test("web red flag is blocked and shows the 108 screen", async ({ page }) => {
   await page.getByTestId("web-phone").fill(randPhone());
   await page.getByTestId("web-otp-btn").click();
   const banner = page.getByTestId("otp-banner");
-  await expect(banner).toContainText("demo simulation — no SMS/WhatsApp sent", { ignoreCase: true });
+  await expect(banner).toContainText("demo simulation — no SMS sent", { ignoreCase: true });
   const otp = (await banner.textContent()).match(/(\d{4})\s*$/)[1];
   await page.getByTestId("web-otp").fill(otp);
   await page.getByTestId("web-name").fill("Demo Relative");

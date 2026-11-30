@@ -61,7 +61,7 @@ async def web_otp(body: OtpRequest, request: Request):
 
 @router.post("/web/submit", dependencies=[Depends(rate_limit("web-submit", 20, 600))])
 async def web_submit(body: WebSubmit, request: Request, user: dict | None = Depends(optional_user)):
-    """A logged-in patient (CLIENT) books for their household without a fresh OTP: the phone was verified at
-    registration. The booking is linked to the account (My visits)."""
+    """Booking needs the 4-digit SMS OTP for the phone. A logged-in patient (CLIENT) books with the account's phone
+    (verified at registration) without a fresh OTP, and the booking is linked to the account (My visits)."""
     client = user if user and user["role"] == "CLIENT" else None
     return await flows.web_submit(get_hub(request), body, client=client)

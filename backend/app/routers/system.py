@@ -61,7 +61,6 @@ def feature_status(hub, ai_health: dict[str, bool] | None = None) -> dict[str, s
     demo_simulation   — DEMO_MODE (or no provider exists): deterministic simulation, nothing fails
     not_configured    — DEMO_MODE is off but AI_BASE_URL is empty: falls back to the same simulation
     Values never contain URLs, hosts or secrets."""
-    s = hub.settings
     if hub.runtime.demo_mode:
         ai = dict.fromkeys(("stt", "tts", "llm"), "demo_simulation")
     elif not hub.ai.enabled:
@@ -70,8 +69,8 @@ def feature_status(hub, ai_health: dict[str, bool] | None = None) -> dict[str, s
         ai = {k: "live" if (ai_health or {}).get(k) else "unavailable" for k in ("stt", "tts", "llm")}
     if not hub.runtime.demo_mode and hub.groq_stt.enabled:
         ai["stt"] = "live"   # Groq cloud STT configured (AI-box Whisper stays as fallback)
-    otp_status = "live" if hub.whatsapp.enabled else ("demo_simulation" if s.show_demo_otp else "not_configured")
-    return {**ai, "sms_otp": otp_status, "accounts": accounts_status(hub), "telephony": "browser_simulator"}
+    sms = "live" if hub.sms.enabled else ("demo_simulation" if hub.settings.show_demo_otp else "not_configured")
+    return {**ai, "sms": sms, "accounts": accounts_status(hub), "telephony": "browser_simulator"}
 
 
 def accounts_status(hub) -> str:
@@ -92,7 +91,6 @@ async def public_config(request: Request):
         opds = [sm.opd_public(o) for o in sm.list_opds(conn)]
     return {"demo_mode": hub.runtime.demo_mode, "outage": hub.runtime.outage, "ai_configured": hub.ai.enabled,
             "features": feature_status(hub, ai_health), "app_env": hub.settings.app_env,
-            "demo_otp_visible": hub.settings.show_demo_otp,
             "demo_accounts": accounts.demo_accounts_hint(hub.settings),
             "hospital_name_hi": hub.settings.hospital_name_hi, "retention_days": hub.settings.retention_days,
             "opds": opds, "version": hub.settings.app_version,

@@ -186,11 +186,6 @@ CREATE TABLE IF NOT EXISTS emergency_cases (
     trip_updated_at TEXT,
     room_id INTEGER REFERENCES emergency_rooms(id) ON DELETE SET NULL,
     doctor_user_id INTEGER,
-    whatsapp_status TEXT NOT NULL DEFAULT 'QUEUED',
-    whatsapp_message_id TEXT,
-    whatsapp_error TEXT,
-    whatsapp_attempt_id TEXT,
-    whatsapp_updated_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     resolved_at TEXT
@@ -302,9 +297,13 @@ ALL_TABLES = ("system_events", "audio_clips", "web_otps", "emergency_cases", "em
 
 # Columns added after the first release: CREATE TABLE IF NOT EXISTS does not add them to an existing database.
 COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
-    "intakes": {"user_id": "INTEGER"},
-    "users": {"room_number": "TEXT", "duty_status": "TEXT NOT NULL DEFAULT 'IN_OPD'", "last_assigned_at": "TEXT"},
-    "tokens": {"doctor_user_id": "INTEGER REFERENCES users(id)", "doctor_name": "TEXT"},
+    "intakes": {"user_id": "INTEGER", "is_bot": "INTEGER NOT NULL DEFAULT 0"},
+    "users": {"room_number": "TEXT", "duty_status": "TEXT NOT NULL DEFAULT 'IN_OPD'", "last_assigned_at": "TEXT",
+              "is_bot": "INTEGER NOT NULL DEFAULT 0"},
+    "tokens": {"doctor_user_id": "INTEGER REFERENCES users(id)", "doctor_name": "TEXT",
+               "is_bot": "INTEGER NOT NULL DEFAULT 0"},
+    # is_bot = synthetic demo traffic (services/traffic.py): never mixed into real patients' turn order
+    "emergency_cases": {"is_bot": "INTEGER NOT NULL DEFAULT 0"},
 }
 
 

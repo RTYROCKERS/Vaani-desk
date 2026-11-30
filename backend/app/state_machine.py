@@ -179,12 +179,27 @@ def _next_position(conn: sqlite3.Connection, opd_code: str) -> float:
     return float(m) + 1.0 if m is not None else 1.0
 
 
-def _select_doctor(conn: sqlite3.Connection, opd_code: str, *, strict: bool = True) -> tuple[int | None, str | None, str]:
+def demo_traffic_on(conn: sqlite3.Connection) -> bool:
+    return get_meta(conn, "demo_traffic") == "on"
+
+
+def _select_doctor(conn: sqlite3.Connection, opd_code: str, *, strict: bool = True,
+                   bot: bool = False) -> tuple[int | None, str | None, str]:
+    """Least-loaded available doctor of the OPD. Demo traffic (bot=True) goes only to bot doctors. A real patient
+    goes to a human doctor when one is on duty, otherwise to a bot doctor while demo traffic runs (bot doctors serve
+    real patients first); load counts only patients of the same kind, so bot patients never delay a real one."""
     opd = get_opd(conn, opd_code)
     doctors = conn.execute(
-        "SELECT id, name, room_number, duty_status, last_assigned_at FROM users "
+        "SELECT id, name, room_number, duty_status, last_assigned_at, is_bot FROM users "
         "WHERE role='DOCTOR' AND active=1 AND opd_code=? AND room_number IS NOT NULL ORDER BY id", (opd_code,)
     ).fetchall()
+    if bot:
+        doctors = [d for d in doctors if d["is_bot"]]
+    else:
+        humans = [d for d in doctors if not d["is_bot"]]
+        on_duty = [d for d in humans if d["duty_status"] == "IN_OPD"]
+        bots = [d for d in doctors if d["is_bot"]] if demo_traffic_on(conn) else []
+        doctors = humans if (on_duty or not bots) else bots
     available = [d for d in doctors if d["duty_status"] == "IN_OPD"]
     if doctors and not available:
         if strict:
@@ -193,8 +208,8 @@ def _select_doctor(conn: sqlite3.Connection, opd_code: str, *, strict: bool = Tr
     candidates = []
     for doctor in available:
         count = conn.execute(
-            "SELECT COUNT(*) FROM tokens WHERE doctor_user_id=? AND service_date=? AND status IN (?,?,?)",
-            (doctor["id"], _today(), WAITING, CALLING, IN_CONSULT),
+            "SELECT COUNT(*) FROM tokens WHERE doctor_user_id=? AND service_date=? AND status IN (?,?,?) AND is_bot=?",
+            (doctor["id"], _today(), WAITING, CALLING, IN_CONSULT, int(bot)),
         ).fetchone()[0]
         candidates.append((int(count), doctor["last_assigned_at"] or "", int(doctor["id"]), doctor))
     if not candidates:
@@ -340,7 +355,10 @@ def issue_token(conn: sqlite3.Connection, settings: Settings, *, intake_id: int,
                 referral_depth: int = 0, referral_note: str | None = None,
                 token_number: int | None = None) -> dict[str, Any]:
     opd = get_opd(conn, opd_code)
-    doctor_id, doctor_name, room_number = _select_doctor(conn, opd_code)
+    is_bot = bool(conn.execute("SELECT is_bot FROM intakes WHERE id=?", (intake_id,)).fetchone()[0])
+    doctor_id, doctor_name, room_number = _select_doctor(conn, opd_code, strict=not is_bot, bot=is_bot)
+    if is_bot and doctor_id is None:
+        raise DomainError("no_bot_doctor", "No demo doctor is free in this department", 409)
     if token_number is not None:
         dup = conn.execute("SELECT 1 FROM tokens WHERE opd_code=? AND service_date=? AND token_number=? LIMIT 1",
                            (opd_code, _today(), token_number)).fetchone()
@@ -354,10 +372,10 @@ def issue_token(conn: sqlite3.Connection, settings: Settings, *, intake_id: int,
     cur = conn.execute(
         """INSERT INTO tokens (token_number, track_slug, intake_id, patient_id, opd_code, room_number, queue_bucket,
            priority_reason, queue_position, status, referral_depth, parent_token_id, referral_note, service_date,
-           checked_in_at, expires_at, doctor_user_id, doctor_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+           checked_in_at, expires_at, doctor_user_id, doctor_name, is_bot) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (number, slug or new_slug(), intake_id, patient_id, opd_code, room_number, bucket, priority_reason,
          _next_position(conn, opd_code), WAITING, referral_depth, parent_token_id, referral_note, _today(),
-         clock.ts(), _day_end(settings), doctor_id, doctor_name))
+         clock.ts(), _day_end(settings), doctor_id, doctor_name, int(is_bot)))
     return get_token(conn, int(cur.lastrowid))
 
 
@@ -448,7 +466,11 @@ def waiting_tokens(conn: sqlite3.Connection, opd_code: str, doctor_id: int | Non
 
 def _pick(waiting: list[dict[str, Any]], last_was_priority: bool, cycle_pos: int, walkin_ratio: int,
           booked_ratio: int) -> tuple[dict[str, Any] | None, bool, int]:
-    """Priority lane alternates 1:1 with regular patients; regular patients follow walk-in:booked ratio (2:1)."""
+    """Priority lane alternates 1:1 with regular patients; regular patients follow walk-in:booked ratio (2:1).
+    Real patients always go before demo-traffic (bot) patients."""
+    real = [t for t in waiting if not t.get("is_bot")]
+    if real and len(real) < len(waiting):
+        waiting = real
     pri = [t for t in waiting if BUCKET_GROUP[t["queue_bucket"]] == "P"]
     walk = [t for t in waiting if BUCKET_GROUP[t["queue_bucket"]] == "W"]
     book = [t for t in waiting if BUCKET_GROUP[t["queue_bucket"]] == "B"]

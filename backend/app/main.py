@@ -20,7 +20,7 @@ from . import clock, logging_setup
 from .config import Settings, get_settings
 from .hub import Hub
 from .routers import admin_api, auth_api, counter_api, demo_api, display_api, doctor_api, emergency_api, intake_api, pages, pharmacy_api, system, voice_api, ws
-from .services import accounts, emergency, retention_worker
+from .services import accounts, emergency, retention_worker, traffic
 from .services.llm_worker import LlmWorker
 from .state_machine import DomainError
 
@@ -32,11 +32,11 @@ def _err(status_code: int, code: str, message: str, request: Request, /, **extra
     return JSONResponse({"error": {"code": code, "message": message, "request_id": rid, **extra}}, status_code=status_code)
 
 
-def create_app(settings: Settings | None = None, ai: Any | None = None, whatsapp: Any | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, ai: Any | None = None, sms: Any | None = None) -> FastAPI:
     settings = settings or get_settings()
     logging_setup.configure(settings.log_level, settings.log_json)
     clock.configure(settings.timezone)
-    hub = Hub(settings, ai=ai, whatsapp=whatsapp)
+    hub = Hub(settings, ai=ai, sms=sms)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -63,6 +63,9 @@ def create_app(settings: Settings | None = None, ai: Any | None = None, whatsapp
         tasks = []
         if settings.retention_interval_s > 0:
             tasks.append(asyncio.create_task(retention_worker.loop(hub)))
+        with hub.db.read() as conn:  # demo traffic keeps running across restarts / redeploys
+            if traffic.running(conn):
+                traffic.ensure_task(hub)
         log.info("startup", extra={"env": settings.app_env, "demo_mode": hub.runtime.demo_mode,
                                    "ai_configured": hub.ai.enabled, "db": str(settings.resolved_db_path),
                                    "journal_mode": hub.db.journal_mode(), "recovered_briefs": len(pending)})
@@ -73,12 +76,14 @@ def create_app(settings: Settings | None = None, ai: Any | None = None, whatsapp
                 t.cancel()
             for t in list(hub.llm.tasks):
                 t.cancel()
+            if getattr(hub, "traffic_task", None):
+                hub.traffic_task.cancel()
             if hasattr(hub.ai, "close"):
                 await hub.ai.close()
             if hasattr(hub.groq_stt, "close"):
                 await hub.groq_stt.close()
-            if hasattr(hub.whatsapp, "close"):
-                await hub.whatsapp.close()
+            if hasattr(hub.sms, "close"):
+                await hub.sms.close()
             log.info("shutdown")
 
     docs = settings.enable_docs

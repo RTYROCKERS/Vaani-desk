@@ -34,7 +34,6 @@ export default function WebBookingPage() {
 
   const [features, setFeatures] = useState<FeatureFlags>({});
   const { user, ready: authReady, refresh: refreshUser } = useAuth();
-  // a logged-in patient account books for its household: phone verified at registration, no OTP step
   const client = user?.role === "CLIENT" ? user : null;
   const [params] = useSearchParams();
   const [step, setStep] = useState<WebStep>("phone");
@@ -137,17 +136,15 @@ export default function WebBookingPage() {
       });
       const demo = r.demo_otp || "";
       setLastDemoOtp(demo);
-      setOtpBannerTone(r.whatsapp_sent ? "ok" : "warn");
-      if (r.whatsapp_sent) {
-        setOtpBanner(t("A 4-digit OTP has been sent to your WhatsApp."));
+      setOtpBannerTone(r.sms_sent ? "ok" : "warn");
+      if (r.sms_sent) {
+        setOtpBanner(t("A 4-digit OTP has been sent via SMS."));
       } else if (demo) {
         setOtpBanner(
-          features.sms_otp === "live"
-            ? t("WhatsApp delivery failed — using demo OTP. Your OTP: {otp}", { otp: demo })
-            : t("Demo simulation — no SMS/WhatsApp sent. Your OTP: {otp}", { otp: demo })
+          features.sms === "live"
+            ? t("SMS delivery failed — using demo OTP. Your OTP: {otp}", { otp: demo })
+            : t("Demo simulation — no SMS sent. Your OTP: {otp}", { otp: demo })
         );
-      } else if (features.sms_otp !== "live") {
-        setOtpBanner(t("Demo simulation — no SMS/WhatsApp sent. Ask the hospital help-desk for the OTP."));
       } else {
         setOtpBanner("");
       }
@@ -226,9 +223,9 @@ export default function WebBookingPage() {
     } catch (e: unknown) {
       const err = e as { code?: string; message?: string };
       if (err.code === "invalid_otp") {
-        setBookErr({
-          en: "The OTP is wrong or has expired.",
-        });
+        setBookErr({ en: "The OTP is wrong or has expired." });
+      } else if (err.code === "invalid_phone") {
+        setBookErr({ en: "Please enter a valid 10-digit Indian mobile number." });
       } else {
         setBookErr({ en: err.message || "Could not complete booking" });
       }
@@ -269,7 +266,7 @@ export default function WebBookingPage() {
   return (
     <PageShell title="Family booking">
       <div className="mx-auto flex min-h-[calc(100vh-48px)] max-w-[860px] flex-col justify-center px-4 py-7 sm:px-6 sm:py-9">
-        {/* STEP 1: PHONE VERIFICATION — Clean 2-column intro + verification card */}
+        {/* STEP 1: PHONE NUMBER — Clean 2-column intro + phone card */}
         {step === "phone" && (
           <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-[1.1fr_1fr] md:gap-10">
             <div className="flex flex-col gap-5">
@@ -372,7 +369,7 @@ export default function WebBookingPage() {
         {/* STEP 2: PATIENT DETAILS — Single focused card, zero duplicate Step 1 clutter */}
         {step === "book" && (
           <div className="mx-auto flex w-full max-w-[640px] flex-col gap-4">
-            {/* Slim step header + verified phone summary */}
+            {/* Slim step header + phone summary */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-baseline gap-2.5">
                 <span className="font-mono text-[12px] text-(--c-5bb3b8)">2/2</span>
@@ -505,27 +502,27 @@ export default function WebBookingPage() {
               {/* Row 1: Compact 4-digit OTP + Patient Name */}
               <div className={`grid grid-cols-1 gap-4 ${client ? "" : "sm:grid-cols-[140px_1fr]"}`}>
                 {!client && (
-                <div>
-                  <label htmlFor="otp" className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">
-                    4-digit OTP <span className="text-(--c-e05d5d)">*</span>
-                  </label>
-                  <input
-                    ref={otpInputRef}
-                    id="otp"
-                    inputMode="numeric"
-                    pattern="\d{4}"
-                    maxLength={4}
-                    required
-                    data-testid="web-otp"
-                    placeholder="0000"
-                    value={otp}
-                    onChange={(e) => {
-                      setOtp(e.target.value);
-                      if (bookErr) setBookErr(null);
-                    }}
-                    className="vaani-input h-10 font-mono text-[16px] tracking-[0.2em]"
-                  />
-                </div>
+                  <div>
+                    <label htmlFor="otp" className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">
+                      4-digit OTP <span className="text-(--c-e05d5d)">*</span>
+                    </label>
+                    <input
+                      ref={otpInputRef}
+                      id="otp"
+                      inputMode="numeric"
+                      pattern="\d{4}"
+                      maxLength={4}
+                      required
+                      data-testid="web-otp"
+                      placeholder="0000"
+                      value={otp}
+                      onChange={(e) => {
+                        setOtp(e.target.value);
+                        if (bookErr) setBookErr(null);
+                      }}
+                      className="vaani-input h-10 font-mono text-[16px] tracking-[0.2em]"
+                    />
+                  </div>
                 )}
 
                 <div>
@@ -719,19 +716,24 @@ export default function WebBookingPage() {
                 today. {success.checkin_note}
               </p>
 
-              {success.whatsapp_sent && (
-                <p
-                  data-testid="web-wa-sent"
-                  className="rounded-xl border border-(--c-46b980)/30 bg-(--c-46b980)/[0.08] px-4 py-3 text-[13.5px] leading-[1.6] text-(--c-8fd3ae)"
+              {success.sms_sent && (
+                <div
+                  data-testid="web-sms-sent"
+                  className="rounded-xl border border-(--c-46b980)/30 bg-(--c-46b980)/[0.08] px-4 py-3 text-[13.5px] font-medium leading-[1.6] text-(--c-8fd3ae)"
                 >
-                  {t("QR code & live queue tracker link sent to your WhatsApp.")}
-                </p>
+                  {t("Booking details and live tracker link sent via SMS.")}
+                </div>
               )}
-              {success.whatsapp_status === "failed" && (
-                <p className="rounded-xl border border-(--c-d8a648)/25 bg-(--c-d8a648)/[0.08] px-4 py-3 text-[13.5px] leading-[1.6] text-(--c-e5bc69)">
-                  {t("WhatsApp delivery unavailable right now — use the QR code or live tracker link here.")}
-                </p>
+
+              {success.sms_status === "failed" && (
+                <div
+                  data-testid="web-sms-failed"
+                  className="rounded-xl border border-(--c-d8a648)/25 bg-(--c-d8a648)/[0.08] px-4 py-3 text-[13px] leading-[1.6] text-(--c-e5bc69)"
+                >
+                  {t("SMS delivery unavailable right now — use the QR code or live tracker link here.")}
+                </div>
               )}
+
             </div>
 
             <div className="flex flex-col items-center gap-4 border-t border-(--c-ov)/[0.07] pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-6">

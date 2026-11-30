@@ -60,21 +60,21 @@ export function FormError({ message }: { message: string }) {
   );
 }
 
-/** "OTP sent on WhatsApp" / demo OTP shown on screen (never in production). */
+/** "OTP sent by SMS" / demo OTP shown on screen (never in production). */
 export function OtpNote({ res, onFill }: { res: WebOtpResponse | null; onFill?: (otp: string) => void }) {
   const t = useT();
   if (!res) return null;
-  const tone = res.whatsapp_sent
+  const tone = res.sms_sent
     ? "border-(--c-46b980)/30 bg-(--c-46b980)/[0.08] text-(--c-8fd3ae)"
     : "border-(--c-d8a648)/25 bg-(--c-d8a648)/[0.08] text-(--c-e5bc69)";
   return (
     <div data-testid="otp-banner" className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-[14px] ${tone}`}>
       <span>
-        {res.whatsapp_sent
-          ? t("A 4-digit OTP has been sent to your WhatsApp.")
+        {res.sms_sent
+          ? t("A 4-digit OTP has been sent via SMS.")
           : res.demo_otp
-            ? t("Demo simulation — no SMS/WhatsApp sent. Your OTP: {otp}", { otp: res.demo_otp })
-            : t("WhatsApp is not set up on this server. Ask the hospital help-desk.")}
+            ? t("Demo simulation — no SMS sent. Your OTP: {otp}", { otp: res.demo_otp })
+            : t("SMS could not be sent right now. Please try again or ask the hospital help-desk.")}
       </span>
       {res.demo_otp && onFill && (
         <button
@@ -96,6 +96,9 @@ export function errMessage(e: unknown, t: (k: string) => string): string {
     account_locked: "Too many wrong passwords. Try again in 15 minutes or reset your password.",
     rate_limited: "Too many attempts. Please wait a few minutes.",
     invalid_otp: "The OTP is wrong or has expired.",
+    admin_approval_failed: "Wrong admin ID or admin password",
+    desk_required: "Choose at least one desk",
+    room_in_use: "Another doctor in this department already uses that room",
     invalid_phone: "Enter a valid 10-digit Indian mobile number",
     weak_password: "Password is too short",
     phone_registered: "This phone number already has an account. Log in instead.",

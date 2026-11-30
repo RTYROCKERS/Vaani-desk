@@ -1,4 +1,4 @@
-"""Accounts: register, login (password / OTP), lockout, forgot-reset, session expiry, logout, family, visits,
+"""Accounts: register (SMS OTP), login, lockout, forgot-reset (SMS OTP), session expiry, logout, family, visits,
 admin people management, and the role-access matrix (401 without token, 403 wrong role)."""
 import pytest
 
@@ -59,14 +59,42 @@ def test_register_creates_client_with_next_code(client):
     assert register(client).status_code == 409
 
 
-def test_register_rejects_bad_otp_and_short_password(client):
+def test_register_rejects_missing_or_bad_otp_and_short_password(client):
     phone = "9811122244"
+    r = client.post("/api/auth/register", json={"phone": phone, "name": "X", "password": "secret66"})
+    assert r.status_code == 422  # otp is required
     wrong = f"{(int(otp(client, phone)) + 1) % 10000:04d}"
     r = client.post("/api/auth/register", json={"phone": phone, "otp": wrong, "name": "X", "password": "secret66"})
     assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_otp"
     r = client.post("/api/auth/register", json={"phone": "9811122255", "otp": otp(client, "9811122255"),
                                                  "name": "X", "password": "abc"})
     assert r.status_code == 422 and r.json()["error"]["code"] == "weak_password"
+    # passwordless OTP login is not offered
+    assert client.post("/api/auth/login/otp", json={"phone": phone, "otp": "1234"}).status_code in (404, 405)
+
+
+def test_forgot_reset_changes_password_and_revokes_sessions(client):
+    old = login(client, "C0001")["token"]
+    code = otp(client, "9876500001", "/api/auth/forgot/otp")
+    r = client.post("/api/auth/forgot/reset", json={"phone": "9876500001", "otp": code, "new_password": "brandnew7"})
+    assert r.status_code == 200 and r.json()["accounts"] == ["C0001"]
+    assert client.get("/api/auth/me", headers=bearer(old)).status_code == 401
+    assert client.post("/api/auth/login", json={"login": "C0001", "password": DEMO_PASSWORD}).status_code == 401
+    assert login(client, "C0001", "brandnew7")["user"]["user_code"] == "C0001"
+
+
+def test_forgot_reset_needs_the_otp_and_follows_role_policy(client):
+    h = auth(client, "A0001")
+    client.patch("/api/admin/users/D0001", json={"phone": "9811177777"}, headers=h)
+    r = client.post("/api/auth/forgot/reset", json={"phone": "9811177777", "otp": "0000", "new_password": "longer-pass"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_otp"  # no OTP requested yet
+    code = otp(client, "9811177777", "/api/auth/forgot/otp")
+    r = client.post("/api/auth/forgot/reset", json={"phone": "9811177777", "otp": code, "new_password": "short"})
+    assert r.status_code == 422  # doctors need 8+
+    code = otp(client, "9811177777", "/api/auth/forgot/otp")
+    r = client.post("/api/auth/forgot/reset", json={"phone": "9811177777", "otp": code, "new_password": "longer-pass"})
+    assert r.status_code == 200 and r.json()["accounts"] == ["D0001"]
+    assert login(client, "D0001", "longer-pass")
 
 
 def test_login_with_code_or_phone(client):
@@ -100,38 +128,6 @@ def test_login_rate_limited_per_ip_and_login(client):
     r = client.post("/api/auth/login", json={"login": "D0001", "password": DEMO_PASSWORD})
     assert r.status_code == 429
     assert client.post("/api/auth/login", json={"login": "D0002", "password": DEMO_PASSWORD}).status_code == 200
-
-
-def test_otp_login_is_for_clients_only(client):
-    r = client.post("/api/auth/login/otp", json={"phone": "9876500001", "otp": otp(client, "9876500001", "/api/auth/otp")})
-    assert r.status_code == 200 and r.json()["user"]["user_code"] == "C0001"
-    # a phone with no patient account
-    r = client.post("/api/auth/login/otp", json={"phone": "9811100000", "otp": otp(client, "9811100000", "/api/auth/otp")})
-    assert r.status_code == 404
-    r = client.post("/api/auth/login/otp", json={"phone": "9876500001", "otp": "12345"})
-    assert r.status_code == 422
-
-
-def test_forgot_reset_changes_password_and_revokes_sessions(client):
-    old = login(client, "C0001")["token"]
-    code = otp(client, "9876500001", "/api/auth/forgot/otp")
-    r = client.post("/api/auth/forgot/reset", json={"phone": "9876500001", "otp": code, "new_password": "brandnew7"})
-    assert r.status_code == 200 and r.json()["accounts"] == ["C0001"]
-    assert client.get("/api/auth/me", headers=bearer(old)).status_code == 401
-    assert client.post("/api/auth/login", json={"login": "C0001", "password": DEMO_PASSWORD}).status_code == 401
-    assert login(client, "C0001", "brandnew7")["user"]["user_code"] == "C0001"
-
-
-def test_forgot_reset_any_role_with_phone(client):
-    h = auth(client, "A0001")
-    client.patch("/api/admin/users/D0001", json={"phone": "9811177777"}, headers=h)
-    code = otp(client, "9811177777", "/api/auth/forgot/otp")
-    r = client.post("/api/auth/forgot/reset", json={"phone": "9811177777", "otp": code, "new_password": "short"})
-    assert r.status_code == 422  # doctors need 8+
-    code = otp(client, "9811177777", "/api/auth/forgot/otp")
-    r = client.post("/api/auth/forgot/reset", json={"phone": "9811177777", "otp": code, "new_password": "longer-pass"})
-    assert r.status_code == 200 and r.json()["accounts"] == ["D0001"]
-    assert login(client, "D0001", "longer-pass")
 
 
 def test_session_expiry_staff_12h_client_30d(make_client):
@@ -206,7 +202,7 @@ def test_family_and_visits_linked_to_household(client):
     m = client.post("/api/me/family", json={"name": "Ravi (son)", "age": 9, "gender": "M"}, headers=h).json()
     assert client.get("/api/me/family", headers=h).json() == [m]
     assert client.get("/api/auth/me", headers=h).json()["family"] == [m]
-    # logged-in patient books on /web without an OTP (phone verified at registration)
+    # logged-in patient books on /web without a fresh OTP (phone verified at registration)
     r = client.post("/api/web/submit", headers=h, json={"phone": "9876500001", "patient_name": "Ravi (son)",
                                                          "patient_age": 9, "complaint": "kaan me dard hai"})
     assert r.status_code == 200 and r.json()["booked"], r.text
@@ -222,7 +218,7 @@ def test_family_and_visits_linked_to_household(client):
     assert client.delete(f"/api/me/family/{m['id']}", headers=h).json() == {"ok": True}
 
 
-def test_anonymous_web_booking_still_needs_otp(client):
+def test_anonymous_web_booking_needs_the_sms_otp(client):
     r = client.post("/api/web/submit", json={"phone": "9811100001", "patient_name": "A", "patient_age": 30,
                                              "complaint": "kaan me dard hai"})
     assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_otp"
@@ -273,3 +269,60 @@ def test_doctor_cannot_act_on_other_departments_token(client):
     assert client.post(f"/api/doctor/token/{tok['token_id']}/absent", headers=ortho).status_code == 403
     assert client.post(f"/api/doctor/token/{tok['token_id']}/absent", headers=auth(client, "D0001")).status_code == 200
     assert STAFF  # admin header still set for the shared helpers
+
+
+# --------------------------------------------------------------------------- doctor / staff self-registration
+
+
+def staff_body(**kw):
+    body = {"role": "DOCTOR", "name": "Dr New", "password": "doctorpass1", "opd_code": "ENT", "room_number": "31",
+            "admin_login": "A0001", "admin_password": DEMO_PASSWORD}
+    return {**body, **kw}
+
+
+def test_doctor_registers_with_admin_approval_and_lands_on_own_opd(client):
+    r = client.post("/api/auth/register/staff", json=staff_body())
+    assert r.status_code == 200, r.text
+    u = r.json()["user"]
+    assert u["role"] == "DOCTOR" and u["opd_code"] == "ENT" and u["user_code"].startswith("D")
+    assert u["room_number"] == "31"
+    tok = bearer(r.json()["token"])
+    assert client.get("/api/doctor/ENT/state", headers=tok).status_code == 200
+    assert client.get("/api/doctor/MED/state", headers=tok).status_code == 403
+    # the doctor's own login works afterwards
+    assert login(client, u["user_code"], "doctorpass1")["user"]["role"] == "DOCTOR"
+
+
+def test_staff_registers_with_desks(client):
+    r = client.post("/api/auth/register/staff", json=staff_body(role="STAFF", name="New Clerk", opd_code=None,
+                                                                room_number=None, desks=["COUNTER"]))
+    assert r.status_code == 200, r.text
+    u = r.json()["user"]
+    assert u["role"] == "STAFF" and u["desks"] == ["COUNTER"] and u["user_code"].startswith("S")
+    assert client.get("/api/counter/queue", headers=bearer(r.json()["token"])).status_code == 200
+    r = client.post("/api/auth/register/staff", json=staff_body(role="STAFF", opd_code=None, desks=[]))
+    assert r.status_code == 422 and r.json()["error"]["code"] == "desk_required"
+
+
+def test_staff_registration_refused_without_a_valid_admin(client):
+    for creds in ({"admin_password": "wrong-pass"}, {"admin_login": "D0001"}, {"admin_login": "S0001"},
+                  {"admin_login": "Z9999"}):
+        r = client.post("/api/auth/register/staff", json=staff_body(**creds))
+        assert r.status_code == 403 and r.json()["error"]["code"] == "admin_approval_failed", (creds, r.text)
+    # only patients may be created without approval; admins can't be self-registered at all
+    assert client.post("/api/auth/register/staff", json=staff_body(role="ADMIN")).status_code == 422
+    assert client.post("/api/auth/register/staff", json=staff_body(role="CLIENT")).status_code == 422
+    r = client.post("/api/auth/register/staff", json={k: v for k, v in staff_body().items() if k != "admin_password"})
+    assert r.status_code == 422
+    # staff passwords need 8+ characters
+    r = client.post("/api/auth/register/staff", json=staff_body(password="short1"))
+    assert r.status_code == 422 and r.json()["error"]["code"] == "weak_password"
+
+
+def test_guessing_the_admin_password_locks_the_admin_account(client):
+    for _ in range(5):
+        client.post("/api/auth/register/staff", json=staff_body(admin_password="guess-1234"))
+    r = client.post("/api/auth/register/staff", json=staff_body())
+    assert r.status_code == 423 and r.json()["error"]["code"] == "account_locked"
+    clock.advance(minutes=16)
+    assert client.post("/api/auth/register/staff", json=staff_body()).status_code == 200

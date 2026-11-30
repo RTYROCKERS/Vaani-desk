@@ -43,6 +43,9 @@ class OtpRequest(_Body):
     phone: str = Field(..., max_length=20)
 
 
+Otp = Field(..., pattern=r"^\d{4}$")
+
+
 class WebSubmit(_Body):
     phone: str = Field(..., max_length=20)
     otp: str | None = Field(None, pattern=r"^\d{4}$")   # not needed when a patient account is logged in
@@ -190,11 +193,6 @@ class TtsBody(_Body):
 
 Role = Literal["CLIENT", "DOCTOR", "STAFF", "ADMIN"]
 Desk = Literal["COUNTER", "PHARMACY", "EMERGENCY"]
-Otp = Field(..., pattern=r"^\d{4}$")
-
-
-class PhoneBody(_Body):
-    phone: str = Field(..., max_length=20)
 
 
 class RegisterBody(_Body):
@@ -209,15 +207,23 @@ class LoginBody(_Body):
     password: str = Field(..., min_length=1, max_length=128)
 
 
-class OtpLoginBody(_Body):
-    phone: str = Field(..., max_length=20)
-    otp: str = Otp
-
-
 class ResetBody(_Body):
     phone: str = Field(..., max_length=20)
     otp: str = Otp
     new_password: str = Field(..., min_length=1, max_length=128)
+
+
+class StaffRegisterBody(_Body):
+    """Self-registration of a doctor / staff member, approved on the spot with an admin's ID + password."""
+    role: Literal["DOCTOR", "STAFF"]
+    name: str = Field(..., min_length=1, max_length=80)
+    password: str = Field(..., min_length=1, max_length=128)
+    phone: str | None = Field(None, max_length=20)
+    opd_code: OpdCode | None = None
+    room_number: str | None = Field(None, min_length=1, max_length=20)
+    desks: list[Desk] = Field(default_factory=list, max_length=3)
+    admin_login: str = Field(..., min_length=1, max_length=40)
+    admin_password: str = Field(..., min_length=1, max_length=128)
 
 
 class UserCreate(_Body):

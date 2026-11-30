@@ -17,6 +17,7 @@ import { useDebouncedCallback } from "../hooks/useDebouncedCallback";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { api, loadConfig } from "../services/api";
 import type {
+  DoctorCabin,
   BriefFact,
   CallNextResponse,
   DoctorStateResponse,
@@ -71,6 +72,12 @@ export default function DoctorPage() {
   const [ready, setReady] = useState(false);
   const [opds, setOpds] = useState<OpdInfo[]>([]);
   const [selectedOpd, setSelectedOpd] = useState("MED");
+  // admin only: one doctor's cabin ("" = the whole department) — shows the per-cabin job scheduling
+  const [cabins, setCabins] = useState<DoctorCabin[]>([]);
+  const [cabin, setCabin] = useState("");
+  const cabinRef = useRef(cabin);
+  cabinRef.current = cabin;
+  const cabinQ = () => (cabinRef.current ? `?cabin=${cabinRef.current}` : "");
   const [state, setState] = useState<DoctorStateResponse | null>(null);
   const [referOpen, setReferOpen] = useState(false);
   const [rx, setRx] = useState<PharmacyRecord | null>(null);
@@ -84,15 +91,17 @@ export default function DoctorPage() {
       const code = opdCode || selectedOpdRef.current;
       if (!code) return;
       try {
-        const s = await api<DoctorStateResponse>(`/api/doctor/${code}/state`);
+        const s = await api<DoctorStateResponse>(`/api/doctor/${code}/state${cabinQ()}`);
         setState(s);
+        if (!ownOpd) setCabins(await api<DoctorCabin[]>(`/api/doctor/${code}/cabins`).catch(() => []));
       } catch (e: unknown) {
         if ((e as { status?: number })?.status !== 401) {
           toast(errText(e), "bad");
         }
       }
     },
-    [toast]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [toast, ownOpd]
   );
 
   const refresh = useDebouncedCallback(fetchState, 200);
@@ -166,7 +175,7 @@ export default function DoctorPage() {
 
   const handleCallNext = useCallback(async () => {
     try {
-      const r = await api<CallNextResponse>(`/api/doctor/${selectedOpdRef.current}/call-next`, {
+      const r = await api<CallNextResponse>(`/api/doctor/${selectedOpdRef.current}/call-next${cabinQ()}`, {
         method: "POST",
       });
       toast(
@@ -192,7 +201,7 @@ export default function DoctorPage() {
 
   const handleStatusChange = async (status: DoctorStatus) => {
     try {
-      await api(`/api/doctor/${selectedOpd}/status`, { method: "POST", json: { status } });
+      await api(`/api/doctor/${selectedOpd}/status${cabinQ()}`, { method: "POST", json: { status } });
       refresh();
       void refreshOpds();
     } catch (e) {
@@ -291,6 +300,8 @@ export default function DoctorPage() {
                 const v = e.target.value;
                 setSelectedOpd(v);
                 selectedOpdRef.current = v;
+                setCabin("");
+                cabinRef.current = "";
                 try {
                   localStorage.setItem(OPD_KEY, v);
                 } catch {
@@ -306,6 +317,27 @@ export default function DoctorPage() {
                 </option>
               ))}
             </select>
+            )}
+            {!ownOpd && cabins.length > 0 && (
+              <select
+                aria-label={t("Cabin")}
+                data-testid="doctor-cabin"
+                value={cabin}
+                onChange={(e) => {
+                  setCabin(e.target.value);
+                  cabinRef.current = e.target.value;
+                  void fetchState();
+                }}
+                className="vaani-input !h-9 !w-auto !py-0 text-[14.5px]"
+              >
+                <option value="">{t("All cabins ({n})", { n: cabins.length })}</option>
+                {cabins.map((c) => (
+                  <option key={c.id} value={String(c.id)}>
+                    {t("{name} · Room {room} · {n} patients", { name: c.name, room: c.room_number, n: c.queue_count })}
+                    {c.duty_status !== "IN_OPD" ? ` · ${t(c.duty_status)}` : ""}
+                  </option>
+                ))}
+              </select>
             )}
           </div>
 

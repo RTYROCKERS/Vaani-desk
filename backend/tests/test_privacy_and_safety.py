@@ -217,7 +217,7 @@ def test_web_has_zero_history_and_no_public_phone_lookup(client):
     txt = r.text
     assert "Old Visit" not in txt and "sugar" not in txt and "visits" not in txt
     assert set(r.json()) == {"result", "booked", "ref_code", "opd", "checkin_cutoff_at", "checkin_note",
-                             "track_slug", "track_url", "qr_svg", "whatsapp_sent", "whatsapp_status"}
+                             "track_slug", "track_url", "qr_svg", "sms_sent", "sms_status"}
     otp = client.post("/api/web/otp/request", json={"phone": "9876501200"}).text
     assert "Old Visit" not in otp
     # family lookup is counter-only

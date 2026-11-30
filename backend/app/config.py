@@ -4,7 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -45,16 +45,12 @@ class Settings(BaseSettings):
     groq_stt_prompt: str = ""            # optional Whisper prompt to bias script/vocabulary
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_stt_timeout_s: float = 8.0      # kept short so the local fallback still answers in time
-    # Meta WhatsApp Cloud API (optional: sends real WhatsApp OTP + booking QR PNG & tracker link)
-    whatsapp_token: str = ""
-    whatsapp_phone_number_id: str = ""
-    whatsapp_api_version: str = "v21.0"
-    whatsapp_base_url: str = "https://graph.facebook.com"
-    whatsapp_country_code: str = "91"
-    whatsapp_otp_template: str = ""
-    whatsapp_booking_template: str = ""
-    whatsapp_emergency_template: str = ""   # optional approved template (7 body params); empty = plain text
-    whatsapp_timeout_s: float = 10.0
+    # TextBee Android SMS gateway (optional): OTPs, booking / token / ambulance confirmations via your Android SIM
+    textbee_api_key: str = Field("", validation_alias=AliasChoices("textbee_api_key", "sms_api_key"))
+    textbee_device_id: str = Field("", validation_alias=AliasChoices("textbee_device_id", "sms_device_id"))
+    textbee_base_url: str = "https://api.textbee.dev/api/v1"
+    textbee_country_code: str = "91"
+    textbee_timeout_s: float = 10.0
     llm_timeout_s: float = 8.0
     stt_timeout_s: float = 20.0
     tts_timeout_s: float = 8.0
@@ -66,7 +62,7 @@ class Settings(BaseSettings):
     frontend_dir: Path | None = None     # defaults to ../frontend/dist (after `npm run build`) or ./frontend
     allowed_origins: str = "http://localhost:8000,http://127.0.0.1:8000,http://localhost:8080,http://127.0.0.1:8080"
     frontend_base_url: str = "http://localhost:8000"
-    demo_otp_visible: bool = True        # show simulated OTP in API response (never in production)
+    demo_otp_visible: bool = True        # without SMS: show the OTP on screen (labelled demo; never in production)
     # Accounts. The first ADMIN (A0001) is created on startup from ADMIN_INITIAL_PASSWORD when no admin exists.
     admin_initial_password: str = ""
     admin_initial_phone: str = ""

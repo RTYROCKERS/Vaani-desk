@@ -28,7 +28,7 @@ export interface FeatureFlags {
   stt?: string;
   tts?: string;
   llm?: string;
-  sms_otp?: string;
+  sms?: string;
   accounts?: "demo_accounts" | "ready" | "no_admin" | string;
   telephony?: string;
   [key: string]: string | undefined;
@@ -40,7 +40,6 @@ export interface PublicConfig {
   ai_configured: boolean;
   features: FeatureFlags;
   app_env: string;
-  demo_otp_visible: boolean;
   /** demo logins (only outside production) */
   demo_accounts?: Array<{ code: string; label: string; password: string }> | null;
   hospital_name_hi: string;
@@ -159,11 +158,23 @@ export interface CallDtmfResponse {
   speak: SpeakBlock;
 }
 
+export interface DoctorCabin {
+  id: number;
+  user_code: string;
+  name: string;
+  room_number: string;
+  duty_status: DoctorStatus;
+  is_bot: boolean;
+  queue_count: number;
+}
+
 export interface WebOtpResponse {
+  sent: boolean;
+  expires_in_s: number;
+  channel?: "sms" | "demo" | string;
+  sms_sent?: boolean;
   demo_otp?: string;
   demo_note?: string;
-  channel?: "whatsapp" | "demo";
-  whatsapp_sent?: boolean;
 }
 
 export interface WebSubmitResponse {
@@ -180,8 +191,8 @@ export interface WebSubmitResponse {
   checkin_note: string;
   qr_svg: string;
   track_url: string;
-  whatsapp_sent?: boolean;
-  whatsapp_status?: "sent" | "failed" | "not_configured";
+  sms_sent?: boolean;
+  sms_status?: "sent" | "failed" | "not_configured" | string;
 }
 
 export interface BriefFact {
@@ -535,6 +546,8 @@ export interface User {
   desks: Desk[];
   on_call: boolean;
   active: boolean;
+  /** synthetic demo-traffic account (no login possible) */
+  is_bot?: boolean;
   created_at?: string;
   last_login_at?: string | null;
   family?: FamilyMember[];
@@ -603,8 +616,6 @@ export interface EmergencyCard {
   doctor_user_id: number | null;
   doctor_code: string | null;
   doctor_name: string | null;
-  whatsapp_status: string;
-  whatsapp_error: string | null;
   created_at: string;
 }
 

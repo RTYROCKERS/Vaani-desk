@@ -30,7 +30,7 @@ def run_once(hub) -> dict[str, int]:
     audio_dir = s.resolved_audio_dir
     now = clock.ts()
     orphan_cut = clock.ts(clock.now() - timedelta(hours=s.orphan_audio_hours))
-    out = {"audio_deleted": 0, "orphans_deleted": 0, "tokens_expired": 0, "events_pruned": 0, "addresses_cleared": 0}
+    out = {"audio_deleted": 0, "orphans_deleted": 0, "tokens_expired": 0, "otps_deleted": 0, "events_pruned": 0, "addresses_cleared": 0}
     with hub.tx() as conn:
         rows = conn.execute("SELECT ref, path, intake_id FROM audio_clips WHERE expires_at < ? "
                             "OR (intake_id IS NULL AND created_at < ?)", (now, orphan_cut)).fetchall()
@@ -47,6 +47,8 @@ def run_once(hub) -> dict[str, int]:
         cur = conn.execute(f"UPDATE tokens SET status=? WHERE status IN ({','.join('?' * len(sm.LIVE_TOKEN))}) "
                            "AND expires_at < ?", (sm.EXPIRED, *sm.LIVE_TOKEN, now))
         out["tokens_expired"] = cur.rowcount
+        out["otps_deleted"] = conn.execute("DELETE FROM web_otps WHERE created_at < ?",
+                                           (clock.ts(clock.now() - timedelta(days=1)),)).rowcount
         out["events_pruned"] = conn.execute("DELETE FROM system_events WHERE created_at < ?",
                                             (clock.ts(clock.now() - timedelta(days=s.retention_days)),)).rowcount
         from . import accounts  # local import: accounts imports state_machine

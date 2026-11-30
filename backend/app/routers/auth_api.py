@@ -1,4 +1,4 @@
-"""Accounts: register (WhatsApp OTP), login (password or patient OTP), forgot password, me, family, visits,
+"""Accounts: register (SMS OTP), login (password), forgot password (SMS OTP), me, family, visits,
 and admin user management. Sessions are opaque Bearer tokens (only their SHA-256 is stored)."""
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import flows
 from .. import state_machine as sm
-from ..models import (FamilyMember, LoginBody, OtpLoginBody, PhoneBody, RegisterBody, ResetBody, UserCreate,
+from ..models import (FamilyMember, LoginBody, OtpRequest, RegisterBody, ResetBody, StaffRegisterBody, UserCreate,
                       UserPatch)
 from ..services import accounts
 from ..state_machine import DomainError
@@ -32,28 +32,18 @@ def _signed_in(hub, conn, user: dict[str, Any]) -> dict[str, Any]:
             "expires_in_s": int(accounts.session_ttl(hub.settings, user["role"]).total_seconds())}
 
 
-# --------------------------------------------------------------------------- OTP (WhatsApp, demo fallback)
-
-
-async def _otp(request: Request, phone: str, label: str) -> dict[str, Any]:
-    return await flows.web_otp_request(get_hub(request), phone, client_ip(request), label=label)
-
-
-@router.post("/auth/otp", dependencies=[Depends(rate_limit("auth-otp", 10, 600))])
-async def otp(body: PhoneBody, request: Request):
-    """One OTP sender for register, OTP login and password reset (the same WhatsApp flow as /web)."""
-    return await _otp(request, body.phone, "/login")
+# --------------------------------------------------------------------------- OTP (SMS via TextBee, demo fallback)
 
 
 @router.post("/auth/register/otp", dependencies=[Depends(rate_limit("auth-otp", 10, 600))])
-async def register_otp(body: PhoneBody, request: Request):
-    return await _otp(request, body.phone, "/register")
+async def register_otp(body: OtpRequest, request: Request):
+    return await flows.web_otp_request(get_hub(request), body.phone, client_ip(request), label="/register")
 
 
 @router.post("/auth/forgot/otp", dependencies=[Depends(rate_limit("auth-otp", 10, 600))])
-async def forgot_otp(body: PhoneBody, request: Request):
+async def forgot_otp(body: OtpRequest, request: Request):
     # same answer whether or not an account exists, so the endpoint cannot be used to find patients
-    return await _otp(request, body.phone, "/forgot")
+    return await flows.web_otp_request(get_hub(request), body.phone, client_ip(request), label="/forgot")
 
 
 # --------------------------------------------------------------------------- register / login / logout
@@ -72,6 +62,30 @@ def register(body: RegisterBody, request: Request):
         return _signed_in(hub, conn, user)
 
 
+@router.post("/auth/register/staff", dependencies=[Depends(rate_limit("auth-register", 10, 600))])
+def register_staff(body: StaffRegisterBody, request: Request):
+    """A doctor or staff member registers themselves; an admin approves on the spot by typing their own ID and
+    password. The admin check is a normal admin login (same rate limit, and 5 wrong passwords lock that admin
+    account for 15 minutes), so this cannot be used to guess an admin password. Signs in the new account."""
+    hub = get_hub(request)
+    key = f"login:{client_ip(request)}:{body.admin_login.strip().lower()}"
+    if not hub.limiter.allow(key, LOGIN_LIMIT, LOGIN_WINDOW_S):
+        raise HTTPException(429, detail={"code": "rate_limited", "message": "Too many attempts. Wait 10 minutes."})
+    accounts.check_password_policy(body.role, body.password)
+    with hub.tx() as conn:  # commits the admin's failure counter too
+        admin, err = accounts.authenticate(conn, body.admin_login, body.admin_password, hub.settings.password_scrypt_n)
+    if not admin:
+        raise DomainError("admin_approval_failed", "Wrong admin ID or admin password", 403) \
+            if err.code == "invalid_login" else err
+    if admin["role"] != "ADMIN":
+        raise DomainError("admin_approval_failed", "Wrong admin ID or admin password", 403)
+    with hub.tx() as conn:
+        user = accounts.create_user(conn, role=body.role, name=body.name, password=body.password, phone=body.phone,
+                                    opd_code=body.opd_code, desks=list(body.desks), room_number=body.room_number,
+                                    scrypt_n=hub.settings.password_scrypt_n)
+        return _signed_in(hub, conn, user)
+
+
 @router.post("/auth/login")
 def login(body: LoginBody, request: Request):
     hub = get_hub(request)
@@ -83,20 +97,6 @@ def login(body: LoginBody, request: Request):
         if user:
             return _signed_in(hub, conn, user)
     raise err
-
-
-@router.post("/auth/login/otp", dependencies=[Depends(rate_limit("auth-otp-login", 10, 600))])
-def login_otp(body: OtpLoginBody, request: Request):
-    """Passwordless login for patients (CLIENT accounts) with a WhatsApp OTP."""
-    hub = get_hub(request)
-    phone = sm.normalize_phone(body.phone, required=True)
-    with hub.tx() as conn:
-        flows.verify_otp(conn, hub, phone, body.otp)
-    with hub.tx() as conn:
-        r = conn.execute("SELECT * FROM users WHERE role='CLIENT' AND phone=? AND active=1", (phone,)).fetchone()
-        if not r:
-            raise DomainError("no_account", "No patient account for this number. Register first.", 404)
-        return _signed_in(hub, conn, dict(r))
 
 
 @router.post("/auth/forgot/reset", dependencies=[Depends(rate_limit("auth-reset", 10, 600))])

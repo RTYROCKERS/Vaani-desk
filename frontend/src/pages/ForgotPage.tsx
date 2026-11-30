@@ -8,7 +8,7 @@ import { useT } from "../i18n";
 import { api } from "../services/api";
 import type { WebOtpResponse } from "../types/api";
 
-/** Reset a password with a WhatsApp OTP to the account's phone (any role). Other sessions are signed out. */
+/** Reset a password with an SMS OTP to the account's phone (any role). Other sessions are signed out. */
 export default function ForgotPage() {
   const t = useT();
   usePageMeta("Forgot password");
@@ -42,7 +42,7 @@ export default function ForgotPage() {
 
   return (
     <PageShell title="Forgot password">
-      <AuthCard title={t("Forgot password?")} subtitle={t("We will send a 4-digit OTP to the WhatsApp of your registered number.")}>
+      <AuthCard title={t("Forgot password?")} subtitle={t("We will send a 4-digit OTP by SMS to your registered number.")}>
         <form onSubmit={submit} noValidate className="flex flex-col gap-4">
           <BigField
             id="fp-phone"

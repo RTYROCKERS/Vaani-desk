@@ -58,8 +58,9 @@ Settings → Secrets and variables → Actions.
 | Name | Kind | Used by | Value |
 |---|---|---|---|
 | `SECRETKEY` | secret | deploy-ai, deploy-backend, ops | Private key (.pem) of the AWS key pair on both boxes |
-| `ADMIN_INITIAL_PASSWORD` | secret | deploy-backend (→ `/opt/vaani/backend.env`), ops (leak check only) | Creates admin `A0001` on startup **only when no admin exists**; ≥ 8 chars, no spaces/quotes/`$`/`\`. Optional `ADMIN_INITIAL_PHONE` (secret) lets the admin reset the password by WhatsApp OTP. |
+| `ADMIN_INITIAL_PASSWORD` | secret | deploy-backend (→ `/opt/vaani/backend.env`), ops (leak check only) | Creates admin `A0001` on startup **only when no admin exists**; ≥ 8 chars, no spaces/quotes/`$`/`\`. Optional `ADMIN_INITIAL_PHONE` (secret) sets A0001's phone number. |
 | `VERIFY_PASSWORD` (+ variable `VERIFY_LOGIN`, default `A0001`) | secret | prod-verify | Password of an ADMIN account used by the live checks |
+| `TEXTBEE_API_KEY` (+ optional `TEXTBEE_DEVICE_ID`) | secret | deploy-backend (→ `/opt/vaani/backend.env`) | TextBee SMS gateway key. Sends the 4-digit OTP (`/web` booking, registration, password reset) and booking / token / ambulance SMS. **Needed in production**: production never shows the OTP on screen, so without it nobody can register or book on `/web`. |
 | `GROQ_API_KEY` | secret (optional) | deploy-backend (→ `/opt/vaani/backend.env`) | Groq Whisper API key. Set: speech-to-text tries Groq first (8 s timeout) and falls back to faster-whisper on the AI box. Unset: AI box only. Patient audio is sent to Groq when set. |
 | `BACKEND_HOST` | variable | deploy-*, ops | Backend Elastic IP |
 | `AI_PRIVATE_IP` | variable | deploy-*, ops | AI box **private** IP |
@@ -72,13 +73,13 @@ On the boxes (written by the workflows, never committed):
 
 | File | Content | Mode |
 |---|---|---|
-| `/opt/vaani/backend.env` | `ADMIN_INITIAL_PASSWORD` (+ optional phone, WhatsApp, Groq keys), `AI_BASE_URL=http://<AI_PRIVATE_IP>:9000` | 600 |
+| `/opt/vaani/backend.env` | `ADMIN_INITIAL_PASSWORD` (+ TextBee SMS key, optional phone, Groq key), `AI_BASE_URL=http://<AI_PRIVATE_IP>:9000` | 600 |
 | `/opt/vaani/deploy.env` | `SITE_HOST=<host of API_PUBLIC_URL>` | 600 |
 | `/opt/vaani/ai.env` | `AI_BIND_IP=<AI private IP>` | 600 |
 
 All other production settings are fixed and reviewable in `infra/backend/docker-compose.yml` (`APP_ENV=production`,
 `DEMO_MODE=false`, `ALLOWED_ORIGINS=https://rtyrockers.github.io`, `FRONTEND_BASE_URL=…/Vaani-desk`, `LLM_TIMEOUT_S=8`,
-`ENABLE_DOCS=false`, `DEMO_OTP_VISIBLE=true`, `FORWARDED_ALLOW_IPS=172.30.10.0/24`) and `infra/ai/docker-compose.yml`.
+`ENABLE_DOCS=false`, `FORWARDED_ALLOW_IPS=172.30.10.0/24`) and `infra/ai/docker-compose.yml`.
 
 ## 4. First-time setup
 
@@ -182,7 +183,7 @@ afterwards.
 | Call keypad "does nothing" | Fixed in Session 4: keys and mic now work while the IVR is still speaking (barge-in). Keys only act when 1/2/0 are highlighted, i.e. after you speak; otherwise the screen shows a hint. |
 | Banner "SERVER OFFLINE — USE PAPER TOKEN BOOK" | (1) **Simulated outage left on**: control centre → toggle outage off (status bar says "Simulated outage"). (2) Real disconnect for > 4 s (deploy restart, Wi-Fi, phone screen lock). The client reconnects automatically and at once when the tab becomes visible. (3) Pages built without `API_PUBLIC_URL`: re-run frontend-pages. (4) Backend restarting: check restarts/OOM in **ops**. |
 | HTTP 401 on staff screens | Not logged in, or the session expired (12 h for staff). Log in again with your own ID (`S0001`, `D0002` …). Nobody can log in on a fresh server until `ADMIN_INITIAL_PASSWORD` was set before its first start; the admin then creates staff under **Admin → People**. Forgotten password: `/forgot` (WhatsApp OTP to the account's phone) or the admin resets it. |
-| HTTP 429 | **PIN**: 10 wrong PINs per client IP in 5 min locks that IP for 5 min (also for the right PIN). Wait, or restart the backend. **Intake**: kiosk STT 30/min, web OTP 10 per 10 min per IP; devices behind one NAT share these. |
+| HTTP 429 | **PIN**: 10 wrong PINs per client IP in 5 min locks that IP for 5 min (also for the right PIN). Wait, or restart the backend. **Intake**: kiosk STT 30/min, web booking 20 per 10 min per IP; devices behind one NAT share these. |
 | WebSocket closes 4403 | The page's Origin is not in `ALLOWED_ORIGINS` (prod: only `https://rtyrockers.github.io`). Local tests from another origin are refused by design. 4401 = staff role without/with a wrong PIN. |
 | CORS error in the console | Same Origin rule. `ALLOWED_ORIGINS` must contain the scheme + host, without a path. |
 | Disk full | Docker build cache. Run `docker system prune -f` on the box (owner). ops shows `docker system df`. |
