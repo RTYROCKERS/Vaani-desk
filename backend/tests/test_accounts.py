@@ -1,4 +1,4 @@
-"""Accounts: register, login (password / OTP), lockout, forgot-reset, session expiry, logout, family, visits,
+"""Accounts: register (no OTP), login, lockout, session expiry, logout, family, visits,
 admin people management, and the role-access matrix (401 without token, 403 wrong role)."""
 import pytest
 
@@ -8,14 +8,8 @@ from app.services import accounts
 from .conftest import DEMO_PASSWORD, auth, login
 
 
-def otp(client, phone, path="/api/auth/register/otp"):
-    r = client.post(path, json={"phone": phone})
-    assert r.status_code == 200, r.text
-    return r.json()["demo_otp"]
-
-
 def register(client, phone="9811122233", name="Asha Verma", password="secret66"):
-    return client.post("/api/auth/register", json={"phone": phone, "otp": otp(client, phone), "name": name,
+    return client.post("/api/auth/register", json={"phone": phone, "name": name,
                                                    "password": password})
 
 
@@ -59,14 +53,14 @@ def test_register_creates_client_with_next_code(client):
     assert register(client).status_code == 409
 
 
-def test_register_rejects_bad_otp_and_short_password(client):
-    phone = "9811122244"
-    wrong = f"{(int(otp(client, phone)) + 1) % 10000:04d}"
-    r = client.post("/api/auth/register", json={"phone": phone, "otp": wrong, "name": "X", "password": "secret66"})
-    assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_otp"
-    r = client.post("/api/auth/register", json={"phone": "9811122255", "otp": otp(client, "9811122255"),
-                                                 "name": "X", "password": "abc"})
+def test_register_needs_no_otp_but_checks_phone_and_password(client):
+    r = client.post("/api/auth/register", json={"phone": "9811122255", "name": "X", "password": "abc"})
     assert r.status_code == 422 and r.json()["error"]["code"] == "weak_password"
+    r = client.post("/api/auth/register", json={"phone": "12345", "name": "X", "password": "secret66"})
+    assert r.status_code == 422
+    # the old OTP endpoints are gone
+    for path in ("/api/auth/otp", "/api/auth/register/otp", "/api/auth/forgot/otp", "/api/web/otp/request"):
+        assert client.post(path, json={"phone": "9811122255"}).status_code in (404, 405)
 
 
 def test_login_with_code_or_phone(client):
@@ -100,38 +94,6 @@ def test_login_rate_limited_per_ip_and_login(client):
     r = client.post("/api/auth/login", json={"login": "D0001", "password": DEMO_PASSWORD})
     assert r.status_code == 429
     assert client.post("/api/auth/login", json={"login": "D0002", "password": DEMO_PASSWORD}).status_code == 200
-
-
-def test_otp_login_is_for_clients_only(client):
-    r = client.post("/api/auth/login/otp", json={"phone": "9876500001", "otp": otp(client, "9876500001", "/api/auth/otp")})
-    assert r.status_code == 200 and r.json()["user"]["user_code"] == "C0001"
-    # a phone with no patient account
-    r = client.post("/api/auth/login/otp", json={"phone": "9811100000", "otp": otp(client, "9811100000", "/api/auth/otp")})
-    assert r.status_code == 404
-    r = client.post("/api/auth/login/otp", json={"phone": "9876500001", "otp": "12345"})
-    assert r.status_code == 422
-
-
-def test_forgot_reset_changes_password_and_revokes_sessions(client):
-    old = login(client, "C0001")["token"]
-    code = otp(client, "9876500001", "/api/auth/forgot/otp")
-    r = client.post("/api/auth/forgot/reset", json={"phone": "9876500001", "otp": code, "new_password": "brandnew7"})
-    assert r.status_code == 200 and r.json()["accounts"] == ["C0001"]
-    assert client.get("/api/auth/me", headers=bearer(old)).status_code == 401
-    assert client.post("/api/auth/login", json={"login": "C0001", "password": DEMO_PASSWORD}).status_code == 401
-    assert login(client, "C0001", "brandnew7")["user"]["user_code"] == "C0001"
-
-
-def test_forgot_reset_any_role_with_phone(client):
-    h = auth(client, "A0001")
-    client.patch("/api/admin/users/D0001", json={"phone": "9811177777"}, headers=h)
-    code = otp(client, "9811177777", "/api/auth/forgot/otp")
-    r = client.post("/api/auth/forgot/reset", json={"phone": "9811177777", "otp": code, "new_password": "short"})
-    assert r.status_code == 422  # doctors need 8+
-    code = otp(client, "9811177777", "/api/auth/forgot/otp")
-    r = client.post("/api/auth/forgot/reset", json={"phone": "9811177777", "otp": code, "new_password": "longer-pass"})
-    assert r.status_code == 200 and r.json()["accounts"] == ["D0001"]
-    assert login(client, "D0001", "longer-pass")
 
 
 def test_session_expiry_staff_12h_client_30d(make_client):
@@ -206,7 +168,7 @@ def test_family_and_visits_linked_to_household(client):
     m = client.post("/api/me/family", json={"name": "Ravi (son)", "age": 9, "gender": "M"}, headers=h).json()
     assert client.get("/api/me/family", headers=h).json() == [m]
     assert client.get("/api/auth/me", headers=h).json()["family"] == [m]
-    # logged-in patient books on /web without an OTP (phone verified at registration)
+    # logged-in patient books on /web with the account's phone
     r = client.post("/api/web/submit", headers=h, json={"phone": "9876500001", "patient_name": "Ravi (son)",
                                                          "patient_age": 9, "complaint": "kaan me dard hai"})
     assert r.status_code == 200 and r.json()["booked"], r.text
@@ -222,10 +184,10 @@ def test_family_and_visits_linked_to_household(client):
     assert client.delete(f"/api/me/family/{m['id']}", headers=h).json() == {"ok": True}
 
 
-def test_anonymous_web_booking_still_needs_otp(client):
+def test_anonymous_web_booking_needs_only_a_phone(client):
     r = client.post("/api/web/submit", json={"phone": "9811100001", "patient_name": "A", "patient_age": 30,
                                              "complaint": "kaan me dard hai"})
-    assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_otp"
+    assert r.status_code == 200 and r.json()["booked"], r.text
 
 
 # --------------------------------------------------------------------------- role-access matrix

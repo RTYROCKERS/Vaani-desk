@@ -7,7 +7,7 @@
       "channel": "WEB",
       "expect": {"result": "108_BLOCK"},
       "steps": [
-        {"action": "web_otp", "phone": "auto"},
+        {"action": "web_phone", "phone": "auto"},
         {"action": "web_submit", "patient_name": "Demo Relative Booking", "patient_age": 58, "gender": "M",
          "complaint": "Papa ko chest me bhaari pan, saans phool rahi hai", "answers": {"category": "chhati"}}
       ]
@@ -51,7 +51,7 @@
       "channel": "WEB",
       "expect": {"result": "PRE_BOOKED"},
       "steps": [
-        {"action": "web_otp", "phone": "auto"},
+        {"action": "web_phone", "phone": "auto"},
         {"action": "web_submit", "patient_name": "Demo Child", "patient_age": 4, "gender": "F",
          "complaint": "Bacche ko 2 din se bukhar aur khansi hai", "answers": {"category": "baccha", "duration": "2_3_days"}}
       ]

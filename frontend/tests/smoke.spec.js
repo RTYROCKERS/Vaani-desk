@@ -41,7 +41,7 @@ test.beforeAll(async ({ request }) => {
 test("backend config reports every key-dependent feature as simulated", async ({ request }) => {
   const cfg = await (await request.get(`${API}/api/config`)).json();
   expect(cfg.features).toEqual({ stt: "demo_simulation", tts: "demo_simulation", llm: "demo_simulation",
-    sms_otp: "demo_simulation", accounts: "demo_accounts", telephony: "browser_simulator" });
+    accounts: "demo_accounts", telephony: "browser_simulator" });
   expect(cfg.demo_accounts.map((a) => a.code)).toContain("S0003");
 });
 
@@ -71,13 +71,10 @@ test("welcome: emergency without login, then log in with a demo account → role
   await expect(page).toHaveURL(/\/login\?next=%2Fcounter$/); // also behind nginx, which serves /counter/
 });
 
-test("patient: register with WhatsApp OTP (demo) → home tiles → book for a family member → My visits", async ({ page }) => {
+test("patient: register (phone + password, no OTP) → home tiles → book for a family member → My visits", async ({ page }) => {
   const phone = randPhone();
   await page.goto("/register");
   await page.getByTestId("reg-phone").fill(phone);
-  await page.getByTestId("reg-submit").click();
-  const otp = (await page.getByTestId("otp-banner").textContent()).match(/(\d{4})/)[1];
-  await page.getByTestId("reg-otp").fill(otp);
   await page.getByTestId("reg-name").fill("Smoke Parent");
   await page.getByTestId("reg-password").fill("secret66");
   await page.getByTestId("reg-submit").click();
@@ -88,8 +85,7 @@ test("patient: register with WhatsApp OTP (demo) → home tiles → book for a f
   await page.getByTestId("tile-visits").click();
   await expect(page.getByTestId("visits-list")).toContainText("No visits yet");
   await page.getByTestId("tile-book").click();
-  await expect(page.getByTestId("web-verified")).toBeVisible(); // no OTP step for a logged-in patient
-  await expect(page.getByTestId("web-otp")).toHaveCount(0);
+  await expect(page.getByTestId("web-verified")).toBeVisible(); // a logged-in patient skips the phone step
   await expect(page.getByTestId("web-name")).toHaveValue("Smoke Parent");
   await page.getByTestId("member-add").click();
   await page.getByTestId("member-name").fill("Smoke Child");
@@ -130,7 +126,7 @@ test("control centre renders with feature-status badges and live connection", as
   await page.goto("/");
   await expect(page).toHaveURL(/\/control$/); // the admin's home
   await expect(page.getByRole("heading", { name: /Server Control Centre/ })).toBeVisible();
-  for (const f of ["stt", "tts", "llm", "sms_otp"]) {
+  for (const f of ["stt", "tts", "llm"]) {
     await expect(page.getByTestId(`feature-${f}`)).toHaveText("key not set — demo simulation");
   }
   await expect(page.getByTestId("feature-accounts")).toHaveText("demo logins active (password demo1234)");
@@ -271,11 +267,7 @@ test("voice: patient says 'book … ear pain' → booking form prefilled; emerge
 test("web red flag is blocked and shows the 108 screen", async ({ page }) => {
   await page.goto("/web");
   await page.getByTestId("web-phone").fill(randPhone());
-  await page.getByTestId("web-otp-btn").click();
-  const banner = page.getByTestId("otp-banner");
-  await expect(banner).toContainText("demo simulation — no SMS/WhatsApp sent", { ignoreCase: true });
-  const otp = (await banner.textContent()).match(/(\d{4})\s*$/)[1];
-  await page.getByTestId("web-otp").fill(otp);
+  await page.getByTestId("web-phone-next").click();
   await page.getByTestId("web-name").fill("Demo Relative");
   await page.getByTestId("web-age").fill("58");
   await page.getByTestId("web-complaint").fill("Papa ko chest me bhaari pan, saans phool rahi hai");

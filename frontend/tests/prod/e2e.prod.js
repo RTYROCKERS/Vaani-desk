@@ -6,13 +6,6 @@ const LOGIN = process.env.VERIFY_LOGIN || "A0001";
 const PASSWORD = process.env.VERIFY_PASSWORD || "";
 const AI_DOWN_OK = process.env.ALLOW_AI_DOWN === "true";
 const randPhone = () => `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
-// production never shows a demo OTP: with live WhatsApp we cannot read the code, so only the 108 path is checked
-async function demoOtp(page) {
-  await page.getByTestId("web-otp-btn").click();
-  const text = (await page.getByTestId("otp-banner").textContent({ timeout: 10000 }).catch(() => "")) || "";
-  const m = text.match(/(\d{4})\s*$/);
-  return m ? m[1] : null;
-}
 let TOKEN = "";
 // an ADMIN session (passes every role check), injected like a real login would store it
 const withSession = async (page) => page.addInitScript((t) => { localStorage.setItem("opd.session", t); }, TOKEN);
@@ -108,9 +101,7 @@ test("kiosk → counter confirm → doctor call next → display + brief", async
 test("web booking → tracker page (zero PII), and 108 blocker", async ({ page }) => {
   await page.goto("./web.html");
   await page.getByTestId("web-phone").fill(randPhone());
-  const otp = await demoOtp(page);
-  test.skip(!otp, "production with WhatsApp: no on-screen OTP to read");
-  await page.getByTestId("web-otp").fill(otp);
+  await page.getByTestId("web-phone-next").click();
   await page.getByTestId("web-name").fill("Prod E2E Web");
   await page.getByTestId("web-age").fill("30");
   await page.getByTestId("web-complaint").fill("kaan mein dard hai do din se");
@@ -124,8 +115,7 @@ test("web booking → tracker page (zero PII), and 108 blocker", async ({ page }
 
   await page.goto("./web.html");
   await page.getByTestId("web-phone").fill(randPhone());
-  const otp2 = await demoOtp(page);
-  await page.getByTestId("web-otp").fill(otp2 || "0000"); // a red flag is blocked to 108 even with a bad OTP
+  await page.getByTestId("web-phone-next").click();
   await page.getByTestId("web-name").fill("Prod E2E Web");
   await page.getByTestId("web-age").fill("58");
   await page.getByTestId("web-complaint").fill("Papa ko chest me bhaari pan, saans phool rahi hai");

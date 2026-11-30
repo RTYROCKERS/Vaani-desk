@@ -178,9 +178,6 @@ export default function EmergencyBoardPage() {
                 <a href={`tel:${c.phone}`} dir="ltr" className="font-mono text-[15px] text-(--c-5bb3b8)">{c.phone}</a>
                 <span className="text-[13px] text-(--c-8b949e)">{c.created_at.slice(11, 16)}</span>
                 <div className="flex-1" />
-                <span data-testid={`em-wa-${c.case_ref}`} className="text-[12px] text-(--c-8b949e)">
-                  WhatsApp: {t({ SENT: "sent", FAILED: "failed", QUEUED: "sending", NOT_CONFIGURED: "not set up — tell the family on the phone" }[c.whatsapp_status] || c.whatsapp_status)}
-                </span>
               </div>
               <p className="whitespace-pre-wrap text-[15px] text-(--c-c9d1d9)">
                 📍 {c.pickup_address.split(/(https:\/\/maps\.google\.com\/\?q=[0-9.,-]+)/).map((part, i) =>
