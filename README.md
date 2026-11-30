@@ -18,8 +18,8 @@ ambulance, no login), **Log in** and **Register**. After logging in, everyone la
 (table below). Public screens need no login: `/kiosk`, `/call`, `/web`, `/display`, `/track/<slug>`, `/emergency`.
 The API runs on http://localhost:8000.
 
-* **No `.env` file and no keys are needed** — none are committed. Speech-to-text, text-to-speech and the LLM brief
-  run as deterministic simulations, each shown with a **"key not set — demo simulation"** badge in the
+* **No `.env` file and no keys are needed** — none are committed. Speech-to-text, text-to-speech, the LLM brief
+  and SMS OTP run as deterministic simulations (the OTP is shown on screen), each shown with a **"key not set — demo simulation"** badge in the
   control centre’s *Feature status* panel (`GET /api/config` → `features`).
 * Everyone logs in to **one screen for their role** (see *Who uses what* below). The local demo seeds demo
   accounts — `A0001` admin, `D0001`/`D0002` doctors, `S0001` counter, `S0002` pharmacy, `S0003` emergency desk,
@@ -31,6 +31,16 @@ The API runs on http://localhost:8000.
 > from your `.env` / secrets and set **`ADMIN_INITIAL_PASSWORD`** (≥ 8 chars, optional `ADMIN_INITIAL_PHONE`)
 > once: on startup, if no admin exists, `A0001` is created with it. The admin then creates doctors and staff under
 > **Admin → People**. In `APP_ENV=production` there are no demo accounts.
+* **Opening it from another device** (a phone or laptop on the same Wi-Fi): on the same computer nothing needs
+  setting, but other devices need the computer's LAN IP allowed. Put a `.env` next to `docker-compose.yml`
+  (replace `192.168.1.50` with that computer's IP), then run `docker compose up` again:
+  ```bash
+  FRONTEND_BASE_URL=http://192.168.1.50:8080
+  ALLOWED_ORIGINS=http://192.168.1.50:8080,http://localhost:8080,http://127.0.0.1:8080
+  ```
+  Without it, the page from another device can't reach the API (its address isn't allowed), and QR codes and tracker
+  links point to `localhost`. Give the computer a fixed IP so printed QR codes keep working. The production deploy
+  (GitHub Pages) sets both values itself.
 * Synthetic demo data only. Log in as `A0001` → control centre (`/control`): **Reset Demo DB** / **Inject scenario** drive the flow.
 * Stop with `docker compose down` (add `-v` to wipe the demo database volume).
 
@@ -63,8 +73,21 @@ the first start. On startup, if no admin exists, `A0001` is created with it (lat
 | Variable | Purpose |
 |---|---|
 | `ADMIN_INITIAL_PASSWORD`, `ADMIN_INITIAL_PHONE` | First admin `A0001` (only when no admin exists) |
-| `APP_ENV`, `DEMO_MODE` | `production` = no demo logins |
+| `TEXTBEE_API_KEY`, `TEXTBEE_DEVICE_ID` | TextBee SMS gateway (your Android SIM): 4-digit OTP for `/web` booking, registration and password reset, plus booking / token / ambulance SMS. Unset → OTP shown on screen (not in production — **set it in production**, or nobody can register or book on `/web`) |
+| `APP_ENV`, `DEMO_MODE` | `production` = no demo logins / on-screen OTP |
 | `SESSION_HOURS_STAFF` (12), `SESSION_DAYS_CLIENT` (30) | Session lifetimes |
+
+**SMS OTP (TextBee).** Registration, password reset and `/web` booking verify the phone with a 4-digit OTP by SMS,
+and bookings / tokens / ambulance requests get an SMS confirmation. Where the key lives:
+
+| Where | What to set | What happens |
+|---|---|---|
+| Local / demo (`docker compose up`) | nothing | The OTP is shown on screen in a "demo simulation — no SMS sent" banner. No real SMS. |
+| Local with real SMS | `TEXTBEE_API_KEY` (+ optional `TEXTBEE_DEVICE_ID`) in your `.env` | Real SMS through your TextBee Android phone. |
+| Production (GitHub Actions deploy) | repository secrets `TEXTBEE_API_KEY` (+ optional `TEXTBEE_DEVICE_ID`) | Real SMS. **Required:** production never shows the OTP on screen, so without the key nobody can register, reset a password or book on `/web`. |
+
+The TextBee Android phone must stay on, online and with SMS credit. If an SMS fails, the patient sees a message and can
+retry; kiosk, phone (IVR), counter and emergency flows never wait for SMS.
 
 Sessions are opaque Bearer tokens (only their SHA-256 is stored; logout revokes; a password reset signs out the other
 sessions). Passwords use scrypt with a per-user salt. Login: 10 tries per 10 min per IP + ID, 5 wrong passwords
@@ -504,9 +527,9 @@ Every client screen shares a compact top status bar showing `Server Online` (gre
 ### 4. `/web` — Lightweight Relative Booking Portal (<100 KB)
 * Built for literate relatives booking for parents/elders on slow mobile data. Strictly text-based (skips STT/TTS completely).
 * **Anti-Tout Safeguards:**
-  * Phone number only — no OTP and no WhatsApp/SMS messages (the number is stored with the booking for later use).
+  * Phone number verified with a 4-digit SMS OTP (TextBee); without an SMS key the OTP is shown in a labelled demo banner (never in production). Logged-in patients skip the OTP (phone verified at registration).
   * No daily cap on online bookings — a family can book several visits from one phone.
-  * The booking QR + live tracker link are shown on screen.
+  * The booking QR + live tracker link are shown on screen and, with SMS set up, sent by SMS.
   * Displays check-in cutoff time after which unchecked-in bookings lapse.
 * **Red-Flag Blocker:** Submitting chest pain, stroke signs, severe bleeding, or breathing distress **never creates a booking**. Replaces screen with a high-contrast red **"Emergency Detected — Dial 108 / Go to Nearest Hospital Emergency Now"** card with a `<a href="tel:108">` call button.
 * **Privacy Rule:** Zero medical history is ever displayed on `/web`.
@@ -582,7 +605,8 @@ Every client screen shares a compact top status bar showing `Server Online` (gre
 | `POST` | `/api/kiosk/submit` | Submit kiosk intake + answers → runs raw-text red-flag/OPD rules → creates `DRAFT` or `EMERGENCY`, triggers async Ollama |
 | `POST` | `/api/call/audio` | Upload 8 kHz phone audio → STT + red-flag check → returns Hindi TTS read-back text/audio |
 | `POST` | `/api/call/dtmf` | Handle keypad `1` (confirm `PRE_BOOKED`), `2` (retry up to 2x → `ESCALATED`), `0` (immediate `ESCALATED`) |
-| `POST` | `/api/web/submit` | Phone number (no OTP) + raw-text red-flag blocker → `PRE_BOOKED` or `108_BLOCK` |
+| `POST` | `/api/web/otp/request` | Send a 4-digit OTP by SMS (demo OTP on screen without an SMS key, never in production) |
+| `POST` | `/api/web/submit` | Verify OTP + run raw-text red-flag blocker (108 even with a wrong OTP) → `PRE_BOOKED` or `108_BLOCK` |
 | `GET` | `/api/counter/queue` | List `EMERGENCY`, `DRAFT`, `PRE_BOOKED`, and `ESCALATED` intakes |
 | `GET` | `/api/counter/lookup?phone=...` | **Counter-only** family lookup returning matching patients & prior summaries |
 | `POST` | `/api/counter/confirm/{intake_id}` | Clerk confirms/overrides OPD + priority → issues numeric `Token` + `track_slug` QR |

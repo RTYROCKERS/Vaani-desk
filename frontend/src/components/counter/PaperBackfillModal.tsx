@@ -67,7 +67,7 @@ export function PaperBackfillModal({ open, opds, onClose, onSuccess }: PaperBack
       if (r.emergency) {
         toast(`CASUALTY: ${r.message}`, "bad");
       } else {
-        toast(`Backfilled ${r.ref_code} → Token ${r.token_number} (${r.opd_code})`, "ok");
+        toast(`Backfilled ${r.ref_code} → Token ${r.token_number} · Room ${r.room_number}${r.doctor_name ? ` · ${r.doctor_name}` : ""}`, "ok");
       }
       onSuccess();
     } catch (e) {

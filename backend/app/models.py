@@ -39,8 +39,16 @@ class CallDtmf(_Body):
     digit: str = Field(..., pattern=r"^[0-9]$")
 
 
+class OtpRequest(_Body):
+    phone: str = Field(..., max_length=20)
+
+
+Otp = Field(..., pattern=r"^\d{4}$")
+
+
 class WebSubmit(_Body):
     phone: str = Field(..., max_length=20)
+    otp: str | None = Field(None, pattern=r"^\d{4}$")   # not needed when a patient account is logged in
     patient_name: str = Field(..., min_length=1, max_length=80)
     patient_age: int = Field(..., ge=0, le=120)
     gender: Gender | None = None
@@ -189,6 +197,7 @@ Desk = Literal["COUNTER", "PHARMACY", "EMERGENCY"]
 
 class RegisterBody(_Body):
     phone: str = Field(..., max_length=20)
+    otp: str = Otp
     name: str = Field(..., min_length=1, max_length=80)
     password: str = Field(..., min_length=1, max_length=128)
 
@@ -198,12 +207,20 @@ class LoginBody(_Body):
     password: str = Field(..., min_length=1, max_length=128)
 
 
+class ResetBody(_Body):
+    phone: str = Field(..., max_length=20)
+    otp: str = Otp
+    new_password: str = Field(..., min_length=1, max_length=128)
+
+
 class UserCreate(_Body):
     role: Role
     name: str = Field(..., min_length=1, max_length=80)
     password: str = Field(..., min_length=1, max_length=128)
     phone: str | None = Field(None, max_length=20)
     opd_code: OpdCode | None = None
+    room_number: str | None = Field(None, min_length=1, max_length=20)
+    duty_status: DoctorStatus = "IN_OPD"
     desks: list[Desk] = Field(default_factory=list, max_length=3)
     on_call: bool = False
 
@@ -212,6 +229,8 @@ class UserPatch(_Body):
     name: str | None = Field(None, max_length=80)
     phone: str | None = Field(None, max_length=20)
     opd_code: OpdCode | None = None
+    room_number: str | None = Field(None, min_length=1, max_length=20)
+    duty_status: DoctorStatus | None = None
     desks: list[Desk] | None = Field(None, max_length=3)
     on_call: bool | None = None
     active: bool | None = None

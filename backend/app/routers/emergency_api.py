@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Path, Request
 
+from .. import flows
 from ..models import (EmergencyAddressUpdate, EmergencyAmbulanceAssign, EmergencyAmbulanceCreate,
                       EmergencyCaseCreate, EmergencyDoctorAssign, EmergencyRoomAssign, EmergencyRoomCreate,
                       EmergencyTripUpdate)
@@ -38,8 +39,11 @@ async def create_case(body: EmergencyCaseCreate, request: Request,
         case = emergency.create_case(conn, name=body.patient_name or "", phone=body.phone or "",
                                      address=body.pickup_address, token_slug=body.token_slug, user=user)
     await changed(hub, case, "new ambulance request")
+    url = status_url(hub, case["public_slug"])
+    sms_status = flows.sms_later(hub, "emergency", case["phone"], lambda: hub.sms.send_emergency_confirmation(
+        case["phone"], case_ref=case["case_ref"], status_url=url, hospital_name=hub.settings.hospital_name_hi))
     return {"case_ref": case["case_ref"], "slug": case["public_slug"], "status": case["status"],
-            "status_url": status_url(hub, case["public_slug"]), "dispatch_phone": "108"}
+            "status_url": url, "dispatch_phone": "108", "sms_status": sms_status}
 
 
 @public_router.get("/case/{slug}", dependencies=[Depends(rate_limit("emergency-status", 120, 60))])

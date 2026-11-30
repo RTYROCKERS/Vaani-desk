@@ -28,6 +28,7 @@ export interface FeatureFlags {
   stt?: string;
   tts?: string;
   llm?: string;
+  sms?: string;
   accounts?: "demo_accounts" | "ready" | "no_admin" | string;
   telephony?: string;
   [key: string]: string | undefined;
@@ -157,6 +158,15 @@ export interface CallDtmfResponse {
   speak: SpeakBlock;
 }
 
+export interface WebOtpResponse {
+  sent: boolean;
+  expires_in_s: number;
+  channel?: "sms" | "demo" | string;
+  sms_sent?: boolean;
+  demo_otp?: string;
+  demo_note?: string;
+}
+
 export interface WebSubmitResponse {
   result: "PRE_BOOKED" | "108_BLOCK" | string;
   ref_code: string;
@@ -171,6 +181,8 @@ export interface WebSubmitResponse {
   checkin_note: string;
   qr_svg: string;
   track_url: string;
+  sms_sent?: boolean;
+  sms_status?: "sent" | "failed" | "not_configured" | string;
 }
 
 export interface BriefFact {
@@ -225,11 +237,14 @@ export interface CounterQueueResponse {
 }
 
 export interface ConfirmTokenResponse {
+  token_id: number;
   token_number: number;
   opd_code: OpdCode;
   opd_name_hi: string;
   opd_name_en: string;
   room_number: string;
+  doctor_id: number | null;
+  doctor_name: string | null;
   wayfinding_hi: string;
   priority_reason?: string;
   qr_svg: string;
@@ -266,6 +281,9 @@ export interface BackfillResponse {
   token_id?: number;
   token_number?: number;
   opd_code?: OpdCode;
+  room_number?: string;
+  doctor_id?: number | null;
+  doctor_name?: string | null;
   track_slug?: string;
   track_url?: string;
 }
@@ -359,6 +377,8 @@ export interface TrackResponse {
   opd_name_hi: string;
   opd_name_en: string;
   room_number: string;
+  doctor_id?: number | null;
+  doctor_name?: string | null;
   wayfinding_hi: string;
   doctor_status: DoctorStatus;
   stage: string;
@@ -511,6 +531,8 @@ export interface User {
   name: string;
   phone: string | null;
   opd_code: string | null;
+  room_number: string | null;
+  duty_status: DoctorStatus;
   desks: Desk[];
   on_call: boolean;
   active: boolean;

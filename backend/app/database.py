@@ -103,6 +103,8 @@ CREATE TABLE IF NOT EXISTS tokens (
     referral_depth      INTEGER NOT NULL DEFAULT 0,
     parent_token_id     INTEGER REFERENCES tokens(id),
     referral_note       TEXT,
+    doctor_user_id     INTEGER REFERENCES users(id),
+    doctor_name        TEXT,
     next_stop_markers   TEXT NOT NULL DEFAULT '[]',
     is_next_day_priority INTEGER NOT NULL DEFAULT 0,
     service_date        TEXT NOT NULL,
@@ -192,7 +194,16 @@ CREATE INDEX IF NOT EXISTS idx_emergency_cases_status ON emergency_cases(status,
 CREATE INDEX IF NOT EXISTS idx_emergency_ambulances_status ON emergency_ambulances(status, id);
 CREATE INDEX IF NOT EXISTS idx_emergency_rooms_status ON emergency_rooms(status, id);
 
-DROP TABLE IF EXISTS web_otps;  -- WhatsApp OTP was removed; drop the old table on existing databases
+CREATE TABLE IF NOT EXISTS web_otps (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone               TEXT NOT NULL,
+    otp_hash            TEXT NOT NULL,
+    verified            INTEGER NOT NULL DEFAULT 0,
+    attempts            INTEGER NOT NULL DEFAULT 0,
+    expires_at          TEXT NOT NULL,
+    created_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_otps_phone ON web_otps(phone);
 
 CREATE TABLE IF NOT EXISTS audio_clips (
     ref                 TEXT PRIMARY KEY,
@@ -228,6 +239,9 @@ CREATE TABLE IF NOT EXISTS users (
     opd_code            TEXT REFERENCES opd_config(code),
     desks               TEXT NOT NULL DEFAULT '[]',
     on_call             INTEGER NOT NULL DEFAULT 0,
+    room_number         TEXT,
+    duty_status         TEXT NOT NULL DEFAULT 'IN_OPD',
+    last_assigned_at    TEXT,
     emergency_status    TEXT NOT NULL DEFAULT 'AVAILABLE',
     active              INTEGER NOT NULL DEFAULT 1,
     failed_logins       INTEGER NOT NULL DEFAULT 0,
@@ -277,13 +291,15 @@ OPD_CODES = tuple(o[0] for o in OPD_SEED)
 
 # Accounts survive a demo reset (otherwise the admin pressing "reset" would be signed out and lose staff logins).
 ACCOUNT_TABLES = ("sessions", "user_family", "users")
-ALL_TABLES = ("system_events", "audio_clips", "emergency_cases", "emergency_rooms",
+ALL_TABLES = ("system_events", "audio_clips", "web_otps", "emergency_cases", "emergency_rooms",
               "emergency_ambulances", "pharmacy_items", "pharmacy_orders", "tokens", "intakes",
               "patients", *ACCOUNT_TABLES, "opd_config", "meta")
 
 # Columns added after the first release: CREATE TABLE IF NOT EXISTS does not add them to an existing database.
 COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "intakes": {"user_id": "INTEGER"},
+    "users": {"room_number": "TEXT", "duty_status": "TEXT NOT NULL DEFAULT 'IN_OPD'", "last_assigned_at": "TEXT"},
+    "tokens": {"doctor_user_id": "INTEGER REFERENCES users(id)", "doctor_name": "TEXT"},
 }
 
 
@@ -366,6 +382,21 @@ def migrate_columns(conn: sqlite3.Connection) -> None:
         for col, ddl in cols.items():
             if col not in have:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+    # Give legacy doctors a usable cabin and separate duplicate legacy rooms deterministically.
+    for opd in conn.execute("SELECT code, room_number FROM opd_config ORDER BY code").fetchall():
+        doctors = conn.execute("SELECT id, room_number FROM users WHERE role='DOCTOR' AND opd_code=? ORDER BY id",
+                               (opd["code"],)).fetchall()
+        used: set[str] = set()
+        for doctor in doctors:
+            room = doctor["room_number"] or opd["room_number"]
+            if room in used:
+                suffix = 2
+                while f"{room}-{suffix}" in used:
+                    suffix += 1
+                room = f"{room}-{suffix}"
+            used.add(room)
+            if doctor["room_number"] != room:
+                conn.execute("UPDATE users SET room_number=? WHERE id=?", (room, doctor["id"]))
 
 
 def seed_opds(conn: sqlite3.Connection) -> None:

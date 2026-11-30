@@ -69,7 +69,8 @@ def feature_status(hub, ai_health: dict[str, bool] | None = None) -> dict[str, s
         ai = {k: "live" if (ai_health or {}).get(k) else "unavailable" for k in ("stt", "tts", "llm")}
     if not hub.runtime.demo_mode and hub.groq_stt.enabled:
         ai["stt"] = "live"   # Groq cloud STT configured (AI-box Whisper stays as fallback)
-    return {**ai, "accounts": accounts_status(hub), "telephony": "browser_simulator"}
+    sms = "live" if hub.sms.enabled else ("demo_simulation" if hub.settings.show_demo_otp else "not_configured")
+    return {**ai, "sms": sms, "accounts": accounts_status(hub), "telephony": "browser_simulator"}
 
 
 def accounts_status(hub) -> str:

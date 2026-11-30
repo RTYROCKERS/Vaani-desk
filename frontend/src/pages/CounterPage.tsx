@@ -26,6 +26,7 @@ import { errText } from "../utils/format";
 import { useT } from "../i18n";
 
 type CounterTab = "drafts" | "prebooked" | "escalated";
+type CabinQueue = { doctor_id: number | null; doctor_name: string; opd_code: string; room_number: string; duty_status: string; queue_count: number };
 
 export default function CounterPage() {
   const t = useT();
@@ -35,6 +36,7 @@ export default function CounterPage() {
   const [ready, setReady] = useState(false);
   const [opds, setOpds] = useState<OpdInfo[]>([]);
   const [queue, setQueue] = useState<CounterQueueResponse | null>(null);
+  const [cabins, setCabins] = useState<CabinQueue[]>([]);
   const [tab, setTab] = useState<CounterTab>("drafts");
   const [filterText, setFilterText] = useState("");
   const [soundOn, setSoundOn] = useState(false);
@@ -53,6 +55,7 @@ export default function CounterPage() {
     try {
       const q = await api<CounterQueueResponse>("/api/counter/queue");
       setQueue(q);
+      try { setCabins(await api<CabinQueue[]>("/api/counter/cabin-queues")); } catch { /* queue cards still work */ }
     } catch (e: unknown) {
       if ((e as { status?: number })?.status !== 401) {
         toast(`Queue refresh failed: ${errText(e)}`, "bad");
@@ -61,6 +64,11 @@ export default function CounterPage() {
   }, [toast]);
 
   const refresh = useDebouncedCallback(fetchQueue, 250);
+
+  useEffect(() => {
+    const id = window.setInterval(() => void fetchQueue(), 5000);
+    return () => window.clearInterval(id);
+  }, [fetchQueue]);
 
   const refreshOpds = useCallback(async () => {
     try {
@@ -218,6 +226,15 @@ export default function CounterPage() {
       topSlot={<EmergencyStrip emergencies={queue?.emergencies || []} onAck={(it) => void handleAck(it)} />}
     >
       <main className="mx-auto flex max-w-[1320px] flex-col gap-6 px-4 py-7 sm:px-6">
+        {cabins.length > 0 && <section aria-label={t("Live cabin queues")} className="rounded-xl border border-(--c-ov)/[0.08] bg-(--c-161b22) p-4">
+          <h2 className="m-0 mb-3 text-[15px] font-semibold text-(--c-e6edf3)">{t("Live cabin queues")}</h2>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {cabins.map((c) => <div key={`${c.opd_code}-${c.room_number}-${c.doctor_id ?? "department"}`} className="flex items-center justify-between gap-3 rounded-lg bg-(--c-12171e) px-3 py-2 text-[13px]">
+              <span className="text-(--c-c9d1d9)">{c.doctor_name} · {c.opd_code} · {t("Room {room}", { room: c.room_number })}</span>
+              <span className="font-mono font-semibold text-(--c-5bb3b8)">{c.queue_count}</span>
+            </div>)}
+          </div>
+        </section>}
         {/* desk utilities (the page title is in the top bar) */}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <div className="flex flex-wrap items-center gap-2">

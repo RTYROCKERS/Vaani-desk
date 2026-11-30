@@ -20,11 +20,13 @@ interface Draft {
   phone: string;
   password: string;
   opd_code: string;
+  room_number: string;
+  duty_status: "IN_OPD" | "ON_BREAK" | "CLOSED";
   desks: Desk[];
   on_call: boolean;
 }
 
-const EMPTY: Draft = { role: "DOCTOR", name: "", phone: "", password: "", opd_code: "MED", desks: [], on_call: false };
+const EMPTY: Draft = { role: "DOCTOR", name: "", phone: "", password: "", opd_code: "MED", room_number: "11", duty_status: "IN_OPD", desks: [], on_call: false };
 
 /** Admin → People: create doctors / staff / admins, set desks, department, on-call, reset password, deactivate. */
 export function PeopleTab() {
@@ -62,6 +64,8 @@ export function PeopleTab() {
           password: draft.password,
           phone: draft.phone.trim() || null,
           opd_code: draft.role === "DOCTOR" ? draft.opd_code : null,
+          room_number: draft.role === "DOCTOR" ? draft.room_number.trim() : null,
+          duty_status: draft.role === "DOCTOR" ? draft.duty_status : "IN_OPD",
           desks: draft.role === "STAFF" ? draft.desks : [],
           on_call: draft.role === "DOCTOR" && draft.on_call,
         },
@@ -154,7 +158,8 @@ export function PeopleTab() {
               <label className="flex flex-col gap-1 text-[13px] text-(--c-8b949e)">
                 {t("Department")}
                 <select data-testid="people-opd" className="vaani-input h-10" value={draft.opd_code}
-                  onChange={(e) => setDraft({ ...draft, opd_code: e.target.value })}>
+                  onChange={(e) => setDraft({ ...draft, opd_code: e.target.value,
+                    room_number: opds.find((o) => o.code === e.target.value)?.room_number || draft.room_number })}>
                   {opds.map((o) => (
                     <option key={o.code} value={o.code}>
                       {o.code} — {t(o.name_en)}
@@ -162,9 +167,19 @@ export function PeopleTab() {
                   ))}
                 </select>
               </label>
+              <label className="flex flex-col gap-1 text-[13px] text-(--c-8b949e)">{t("Cabin / room number")}
+                <input required className="vaani-input h-10" maxLength={20} value={draft.room_number}
+                  onChange={(e) => setDraft({ ...draft, room_number: e.target.value })} />
+              </label>
               <label className="flex items-center gap-2 self-end text-[14px] text-(--c-c9d1d9)">
                 <input type="checkbox" checked={draft.on_call} onChange={(e) => setDraft({ ...draft, on_call: e.target.checked })} />
                 {t("On call for emergencies")}
+              </label>
+              <label className="flex flex-col gap-1 text-[13px] text-(--c-8b949e)">{t("Duty status")}
+                <select className="vaani-input h-10" value={draft.duty_status}
+                  onChange={(e) => setDraft({ ...draft, duty_status: e.target.value as Draft["duty_status"] })}>
+                  <option value="IN_OPD">{t("IN_OPD")}</option><option value="ON_BREAK">{t("ON_BREAK")}</option><option value="CLOSED">{t("CLOSED")}</option>
+                </select>
               </label>
             </>
           )}
@@ -214,6 +229,7 @@ export function PeopleTab() {
               <span className="text-[13px] text-(--c-8b949e)">
                 {t(ROLE_LABEL[u.role])}
                 {u.opd_code ? ` · ${u.opd_code}` : ""}
+                {u.role === "DOCTOR" && u.room_number ? ` · Room ${u.room_number} · ${u.duty_status.replace("_", " ")}` : ""}
                 {u.desks.length ? ` · ${u.desks.map((d) => t(DESKS.find((x) => x.code === d)?.label || d)).join(", ")}` : ""}
                 {u.on_call ? ` · ${t("on call")}` : ""}
                 {!u.active ? ` · ${t("deactivated")}` : ""}
@@ -225,7 +241,7 @@ export function PeopleTab() {
                 data-testid={`person-edit-${u.user_code}`}
                 onClick={() => {
                   setEditing(editing === u.user_code ? null : u.user_code);
-                  setEdit({ name: u.name, phone: u.phone || "", opd_code: u.opd_code || "MED", desks: u.desks, on_call: u.on_call });
+                  setEdit({ name: u.name, phone: u.phone || "", opd_code: u.opd_code || "MED", room_number: u.room_number || "", duty_status: u.duty_status, desks: u.desks, on_call: u.on_call });
                 }}
               >
                 {t("Edit")}
@@ -249,6 +265,12 @@ export function PeopleTab() {
                           {o.code} — {t(o.name_en)}
                         </option>
                       ))}
+                    </select>
+                    <input aria-label={t("Cabin / room number")} className="vaani-input h-10" maxLength={20}
+                      value={edit.room_number || ""} onChange={(e) => setEdit({ ...edit, room_number: e.target.value })} />
+                    <select aria-label={t("Duty status")} className="vaani-input h-10" value={edit.duty_status}
+                      onChange={(e) => setEdit({ ...edit, duty_status: e.target.value as Draft["duty_status"] })}>
+                      <option value="IN_OPD">{t("IN_OPD")}</option><option value="ON_BREAK">{t("ON_BREAK")}</option><option value="CLOSED">{t("CLOSED")}</option>
                     </select>
                     <label className="flex items-center gap-2 text-[14px] text-(--c-c9d1d9)">
                       <input type="checkbox" data-testid="person-oncall" checked={Boolean(edit.on_call)}
@@ -284,7 +306,7 @@ export function PeopleTab() {
                     onClick={() => {
                       const changes: Record<string, unknown> = { name: edit.name, phone: edit.phone || null };
                       if (edit.password) changes.password = edit.password;
-                      if (u.role === "DOCTOR") Object.assign(changes, { opd_code: edit.opd_code, on_call: edit.on_call });
+                      if (u.role === "DOCTOR") Object.assign(changes, { opd_code: edit.opd_code, room_number: edit.room_number, duty_status: edit.duty_status, on_call: edit.on_call });
                       if (u.role === "STAFF") changes.desks = edit.desks;
                       void save(u.user_code, changes);
                     }}

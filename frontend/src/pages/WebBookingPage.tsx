@@ -9,8 +9,8 @@ import { PageShell } from "../components/layout/PageShell";
 import { OPD_COLORS } from "../constants/opd";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { useWebSocket } from "../hooks/useWebSocket";
-import { api } from "../services/api";
-import type { FamilyMember, WebSubmitResponse } from "../types/api";
+import { api, loadConfig } from "../services/api";
+import type { FamilyMember, FeatureFlags, WebOtpResponse, WebSubmitResponse } from "../types/api";
 
 import { opdName, useI18n, wayfinding } from "../i18n";
 const GENDER_OPTIONS: Array<{ value: string; labelEn: string }> = [
@@ -32,8 +32,8 @@ export default function WebBookingPage() {
   usePageMeta("OPD Booking for Family");
   useWebSocket("web");
 
+  const [features, setFeatures] = useState<FeatureFlags>({});
   const { user, ready: authReady, refresh: refreshUser } = useAuth();
-  // a logged-in patient account books for its household: uses the account's phone
   const client = user?.role === "CLIENT" ? user : null;
   const [params] = useSearchParams();
   const [step, setStep] = useState<WebStep>("phone");
@@ -43,7 +43,12 @@ export default function WebBookingPage() {
 
   const [phone, setPhone] = useState("");
   const [phoneErr, setPhoneErr] = useState<{ hi?: string; en: string } | null>(null);
+  const [otpLoading, setOtpLoading] = useState(false);
 
+  const [otpBanner, setOtpBanner] = useState("");
+  const [otpBannerTone, setOtpBannerTone] = useState<"ok" | "warn">("warn");
+  const [lastDemoOtp, setLastDemoOtp] = useState("");
+  const [otp, setOtp] = useState("");
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
   const [gender, setGender] = useState("");
@@ -55,7 +60,14 @@ export default function WebBookingPage() {
   const [success, setSuccess] = useState<WebSubmitResponse | null>(null);
   const [blocked108, setBlocked108] = useState(false);
 
+  const otpInputRef = useRef<HTMLInputElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    loadConfig()
+      .then((c) => setFeatures(c.features || {}))
+      .catch(() => {});
+  }, []);
 
   const pickMember = (id: number | "me", list: FamilyMember[] = client?.family || []) => {
     setMemberId(id);
@@ -106,9 +118,7 @@ export default function WebBookingPage() {
     }
   };
 
-  // no OTP: the number is only checked for shape, then the patient-details step opens
-  const handlePhoneSubmit = (ev: React.FormEvent) => {
-    ev.preventDefault();
+  const requestOtp = async () => {
     const digits = phone.replace(/\D/g, "");
     if (digits.length < 10) {
       setPhoneErr({
@@ -118,16 +128,54 @@ export default function WebBookingPage() {
     }
     setPhoneErr(null);
     setBookErr(null);
-    setStep("book");
-    window.setTimeout(() => nameInputRef.current?.focus(), 30);
+    setOtpLoading(true);
+    try {
+      const r = await api<WebOtpResponse>("/api/web/otp/request", {
+        method: "POST",
+        json: { phone },
+      });
+      const demo = r.demo_otp || "";
+      setLastDemoOtp(demo);
+      setOtpBannerTone(r.sms_sent ? "ok" : "warn");
+      if (r.sms_sent) {
+        setOtpBanner(t("A 4-digit OTP has been sent via SMS."));
+      } else if (demo) {
+        setOtpBanner(
+          features.sms === "live"
+            ? t("SMS delivery failed — using demo OTP. Your OTP: {otp}", { otp: demo })
+            : t("Demo simulation — no SMS sent. Your OTP: {otp}", { otp: demo })
+        );
+      } else {
+        setOtpBanner("");
+      }
+      setStep("book");
+      window.setTimeout(() => otpInputRef.current?.focus(), 30);
+    } catch (e: unknown) {
+      setPhoneErr({ en: (e as { message?: string })?.message || "Could not send OTP" });
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleOtpSubmit = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    await requestOtp();
   };
 
   const handleBookSubmit = async (ev: React.FormEvent) => {
     ev.preventDefault();
+    const trimmedOtp = otp.trim();
     const trimmedName = name.trim();
     const parsedAge = parseInt(age.trim(), 10);
     const trimmedComplaint = complaint.trim();
 
+    if (!client && !/^\d{4}$/.test(trimmedOtp)) {
+      setBookErr({
+        en: "Please enter the 4-digit OTP.",
+      });
+      otpInputRef.current?.focus();
+      return;
+    }
     if (!trimmedName) {
       setBookErr({
         en: "Please enter the patient's name.",
@@ -158,6 +206,7 @@ export default function WebBookingPage() {
         method: "POST",
         json: {
           phone,
+          otp: client ? null : trimmedOtp,
           patient_name: trimmedName,
           patient_age: parsedAge,
           gender: gender || null,
@@ -173,7 +222,9 @@ export default function WebBookingPage() {
       setStep("success");
     } catch (e: unknown) {
       const err = e as { code?: string; message?: string };
-      if (err.code === "invalid_phone") {
+      if (err.code === "invalid_otp") {
+        setBookErr({ en: "The OTP is wrong or has expired." });
+      } else if (err.code === "invalid_phone") {
         setBookErr({ en: "Please enter a valid 10-digit Indian mobile number." });
       } else {
         setBookErr({ en: err.message || "Could not complete booking" });
@@ -186,6 +237,9 @@ export default function WebBookingPage() {
   const handleCloseBlock = () => {
     setBlocked108(false);
     setStep(client ? "book" : "phone");
+    setOtp("");
+    setLastDemoOtp("");
+    setOtpBanner("");
     setBookErr(null);
   };
 
@@ -194,6 +248,9 @@ export default function WebBookingPage() {
     setPhoneErr(null);
     setStep(client ? "book" : "phone");
     setMemberId(client ? "me" : null);
+    setOtpBanner("");
+    setLastDemoOtp("");
+    setOtp("");
     setName("");
     setAge("");
     setGender("");
@@ -228,7 +285,7 @@ export default function WebBookingPage() {
               <ol className="m-0 flex list-none flex-col gap-2.5 border-t border-(--c-ov)/[0.07] p-0 pt-4 text-[13.5px] text-(--c-8b949e)">
                 <li className="flex items-baseline gap-2.5">
                   <span className="font-mono text-[12px] text-(--c-5bb3b8)">01</span>
-                  <span>{t("Mobile number")}</span>
+                  <span>{t("Verify mobile number via 4-digit OTP")}</span>
                 </li>
                 <li className="flex items-baseline gap-2.5">
                   <span className="font-mono text-[12px] text-(--c-5bb3b8)">02</span>
@@ -250,7 +307,7 @@ export default function WebBookingPage() {
             </div>
 
             <form
-              onSubmit={handlePhoneSubmit}
+              onSubmit={handleOtpSubmit}
               noValidate
               data-testid="web-phone-form"
               className="flex flex-col gap-5 rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) p-6 sm:p-7"
@@ -259,7 +316,7 @@ export default function WebBookingPage() {
                 <span className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.08em] text-(--c-5bb3b8)">
                   {t("Step 1 of 2")}
                 </span>
-                <h2 className="text-[18px] font-semibold text-(--c-e6edf3)">{t("Mobile number")}</h2>
+                <h2 className="text-[18px] font-semibold text-(--c-e6edf3)">{t("Mobile verification")}</h2>
               </div>
 
               <div className="flex flex-col gap-2">
@@ -298,10 +355,11 @@ export default function WebBookingPage() {
                   type="submit"
                   variant="primary"
                   size="big"
-                  data-testid="web-phone-next"
+                  disabled={otpLoading}
+                  data-testid="web-otp-btn"
                   className="min-w-[180px]"
                 >
-                  {`${t("Next")} →`}
+                  {otpLoading ? t("Sending…") : `${t("Send OTP")} →`}
                 </Button>
               </div>
             </form>
@@ -336,6 +394,15 @@ export default function WebBookingPage() {
                   className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-(--c-5bb3b8) hover:underline"
                 >
                   Change
+                </button>
+                <span className="text-(--c-ov)/15">·</span>
+                <button
+                  type="button"
+                  disabled={otpLoading}
+                  onClick={() => void requestOtp()}
+                  className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-(--c-8b949e) hover:text-(--c-e6edf3) disabled:opacity-40"
+                >
+                  {t("Resend OTP")}
                 </button>
               </div>
               )}
@@ -407,8 +474,56 @@ export default function WebBookingPage() {
               data-testid="web-book-form"
               className="flex flex-col gap-5 rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) p-6"
             >
-              {/* Row 1: Patient Name */}
-              <div className="grid grid-cols-1 gap-4">
+              {otpBanner && (
+                <div
+                  className={
+                    otpBannerTone === "ok"
+                      ? "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--c-46b980)/30 bg-(--c-46b980)/[0.08] px-4 py-3 text-[13px] text-(--c-8fd3ae)"
+                      : "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--c-d8a648)/25 bg-(--c-d8a648)/[0.08] px-4 py-3 text-[13px] text-(--c-e5bc69)"
+                  }
+                >
+                  <span data-testid="otp-banner">{otpBanner}</span>
+                  {lastDemoOtp && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOtp(lastDemoOtp);
+                        if (bookErr) setBookErr(null);
+                        nameInputRef.current?.focus();
+                      }}
+                      className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-semibold text-(--c-f4d68c) underline"
+                    >
+                      Auto-fill
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Row 1: Compact 4-digit OTP + Patient Name */}
+              <div className={`grid grid-cols-1 gap-4 ${client ? "" : "sm:grid-cols-[140px_1fr]"}`}>
+                {!client && (
+                  <div>
+                    <label htmlFor="otp" className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">
+                      4-digit OTP <span className="text-(--c-e05d5d)">*</span>
+                    </label>
+                    <input
+                      ref={otpInputRef}
+                      id="otp"
+                      inputMode="numeric"
+                      pattern="\d{4}"
+                      maxLength={4}
+                      required
+                      data-testid="web-otp"
+                      placeholder="0000"
+                      value={otp}
+                      onChange={(e) => {
+                        setOtp(e.target.value);
+                        if (bookErr) setBookErr(null);
+                      }}
+                      className="vaani-input h-10 font-mono text-[16px] tracking-[0.2em]"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label htmlFor="name" className="mb-1.5 block text-[13px] font-medium text-(--c-c9d1d9)">
@@ -600,6 +715,24 @@ export default function WebBookingPage() {
                 </strong>{" "}
                 today. {success.checkin_note}
               </p>
+
+              {success.sms_sent && (
+                <div
+                  data-testid="web-sms-sent"
+                  className="rounded-xl border border-(--c-46b980)/30 bg-(--c-46b980)/[0.08] px-4 py-3 text-[13.5px] font-medium leading-[1.6] text-(--c-8fd3ae)"
+                >
+                  {t("Booking details and live tracker link sent via SMS.")}
+                </div>
+              )}
+
+              {success.sms_status === "failed" && (
+                <div
+                  data-testid="web-sms-failed"
+                  className="rounded-xl border border-(--c-d8a648)/25 bg-(--c-d8a648)/[0.08] px-4 py-3 text-[13px] leading-[1.6] text-(--c-e5bc69)"
+                >
+                  {t("SMS delivery unavailable right now — use the QR code or live tracker link here.")}
+                </div>
+              )}
 
             </div>
 

@@ -1,4 +1,4 @@
-"""Accounts: register (phone + password, no OTP), login (password), me, family, visits,
+"""Accounts: register (SMS OTP), login (password), forgot password (SMS OTP), me, family, visits,
 and admin user management. Sessions are opaque Bearer tokens (only their SHA-256 is stored)."""
 from __future__ import annotations
 
@@ -6,8 +6,9 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from .. import flows
 from .. import state_machine as sm
-from ..models import FamilyMember, LoginBody, RegisterBody, UserCreate, UserPatch
+from ..models import FamilyMember, LoginBody, OtpRequest, RegisterBody, ResetBody, UserCreate, UserPatch
 from ..services import accounts
 from ..state_machine import DomainError
 from .deps import bearer_token, client_ip, current_user, get_hub, rate_limit, require_roles
@@ -30,6 +31,20 @@ def _signed_in(hub, conn, user: dict[str, Any]) -> dict[str, Any]:
             "expires_in_s": int(accounts.session_ttl(hub.settings, user["role"]).total_seconds())}
 
 
+# --------------------------------------------------------------------------- OTP (SMS via TextBee, demo fallback)
+
+
+@router.post("/auth/register/otp", dependencies=[Depends(rate_limit("auth-otp", 10, 600))])
+async def register_otp(body: OtpRequest, request: Request):
+    return await flows.web_otp_request(get_hub(request), body.phone, client_ip(request), label="/register")
+
+
+@router.post("/auth/forgot/otp", dependencies=[Depends(rate_limit("auth-otp", 10, 600))])
+async def forgot_otp(body: OtpRequest, request: Request):
+    # same answer whether or not an account exists, so the endpoint cannot be used to find patients
+    return await flows.web_otp_request(get_hub(request), body.phone, client_ip(request), label="/forgot")
+
+
 # --------------------------------------------------------------------------- register / login / logout
 
 
@@ -38,6 +53,8 @@ def register(body: RegisterBody, request: Request):
     hub = get_hub(request)
     phone = sm.normalize_phone(body.phone, required=True)
     accounts.check_password_policy("CLIENT", body.password)
+    with hub.tx() as conn:
+        flows.verify_otp(conn, hub, phone, body.otp)
     with hub.tx() as conn:
         user = accounts.create_user(conn, role="CLIENT", name=body.name, password=body.password, phone=phone,
                                     scrypt_n=hub.settings.password_scrypt_n)
@@ -55,6 +72,24 @@ def login(body: LoginBody, request: Request):
         if user:
             return _signed_in(hub, conn, user)
     raise err
+
+
+@router.post("/auth/forgot/reset", dependencies=[Depends(rate_limit("auth-reset", 10, 600))])
+def forgot_reset(body: ResetBody, request: Request):
+    """Reset the password of every account (any role) registered with this phone; signs out their other sessions."""
+    hub = get_hub(request)
+    phone = sm.normalize_phone(body.phone, required=True)
+    with hub.tx() as conn:
+        flows.verify_otp(conn, hub, phone, body.otp)
+    with hub.tx() as conn:
+        users = [dict(r) for r in conn.execute("SELECT * FROM users WHERE phone=? AND active=1", (phone,))]
+        if not users:
+            raise DomainError("no_account", "No account uses this phone number", 404)
+        for u in users:
+            accounts.check_password_policy(u["role"], body.new_password)
+        for u in users:
+            accounts.update_user(conn, u, {"password": body.new_password}, hub.settings.password_scrypt_n)
+        return {"ok": True, "accounts": [u["user_code"] for u in users]}
 
 
 @router.get("/auth/me")
@@ -130,6 +165,7 @@ def create_user(body: UserCreate, request: Request, _: dict = Depends(admin_only
     with hub.tx() as conn:
         u = accounts.create_user(conn, role=body.role, name=body.name, password=body.password, phone=body.phone,
                                  opd_code=body.opd_code, desks=list(body.desks), on_call=body.on_call,
+                                 room_number=body.room_number, duty_status=body.duty_status,
                                  scrypt_n=hub.settings.password_scrypt_n)
         return accounts.public_user(u)
 

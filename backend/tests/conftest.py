@@ -75,8 +75,8 @@ def frozen_clock():
 def make_client(tmp_path):
     clients = []
 
-    def _make(ai=None, **kw):
-        app = create_app(make_settings(tmp_path, **kw), ai=ai)
+    def _make(ai=None, sms=None, **kw):
+        app = create_app(make_settings(tmp_path, **kw), ai=ai, sms=sms)
         c = TestClient(app)
         c.__enter__()
         clients.append(c)
@@ -155,7 +155,8 @@ def walkin_token(client, transcript="bukhar hai", opd="MED", age=30, priority="N
 
 
 def web_book(client, phone, complaint, age=40, name="Web Patient", answers=None):
-    return client.post("/api/web/submit", json={"phone": phone, "patient_name": name,
+    otp = client.post("/api/web/otp/request", json={"phone": phone}).json()["demo_otp"]
+    return client.post("/api/web/submit", json={"phone": phone, "otp": otp, "patient_name": name,
                                                 "patient_age": age, "complaint": complaint,
                                                 "answers": answers or {}})
 
