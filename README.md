@@ -67,6 +67,18 @@ the first start. On startup, if no admin exists, `A0001` is created with it (lat
 | `APP_ENV`, `DEMO_MODE` | `production` = no demo logins / on-screen OTP |
 | `SESSION_HOURS_STAFF` (12), `SESSION_DAYS_CLIENT` (30) | Session lifetimes |
 
+**SMS OTP (TextBee).** Registration, password reset and `/web` booking verify the phone with a 4-digit OTP by SMS,
+and bookings / tokens / ambulance requests get an SMS confirmation. Where the key lives:
+
+| Where | What to set | What happens |
+|---|---|---|
+| Local / demo (`docker compose up`) | nothing | The OTP is shown on screen in a "demo simulation — no SMS sent" banner. No real SMS. |
+| Local with real SMS | `TEXTBEE_API_KEY` (+ optional `TEXTBEE_DEVICE_ID`) in your `.env` | Real SMS through your TextBee Android phone. |
+| Production (GitHub Actions deploy) | repository secrets `TEXTBEE_API_KEY` (+ optional `TEXTBEE_DEVICE_ID`) | Real SMS. **Required:** production never shows the OTP on screen, so without the key nobody can register, reset a password or book on `/web`. |
+
+The TextBee Android phone must stay on, online and with SMS credit. If an SMS fails, the patient sees a message and can
+retry; kiosk, phone (IVR), counter and emergency flows never wait for SMS.
+
 Sessions are opaque Bearer tokens (only their SHA-256 is stored; logout revokes; a password reset signs out the other
 sessions). Passwords use scrypt with a per-user salt. Login: 10 tries per 10 min per IP + ID, 5 wrong passwords
 lock the account for 15 minutes.
