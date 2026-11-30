@@ -1,43 +1,69 @@
-"""Doctor / door-attendant console (staff PIN)."""
+"""Doctor / door-attendant console (DOCTOR; a doctor works only their own department, ADMIN may open any)."""
 from __future__ import annotations
-
-import json
 
 from fastapi import APIRouter, Depends, Path, Request
 
-from .. import clock, flows
 from .. import flows
-from ..services import pharmacy
+from ..services import emergency, pharmacy
 from .. import state_machine as sm
 from ..models import PrescriptionBody, ReferBody, StatusBody
-from ..models import PrescriptionBody, ReferBody, StatusBody
-from .deps import get_hub, require_staff
+from ..state_machine import DomainError
+from .deps import check_doctor_opd, get_hub, require_roles
 
-router = APIRouter(prefix="/api/doctor", dependencies=[Depends(require_staff)])
+doctor_user = require_roles("DOCTOR")
+router = APIRouter(prefix="/api/doctor", dependencies=[Depends(doctor_user)])
 OPD = Path(..., pattern=r"^(MED|ORTHO|ENT|GYN|PAED)$")
 
 
+def own_opd(opd_code: str = OPD, user: dict = Depends(doctor_user)) -> str:
+    check_doctor_opd(user, opd_code)
+    return opd_code
+
+
+def own_token(request: Request, token_id: int, user: dict = Depends(doctor_user)) -> int:
+    with get_hub(request).db.read() as conn:
+        token = sm.get_token(conn, token_id)
+        check_doctor_opd(user, token["opd_code"])
+        if user["role"] == "DOCTOR" and token.get("doctor_user_id") not in (None, user["id"]):
+            raise DomainError("wrong_doctor", "This token is assigned to another doctor", 403)
+    return token_id
+
+
 @router.get("/{opd_code}/state")
-def state(request: Request, opd_code: str = OPD):
+def state(request: Request, opd_code: str = Depends(own_opd), user: dict = Depends(doctor_user)):
     hub = get_hub(request)
     with hub.tx() as conn:
-        return sm.doctor_state(conn, hub.settings, opd_code)
+        return sm.doctor_state(conn, hub.settings, opd_code, user["id"] if user["role"] == "DOCTOR" else None)
 
 
 @router.post("/{opd_code}/call-next")
-async def call_next(request: Request, opd_code: str = OPD):
-    return await flows.doctor_call_next(get_hub(request), opd_code)
+async def call_next(request: Request, opd_code: str = Depends(own_opd), user: dict = Depends(doctor_user)):
+    return await flows.doctor_call_next(get_hub(request), opd_code, user["id"] if user["role"] == "DOCTOR" else None)
 
 
 @router.post("/{opd_code}/status")
-async def status(body: StatusBody, request: Request, opd_code: str = OPD):
+async def status(body: StatusBody, request: Request, opd_code: str = Depends(own_opd), user: dict = Depends(doctor_user)):
     hub = get_hub(request)
     with hub.tx() as conn:
-        opd = sm.set_doctor_status(conn, opd_code, body.status)
+        if user["role"] == "DOCTOR":
+            conn.execute("UPDATE users SET duty_status=? WHERE id=?", (body.status, user["id"]))
+            opd = sm.get_opd(conn, opd_code)
+        else:
+            opd = sm.set_doctor_status(conn, opd_code, body.status)
     await hub.bus.publish("pipeline_step", "DOCTOR", "QUEUE", f"[/doctor] {opd_code} doctor status → {body.status}",
-                          payload={"opd_code": opd_code, "doctor_status": body.status})
-    await flows._queue_changed(hub, opd_code, "doctor_status", doctor_status=body.status)
-    return sm.opd_public(opd)
+                          payload={"opd_code": opd_code, "doctor_status": body.status, "doctor_id": user["id"]})
+    await flows._queue_changed(hub, opd_code, "doctor_status", doctor_status=body.status, doctor_id=user["id"])
+    public = sm.opd_public(opd)
+    if user["role"] == "DOCTOR":
+        public["doctor_status"] = body.status
+    return public
+
+
+@router.get("/me/emergencies")
+def my_emergencies(request: Request, user: dict = Depends(doctor_user)):
+    """Active ambulance cases this on-call doctor is assigned to (red banner + alert sound on /doctor)."""
+    with get_hub(request).db.read() as conn:
+        return {"cases": [emergency.doctor_view(c) for c in emergency.cases_for_doctor(conn, user["id"])]}
 
 
 def _tok(t: dict) -> dict:
@@ -46,22 +72,22 @@ def _tok(t: dict) -> dict:
 
 
 @router.post("/token/{token_id}/absent")
-async def absent(token_id: int, request: Request):
+async def absent(request: Request, token_id: int = Depends(own_token)):
     return _tok((await flows.doctor_token_action(get_hub(request), token_id, "absent"))["token"])
 
 
 @router.post("/token/{token_id}/recall")
-async def recall(token_id: int, request: Request):
+async def recall(request: Request, token_id: int = Depends(own_token)):
     return _tok((await flows.doctor_token_action(get_hub(request), token_id, "recall"))["token"])
 
 
 @router.post("/token/{token_id}/complete")
-async def complete(token_id: int, request: Request):
+async def complete(request: Request, token_id: int = Depends(own_token)):
     return _tok((await flows.doctor_token_action(get_hub(request), token_id, "complete"))["token"])
 
 
 @router.post("/token/{token_id}/refer")
-async def refer(token_id: int, body: ReferBody, request: Request):
+async def refer(body: ReferBody, request: Request, token_id: int = Depends(own_token)):
     out = await flows.doctor_token_action(get_hub(request), token_id, "refer", body)
     ref = out.get("referral")
     return {"token": _tok(out["token"]), "next_stops": out["next_stops"],
@@ -69,70 +95,13 @@ async def refer(token_id: int, body: ReferBody, request: Request):
 
 
 @router.put("/token/{token_id}/prescription")
-def save_prescription(token_id: int, body: PrescriptionBody, request: Request):
-    """Doctor writes / updates a prescription for a token. Creates the pharmacy order record (PENDING)
-    if one does not yet exist, or replaces the medicine list if status is still PENDING."""
-    hub = get_hub(request)
-    now = clock.ts()
-    with hub.db.tx() as conn:
-        # Verify the token exists and belongs to today (or at least is accessible).
-        token = conn.execute("SELECT id FROM tokens WHERE id=?", (token_id,)).fetchone()
-        if not token:
-            from fastapi import HTTPException
-            raise HTTPException(404, detail={"code": "invalid_token", "message": "Token not found"})
-        row = conn.execute("SELECT id, status FROM pharmacy_orders WHERE token_id=?", (token_id,)).fetchone()
-        if row and row["status"] != "PENDING":
-            from fastapi import HTTPException
-            raise HTTPException(409, detail={"code": "order_locked",
-                                             "message": "Prescription cannot be changed after dispensing begins"})
-        if row:
-            oid = row["id"]
-            conn.execute("DELETE FROM pharmacy_items WHERE order_id=?", (oid,))
-            conn.execute("UPDATE pharmacy_orders SET doctor_name=?, updated_at=? WHERE id=?",
-                         (body.doctor_name, now, oid))
-        else:
-            cur = conn.execute(
-                "INSERT INTO pharmacy_orders(token_id, doctor_name, created_at, updated_at) VALUES(?,?,?,?)",
-                (token_id, body.doctor_name, now, now))
-            oid = cur.lastrowid
-        conn.executemany(
-            "INSERT INTO pharmacy_items(order_id,medicine_name,dosage,frequency,duration,prescribed_quantity,doctor_notes)"
-            " VALUES(?,?,?,?,?,?,?)",
-            [(oid, x.medicine_name, x.dosage, x.frequency, x.duration, x.quantity, x.doctor_notes)
-             for x in body.items])
-        # Return a compact prescription summary for the doctor UI.
-        items = [dict(r) for r in conn.execute(
-            "SELECT * FROM pharmacy_items WHERE order_id=? ORDER BY id", (oid,)).fetchall()]
-        return {"token_id": token_id, "order_id": oid, "doctor_name": body.doctor_name,
-                "status": "PENDING", "items": items}
-
-
-@router.get("/token/{token_id}/prescription")
-def get_prescription(token_id: int, request: Request):
-    """Return the current prescription for a token (for the doctor to review before completing)."""
-    hub = get_hub(request)
-    with hub.db.read() as conn:
-        token = conn.execute("SELECT id FROM tokens WHERE id=?", (token_id,)).fetchone()
-        if not token:
-            from fastapi import HTTPException
-            raise HTTPException(404, detail={"code": "invalid_token", "message": "Token not found"})
-        row = conn.execute("SELECT * FROM pharmacy_orders WHERE token_id=?", (token_id,)).fetchone()
-        if not row:
-            return {"token_id": token_id, "order_id": None, "doctor_name": "", "status": "NONE", "items": []}
-        items = [dict(r) for r in conn.execute(
-            "SELECT * FROM pharmacy_items WHERE order_id=? ORDER BY id", (row["id"],)).fetchall()]
-        return {"token_id": token_id, "order_id": row["id"], "doctor_name": row["doctor_name"],
-                "status": row["status"], "items": items}
-
-
-@router.put("/token/{token_id}/prescription")
-def save_prescription(token_id: int, body: PrescriptionBody, request: Request):
+def save_prescription(body: PrescriptionBody, request: Request, token_id: int = Depends(own_token)):
     """Doctor writes / replaces the prescription; it reaches the pharmacy counter as a PENDING order."""
     with get_hub(request).db.tx() as conn:
         return pharmacy.save_prescription(conn, token_id, body.doctor_name, body.items)
 
 
 @router.get("/token/{token_id}/prescription")
-def get_prescription(token_id: int, request: Request):
+def get_prescription(request: Request, token_id: int = Depends(own_token)):
     with get_hub(request).db.read() as conn:
         return pharmacy.staff_view(pharmacy.order(conn, token_id))

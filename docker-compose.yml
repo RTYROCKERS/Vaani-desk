@@ -14,22 +14,22 @@ services:
       - path: .env
         required: false
     environment:
-      APP_ENV: ${APP_ENV:-development}          # development = open demo when STAFF_PIN is empty; production fails closed
+      APP_ENV: ${APP_ENV:-development}          # development seeds demo logins (A0001 … password demo1234); production never
       DEMO_MODE: ${DEMO_MODE:-true}
       AI_BASE_URL: ${AI_BASE_URL:-}             # empty => no AI box, deterministic fallbacks
       GROQ_API_KEY: ${GROQ_API_KEY:-}           # optional: Groq Whisper API for STT (AI box stays as fallback)
       GROQ_STT_MODEL: ${GROQ_STT_MODEL:-whisper-large-v3}
       GROQ_STT_LANGUAGE: ${GROQ_STT_LANGUAGE:-}
-      STAFF_PIN: ${STAFF_PIN:-}                 # empty => staff screens open (development only)
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}       # optional: Meta WhatsApp Cloud API token (OTP + booking QR & tracker link)
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_OTP_TEMPLATE: ${WHATSAPP_OTP_TEMPLATE:-}
+      WHATSAPP_BOOKING_TEMPLATE: ${WHATSAPP_BOOKING_TEMPLATE:-}
+      WHATSAPP_EMERGENCY_TEMPLATE: ${WHATSAPP_EMERGENCY_TEMPLATE:-}  # optional: ambulance status updates (else plain text)
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-}  # creates admin A0001 on first start if no admin exists
+      ADMIN_INITIAL_PHONE: ${ADMIN_INITIAL_PHONE:-}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:8080,http://127.0.0.1:8080}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8080}
       DEMO_OTP_VISIBLE: ${DEMO_OTP_VISIBLE:-true}
-      EMERGENCY_DISPATCH_PHONE: ${EMERGENCY_DISPATCH_PHONE:-108}
-      META_WHATSAPP_PHONE_NUMBER_ID: ${META_WHATSAPP_PHONE_NUMBER_ID:-}
-      META_WHATSAPP_ACCESS_TOKEN: ${META_WHATSAPP_ACCESS_TOKEN:-}
-      META_WHATSAPP_TEMPLATE: ${META_WHATSAPP_TEMPLATE:-emergency_dispatch_update}
-      META_WHATSAPP_LANGUAGE: ${META_WHATSAPP_LANGUAGE:-en}
-      META_WHATSAPP_API_VERSION: ${META_WHATSAPP_API_VERSION:-v27.0}
       DATA_DIR: /data
     volumes:
       - opd-data:/data

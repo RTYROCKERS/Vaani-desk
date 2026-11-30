@@ -1,80 +1,101 @@
-"""Patient emergency request and PIN-protected ambulance, room, doctor and case board APIs."""
+"""Emergency ambulance: public request + status page (no login, ever) and the emergency desk (STAFF with the
+EMERGENCY desk; ADMIN passes). Ported from f-santosh; WhatsApp goes through the shared hub.whatsapp client."""
 from __future__ import annotations
 
 import logging
 
-import httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Request
 
 from .. import clock
-from ..models import (EmergencyAddressUpdate, EmergencyAmbulanceCreate, EmergencyCaseCreate,
-                      EmergencyDoctorAssign, EmergencyDoctorCreate, EmergencyRoomAssign, EmergencyRoomCreate)
+from .. import state_machine as sm
+from ..models import (EmergencyAddressUpdate, EmergencyAmbulanceAssign, EmergencyAmbulanceCreate,
+                      EmergencyCaseCreate, EmergencyDoctorAssign, EmergencyRoomAssign, EmergencyRoomCreate,
+                      EmergencyTripUpdate)
 from ..services import emergency
-from .deps import get_hub, rate_limit, require_staff
+from ..services.whatsapp import WhatsAppError
+from .deps import get_hub, optional_user, rate_limit, require_desk
 
 log = logging.getLogger("opd.emergency")
-router = APIRouter(prefix="/api/emergency", dependencies=[Depends(require_staff)])
-patient_router = APIRouter(prefix="/api/emergency")
+router = APIRouter(prefix="/api/emergency", dependencies=[Depends(require_desk("EMERGENCY"))])
+public_router = APIRouter(prefix="/api/emergency")
+SLUG = Path(..., pattern=r"^[A-Za-z0-9_-]{8,32}$")
 
 
-async def _send_whatsapp(hub, case_id: int, attempt_id: str) -> None:
-    s = hub.settings
-    if not (s.meta_whatsapp_phone_number_id and s.meta_whatsapp_access_token):
-        return  # Keep the durable status QUEUED so staff can see that delivery is not configured.
+def status_url(hub, slug: str) -> str:
+    return f"{hub.settings.frontend_base_url.rstrip('/')}/emergency/case/{slug}"
+
+
+async def send_whatsapp(hub, case_id: int, attempt_id: str) -> None:
+    """Best effort. Without WhatsApp configured the status is NOT_CONFIGURED (shown on the desk), never an error.
+    Only the newest attempt may write its outcome (attempt id), so a slow old send cannot overwrite a newer one."""
     with hub.db.read() as conn:
-        case = conn.execute("""SELECT c.*,r.room_code,r.status AS room_status,d.name AS doctor_name,d.specialty AS doctor_specialty,
-            a.unit_code AS ambulance_code,a.status AS ambulance_status,a.eta AS ambulance_eta
-            FROM emergency_cases c LEFT JOIN emergency_rooms r ON r.id=c.room_id
-            LEFT JOIN emergency_doctors d ON d.id=c.doctor_id LEFT JOIN emergency_ambulances a ON a.id=c.ambulance_id
-            WHERE c.id=? AND c.status='ACTIVE' AND c.whatsapp_attempt_id=?""", (case_id, attempt_id)).fetchone()
-        if not case:
+        row = conn.execute("SELECT id FROM emergency_cases WHERE id=? AND status='ACTIVE' AND whatsapp_attempt_id=?",
+                           (case_id, attempt_id)).fetchone()
+        if not row:
             return
-        case = dict(case)
-    case["whatsapp_template"] = s.meta_whatsapp_template
-    case["whatsapp_language"] = s.meta_whatsapp_language
-    url = f"https://graph.facebook.com/{s.meta_whatsapp_api_version}/{s.meta_whatsapp_phone_number_id}/messages"
-    status, message_id, error = "FAILED", None, "WhatsApp delivery failed"
-    try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            response = await client.post(url, headers={"Authorization": f"Bearer {s.meta_whatsapp_access_token}"},
-                                         json=emergency.notification_payload(case))
-        payload = response.json()
-        if response.is_success and payload.get("messages"):
-            status, message_id, error = "SENT", payload["messages"][0].get("id"), None
-        else:
-            detail = (payload.get("error") or {}).get("message")
-            error = str(detail or f"WhatsApp provider returned HTTP {response.status_code}")[:240]
-    except (httpx.HTTPError, ValueError) as exc:
-        error = f"WhatsApp provider unavailable ({type(exc).__name__})"
+        case = emergency._case(conn, case_id)
+    status, message_id, error = "NOT_CONFIGURED", None, None
+    if hub.whatsapp.enabled:
+        try:
+            res = await hub.whatsapp.send_emergency_update(
+                case["phone"], lines=emergency.whatsapp_lines(case, status_url(hub, case["public_slug"])),
+                link=status_url(hub, case["public_slug"]), hospital_name=hub.settings.hospital_name_hi)
+            status, message_id = "SENT", ((res or {}).get("messages") or [{}])[0].get("id")
+        except WhatsAppError as exc:
+            status, error = "FAILED", str(exc)[:240]
+            log.warning("emergency_whatsapp_failed", extra={"case_ref": case["case_ref"],
+                                                            "phone": sm.mask_phone(case["phone"])})
     try:
         with hub.db.tx() as conn:
-            conn.execute("""UPDATE emergency_cases SET whatsapp_status=?,whatsapp_message_id=?,whatsapp_error=?,
+            conn.execute("""UPDATE emergency_cases SET whatsapp_status=?, whatsapp_message_id=?, whatsapp_error=?,
                 whatsapp_updated_at=? WHERE id=? AND whatsapp_attempt_id=? AND status='ACTIVE'""",
-                (status, message_id, error, clock.ts(), case_id, attempt_id))
-    except Exception:
+                         (status, message_id, error, clock.ts(), case_id, attempt_id))
+    except Exception:  # noqa: BLE001
         log.exception("emergency notification status update failed", extra={"case_id": case_id})
 
 
-async def _changed(hub, case_id: int, action: str) -> None:
-    await hub.bus.publish("emergency_case_update", "EMERGENCY", "ALERT", f"Emergency case {case_id}: {action}",
-                          severity="EMERGENCY", payload={"case_id": case_id, "action": action})
+async def changed(hub, case: dict, action: str) -> None:
+    """Desk + assigned doctor get the case id; the public page only hears that something changed."""
+    await hub.bus.publish("emergency_case_update", "EMERGENCY", "ALERT", f"Emergency {case['case_ref']}: {action}",
+                          severity="EMERGENCY", payload={"case_id": case["id"], "action": action,
+                                                         "doctor_user_id": case.get("doctor_user_id")})
+    await hub.bus.publish("emergency_status", "EMERGENCY", "ALERT", "emergency status changed", persist=False)
 
 
-@patient_router.post("/cases", dependencies=[Depends(rate_limit("emergency-create", 8, 600))])
-async def create_case(body: EmergencyCaseCreate, request: Request):
+# --------------------------------------------------------------------------- public (never behind a login)
+
+
+@public_router.post("/cases", dependencies=[Depends(rate_limit("emergency-create", 8, 600))])
+async def create_case(body: EmergencyCaseCreate, request: Request, tasks: BackgroundTasks,
+                      user: dict | None = Depends(optional_user)):
     hub = get_hub(request)
     with hub.tx() as conn:
         case = emergency.create_case(conn, name=body.patient_name or "", phone=body.phone or "",
-                                     address=body.pickup_address, token_slug=body.token_slug)
-    await _changed(hub, case["id"], "new emergency case initiated")
-    return {"id": case["id"], "case_ref": case["case_ref"], "status": case["status"],
-            "created_at": case["created_at"], "dispatch_phone": hub.settings.emergency_dispatch_phone}
+                                     address=body.pickup_address, token_slug=body.token_slug, user=user)
+        attempt = emergency.queue_message(conn, case["id"])
+    tasks.add_task(send_whatsapp, hub, case["id"], attempt)
+    await changed(hub, case, "new ambulance request")
+    return {"case_ref": case["case_ref"], "slug": case["public_slug"], "status": case["status"],
+            "status_url": status_url(hub, case["public_slug"]), "dispatch_phone": "108"}
+
+
+@public_router.get("/case/{slug}", dependencies=[Depends(rate_limit("emergency-status", 120, 60))])
+def public_case(request: Request, slug: str = SLUG):
+    with get_hub(request).db.read() as conn:
+        return emergency.public_view(emergency.get_by_slug(conn, slug))
+
+
+# --------------------------------------------------------------------------- emergency desk
+
+
+def _card(case: dict) -> dict:
+    return emergency.staff_view(case)
 
 
 @router.get("/cases")
 def active_cases(request: Request):
     with get_hub(request).db.read() as conn:
-        return {"cases": emergency.list_active(conn)}
+        return {"cases": [_card(c) for c in emergency.list_active(conn)]}
 
 
 @router.get("/resources")
@@ -85,102 +106,81 @@ def list_resources(request: Request):
 
 @router.post("/resources/ambulances")
 def add_ambulance(body: EmergencyAmbulanceCreate, request: Request):
-    hub = get_hub(request)
-    try:
-        with hub.db.tx() as conn:
-            cur = conn.execute("INSERT INTO emergency_ambulances(unit_code,eta,status,updated_at) VALUES(?,?,'AVAILABLE',?)",
-                               (body.unit_code.strip(), body.eta.strip(), clock.ts()))
-            result = dict(conn.execute("SELECT * FROM emergency_ambulances WHERE id=?", (cur.lastrowid,)).fetchone())
-    except Exception as exc:
-        if "UNIQUE" in str(exc):
-            raise HTTPException(409, detail={"code": "duplicate_ambulance", "message": "That ambulance unit already exists"}) from exc
-        raise
-    return result
+    with get_hub(request).tx() as conn:
+        return emergency.add_ambulance(conn, body.unit_code)
 
 
 @router.post("/resources/rooms")
 def add_room(body: EmergencyRoomCreate, request: Request):
-    hub = get_hub(request)
-    try:
-        with hub.db.tx() as conn:
-            cur = conn.execute("INSERT INTO emergency_rooms(room_code,room_type,status,updated_at) VALUES(?,?,'AVAILABLE',?)",
-                               (body.room_code.strip(), body.room_type, clock.ts()))
-            return dict(conn.execute("SELECT * FROM emergency_rooms WHERE id=?", (cur.lastrowid,)).fetchone())
-    except Exception as exc:
-        if "UNIQUE" in str(exc):
-            raise HTTPException(409, detail={"code": "duplicate_room", "message": "That room already exists"}) from exc
-        raise
+    with get_hub(request).tx() as conn:
+        return emergency.add_room(conn, body.room_code, body.room_type)
 
 
-@router.post("/resources/doctors")
-def add_doctor(body: EmergencyDoctorCreate, request: Request):
+async def _act(request: Request, tasks: BackgroundTasks, action: str, fn, *args):
     hub = get_hub(request)
-    phone = ""
-    if body.phone:
-        from .. import state_machine as sm
-        phone = sm.normalize_phone(body.phone) or ""
-    with hub.db.tx() as conn:
-        cur = conn.execute("INSERT INTO emergency_doctors(name,specialty,phone,status,updated_at) VALUES(?,?,?,'AVAILABLE',?)",
-                           (body.name.strip(), body.specialty.strip(), phone, clock.ts()))
-        return dict(conn.execute("SELECT * FROM emergency_doctors WHERE id=?", (cur.lastrowid,)).fetchone())
+    with hub.tx() as conn:
+        case, attempt = fn(conn, *args)
+    tasks.add_task(send_whatsapp, hub, case["id"], attempt)
+    await changed(hub, case, action)
+    return _card(case)
+
+
+@router.post("/cases/{case_id}/ack")
+async def acknowledge(case_id: int, request: Request):
+    hub = get_hub(request)
+    with hub.tx() as conn:
+        case = emergency.acknowledge(conn, case_id)
+    await changed(hub, case, "acknowledged by the desk")
+    return _card(case)
 
 
 @router.put("/cases/{case_id}/address")
 async def update_address(case_id: int, body: EmergencyAddressUpdate, request: Request, tasks: BackgroundTasks):
-    hub = get_hub(request)
-    with hub.db.tx() as conn:
-        case, attempt = emergency.update_address(conn, case_id, body.pickup_address)
-    tasks.add_task(_send_whatsapp, hub, case_id, attempt)
-    await _changed(hub, case_id, "pickup address updated")
-    return case
+    return await _act(request, tasks, "pickup address updated", emergency.update_address, case_id, body.pickup_address)
 
 
 @router.post("/cases/{case_id}/ambulance")
-async def assign_ambulance(case_id: int, request: Request, tasks: BackgroundTasks):
-    hub = get_hub(request)
-    with hub.db.tx() as conn:
-        case, attempt = emergency.assign_first_ambulance(conn, case_id)
-    tasks.add_task(_send_whatsapp, hub, case_id, attempt)
-    await _changed(hub, case_id, "ambulance dispatched")
-    return case
+async def assign_ambulance(case_id: int, request: Request, tasks: BackgroundTasks,
+                           body: EmergencyAmbulanceAssign | None = None):
+    body = body or EmergencyAmbulanceAssign()
+    return await _act(request, tasks, "ambulance dispatched", emergency.assign_ambulance, case_id,
+                      body.ambulance_id, body.eta_minutes)
+
+
+@router.put("/cases/{case_id}/trip")
+async def update_trip(case_id: int, body: EmergencyTripUpdate, request: Request, tasks: BackgroundTasks):
+    label = (body.trip_status or "eta").replace("_", " ").lower()
+    return await _act(request, tasks, f"ambulance {label}", emergency.set_trip, case_id, body.trip_status,
+                      body.eta_minutes)
 
 
 @router.put("/cases/{case_id}/room")
-async def assign_room(case_id: int, body: EmergencyRoomAssign, request: Request, tasks: BackgroundTasks):
-    hub = get_hub(request)
-    with hub.db.tx() as conn:
-        case, attempt = emergency.assign_room(conn, case_id, body.room_id, body.status)
-    tasks.add_task(_send_whatsapp, hub, case_id, attempt)
-    await _changed(hub, case_id, "room assignment updated")
-    return case
+async def assign_room(case_id: int, request: Request, tasks: BackgroundTasks, body: EmergencyRoomAssign | None = None):
+    body = body or EmergencyRoomAssign()
+    return await _act(request, tasks, "room reserved", emergency.assign_room, case_id, body.room_id, body.status)
 
 
 @router.put("/cases/{case_id}/doctor")
-async def assign_doctor(case_id: int, body: EmergencyDoctorAssign, request: Request, tasks: BackgroundTasks):
-    hub = get_hub(request)
-    with hub.db.tx() as conn:
-        case, attempt = emergency.assign_doctor(conn, case_id, body.doctor_id)
-    tasks.add_task(_send_whatsapp, hub, case_id, attempt)
-    await _changed(hub, case_id, "on-call doctor assigned")
-    return case
+async def assign_doctor(case_id: int, request: Request, tasks: BackgroundTasks,
+                        body: EmergencyDoctorAssign | None = None):
+    body = body or EmergencyDoctorAssign()
+    return await _act(request, tasks, "on-call doctor assigned", emergency.assign_doctor, case_id, body.doctor_user_id)
 
 
 @router.post("/cases/{case_id}/whatsapp/retry")
 async def retry_whatsapp(case_id: int, request: Request, tasks: BackgroundTasks):
     hub = get_hub(request)
-    with hub.db.tx() as conn:
+    with hub.tx() as conn:
         emergency._active_case(conn, case_id)
-        attempt = emergency._queue_message(conn, case_id, clock.ts())
-    tasks.add_task(_send_whatsapp, hub, case_id, attempt)
-    await _changed(hub, case_id, "WhatsApp notification queued for retry")
-    return {"id": case_id, "whatsapp_status": "QUEUED",
-            "configured": bool(hub.settings.meta_whatsapp_phone_number_id and hub.settings.meta_whatsapp_access_token)}
+        attempt = emergency.queue_message(conn, case_id)
+    tasks.add_task(send_whatsapp, hub, case_id, attempt)
+    return {"id": case_id, "whatsapp_status": "QUEUED", "configured": hub.whatsapp.enabled}
 
 
 @router.post("/cases/{case_id}/resolve")
 async def resolve_case(case_id: int, request: Request):
     hub = get_hub(request)
-    with hub.db.tx() as conn:
+    with hub.tx() as conn:
         case = emergency.resolve_case(conn, case_id)
-    await _changed(hub, case_id, "resolved and resources released")
-    return case
+    await changed(hub, case, "resolved, resources released")
+    return _card(case)

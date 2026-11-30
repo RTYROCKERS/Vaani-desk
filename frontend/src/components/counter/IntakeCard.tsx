@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { OPD_COLORS, PRIO_OPTIONS, SRC_LABELS } from "../../constants/opd";
 import type { CounterIntakeItem, FamilyMember, OpdInfo } from "../../types/api";
 import { fmtTime } from "../../utils/format";
@@ -7,6 +7,7 @@ import { Button } from "../common/Button";
 import { SvgIcon } from "../common/SvgIcon";
 import { StaffAudioPlayer } from "./StaffAudioPlayer";
 
+import { useT } from "../../i18n";
 export interface IntakeDraftEdit {
   opd: string;
   prio: boolean;
@@ -21,6 +22,10 @@ interface IntakeCardProps {
   linkedMember: FamilyMember | null;
   onConfirm: (item: CounterIntakeItem, edit: IntakeDraftEdit) => Promise<void>;
   onDiscard: (item: CounterIntakeItem) => Promise<void>;
+  /** the card voice commands act on */
+  selected?: boolean;
+  /** voice: "priority senior" / "confirm" for the selected card (seq changes per command) */
+  command?: { seq: number; id: number; kind: "priority" | "confirm"; reason?: string } | null;
 }
 
 export function IntakeCard({
@@ -29,7 +34,10 @@ export function IntakeCard({
   linkedMember,
   onConfirm,
   onDiscard,
+  selected = false,
+  command = null,
 }: IntakeCardProps) {
+  const t = useT();
   const [edit, setEdit] = useState<IntakeDraftEdit>(() => ({
     opd: item.suggested_opd || "MED",
     prio: Boolean(item.priority_suggestion),
@@ -54,13 +62,24 @@ export function IntakeCard({
     }
   };
 
+  const cmdSeq = command?.seq;
+  const seen = useRef(command?.seq ?? 0); // never replay a command issued before this card mounted
+  useEffect(() => {
+    if (!command || command.id !== item.id || command.seq <= seen.current) return;
+    seen.current = command.seq;
+    if (command.kind === "priority" && command.reason) setEdit((e) => ({ ...e, prio: true, reason: command.reason as string }));
+    if (command.kind === "confirm") void handleConfirmClick();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cmdSeq]);
+
   return (
     <article
       data-testid={`card-${item.ref_code}`}
-      className={`flex flex-col gap-4 rounded-xl border p-5 transition ${
+      data-selected={selected ? "1" : "0"}
+      className={`flex flex-col gap-4 rounded-xl border p-5 transition ${selected ? "ring-2 ring-(--c-4ca3a8)/60 " : ""}${
         flagged
-          ? "border-[#d8a648]/35 bg-[#1b1914]"
-          : "border-white/[0.08] bg-[#161b22]"
+          ? "border-(--c-d8a648)/35 bg-(--c-1b1914)"
+          : "border-(--c-ov)/[0.08] bg-(--c-161b22)"
       }`}
     >
       {/* 1. Compact Header Strip */}
@@ -71,23 +90,23 @@ export function IntakeCard({
             style={{ backgroundColor: flagged ? "#d8a648" : opdColor }}
             aria-hidden="true"
           />
-          <span className="font-mono text-[17px] font-bold tracking-tight text-[#e6edf3] tabular-nums">
+          <span className="font-mono text-[17px] font-bold tracking-tight text-(--c-e6edf3) tabular-nums">
             {item.ref_code}
           </span>
         </span>
 
-        <span className="font-mono text-[11px] uppercase tracking-[0.07em] text-[#656d76]">
-          {SRC_LABELS[item.source] || item.source}
+        <span className="font-mono text-[11px] uppercase tracking-[0.07em] text-(--c-656d76)">
+          {t(SRC_LABELS[item.source] || item.source)}
         </span>
 
         {item.duplicate_warning && (
           <Badge tone="bad" data-testid="dup-badge">
-            Possible duplicate today
+            {t("Possible duplicate today")}
           </Badge>
         )}
         {item.needs_review && (
           <Badge tone="warn">
-            Needs review
+            {t("Needs review")}
             {item.stt_confidence !== null ? ` · STT ${Math.round(item.stt_confidence * 100)}%` : ""}
           </Badge>
         )}
@@ -98,19 +117,19 @@ export function IntakeCard({
         {item.status === "ESCALATED" && item.phone && (
           <a
             href={`tel:${item.phone}`}
-            className="font-mono text-[12.5px] font-medium text-[#5bb3b8] no-underline hover:underline"
+            className="font-mono text-[12.5px] font-medium text-(--c-5bb3b8) no-underline hover:underline"
           >
             Call {item.phone}
           </a>
         )}
         {isPre && item.checkin_cutoff_at && (
-          <span className="font-mono text-[12px] text-[#8b949e] tabular-nums">
+          <span className="font-mono text-[12px] text-(--c-8b949e) tabular-nums">
             Lapses {fmtTime(item.checkin_cutoff_at).slice(0, 5)}
           </span>
         )}
 
         <span className="flex-1" />
-        <span className="font-mono text-[12px] text-[#656d76] tabular-nums">
+        <span className="font-mono text-[12px] text-(--c-656d76) tabular-nums">
           {fmtTime(item.created_at)}
         </span>
       </header>
@@ -119,11 +138,11 @@ export function IntakeCard({
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.2fr_1fr]">
         {/* Left: Patient's words + intake answers */}
         <div className="flex flex-col gap-3">
-          <div className="border-l-2 border-[#4ca3a8] pl-3.5">
-            <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[#656d76]">
-              Patient said
+          <div className="border-l-2 border-(--c-4ca3a8) pl-3.5">
+            <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-(--c-656d76)">
+              {t("Patient said")}
             </div>
-            <p className="text-[15px] font-medium leading-[1.65] text-[#e6edf3]">
+            <p className="text-[15px] font-medium leading-[1.65] text-(--c-e6edf3)">
               {item.raw_transcript ? `“${item.raw_transcript}”` : "(No voice/text captured)"}
             </p>
           </div>
@@ -131,33 +150,33 @@ export function IntakeCard({
           {Array.isArray(item.answers_items) && item.answers_items.length > 0 ? (
             <div className="flex flex-wrap gap-x-4 gap-y-1.5 pl-3.5 text-[12.5px]">
               {item.answers_items.map((a) => (
-                <span key={`${a.label}-${a.value}`} className="text-[#8b949e]">
-                  <span className="text-[#656d76]">{a.label}:</span>{" "}
-                  <strong className="font-medium text-[#c9d1d9]">{a.value}</strong>
+                <span key={`${t(a.label)}-${a.value}`} className="text-(--c-8b949e)">
+                  <span className="text-(--c-656d76)">{t(a.label)}:</span>{" "}
+                  <strong className="font-medium text-(--c-c9d1d9)">{a.value}</strong>
                 </span>
               ))}
             </div>
           ) : (
             item.answers_text && (
-              <div className="pl-3.5 text-[12.5px] text-[#8b949e]">Answers: {item.answers_text}</div>
+              <div className="pl-3.5 text-[12.5px] text-(--c-8b949e)">Answers: {item.answers_text}</div>
             )
           )}
         </div>
 
         {/* Right: Structured summary + audio */}
-        <div className="flex flex-col gap-2.5 rounded-xl bg-[#12171e] p-3.5">
+        <div className="flex flex-col gap-2.5 rounded-xl bg-(--c-12171e) p-3.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[#656d76]">
-              Structured summary
+            <span className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-(--c-656d76)">
+              {t("Structured summary")}
             </span>
-            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[#8b949e]">
+            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-(--c-8b949e)">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   item.llm_status === "READY"
-                    ? "bg-[#46b980]"
+                    ? "bg-(--c-46b980)"
                     : item.llm_status === "PENDING"
-                      ? "bg-[#656d76]"
-                      : "bg-[#d8a648]"
+                      ? "bg-(--c-656d76)"
+                      : "bg-(--c-d8a648)"
                 }`}
               />
               {item.llm_status === "READY"
@@ -168,7 +187,7 @@ export function IntakeCard({
             </span>
           </div>
 
-          <p className="text-[13.5px] leading-relaxed text-[#c9d1d9]">
+          <p className="text-[13.5px] leading-relaxed text-(--c-c9d1d9)">
             {item.brief.summary || item.brief.line3_brief}
           </p>
 
@@ -189,13 +208,13 @@ export function IntakeCard({
       </div>
 
       {/* 3. Verification Row (Proportional inputs; Priority reason shown ONLY when Priority is checked!) */}
-      <div className="grid grid-cols-1 items-end gap-3 border-t border-white/[0.07] pt-4 sm:grid-cols-[1fr_88px_1.35fr] xl:grid-cols-[1.1fr_84px_1.35fr_auto]">
+      <div className="grid grid-cols-1 items-end gap-3 border-t border-(--c-ov)/[0.07] pt-4 sm:grid-cols-[1fr_88px_1.35fr] xl:grid-cols-[1.1fr_84px_1.35fr_auto]">
         <div>
-          <label className="mb-1 block text-[11.5px] font-medium text-[#8b949e]">Name</label>
+          <label className="mb-1 block text-[11.5px] font-medium text-(--c-8b949e)">{t("Name")}</label>
           <input
             type="text"
-            aria-label="Name"
-            placeholder="Patient name"
+            aria-label={t("Name")}
+            placeholder={t("Patient name")}
             maxLength={80}
             value={edit.name}
             onChange={(e) => setEdit((prev) => ({ ...prev, name: e.target.value }))}
@@ -204,11 +223,11 @@ export function IntakeCard({
         </div>
 
         <div>
-          <label className="mb-1 block text-[11.5px] font-medium text-[#8b949e]">Age</label>
+          <label className="mb-1 block text-[11.5px] font-medium text-(--c-8b949e)">{t("Age")}</label>
           <input
             type="number"
-            aria-label="Age"
-            placeholder="Age"
+            aria-label={t("Age")}
+            placeholder={t("Age")}
             min={0}
             max={120}
             value={edit.age}
@@ -219,13 +238,13 @@ export function IntakeCard({
 
         <div>
           <div className="mb-1 flex items-center justify-between gap-2">
-            <label className="text-[11.5px] font-medium text-[#8b949e]">OPD</label>
+            <label className="text-[11.5px] font-medium text-(--c-8b949e)">{t("OPD")}</label>
             {isOverridden && (
-              <span className="text-[11px] font-medium text-[#e5bc69]">Override</span>
+              <span className="text-[11px] font-medium text-(--c-e5bc69)">{t("Override")}</span>
             )}
           </div>
           <select
-            aria-label="OPD"
+            aria-label={t("OPD")}
             data-testid={`opd-${item.ref_code}`}
             value={edit.opd}
             onChange={(e) => setEdit((prev) => ({ ...prev, opd: e.target.value }))}
@@ -245,8 +264,8 @@ export function IntakeCard({
           <label
             className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border px-3 text-[13px] font-medium transition ${
               edit.prio
-                ? "border-[#d8a648]/40 bg-[#d8a648]/12 text-[#e5bc69]"
-                : "border-white/[0.08] bg-[#12171e] text-[#8b949e] hover:border-white/[0.16] hover:text-[#e6edf3]"
+                ? "border-(--c-d8a648)/40 bg-(--c-d8a648)/12 text-(--c-e5bc69)"
+                : "border-(--c-ov)/[0.08] bg-(--c-12171e) text-(--c-8b949e) hover:border-(--c-ov)/[0.16] hover:text-(--c-e6edf3)"
             }`}
           >
             <input
@@ -254,14 +273,14 @@ export function IntakeCard({
               data-testid={`prio-${item.ref_code}`}
               checked={edit.prio}
               onChange={(e) => setEdit((prev) => ({ ...prev, prio: e.target.checked }))}
-              className="h-4 w-4 cursor-pointer accent-[#d8a648]"
+              className="h-4 w-4 cursor-pointer accent-(--c-d8a648)"
             />
-            <span>Priority</span>
+            <span>{t("Priority")}</span>
           </label>
 
           {edit.prio && (
             <select
-              aria-label="Priority reason"
+              aria-label={t("Priority reason")}
               value={edit.reason}
               onChange={(e) => setEdit((prev) => ({ ...prev, reason: e.target.value }))}
               className="vaani-input !h-9 !w-auto min-w-[130px]"
@@ -292,7 +311,7 @@ export function IntakeCard({
           </Button>
 
           {linkedMember && (
-            <span className="text-[12.5px] text-[#5bb3b8]">
+            <span className="text-[12.5px] text-(--c-5bb3b8)">
               {willAutoLink
                 ? `Will auto-link: ${linkedMember.name}`
                 : `Linked ready: ${linkedMember.name} (prompt on confirm)`}

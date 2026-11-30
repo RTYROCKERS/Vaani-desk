@@ -24,7 +24,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     const id = nextId++;
     setToasts((prev) => [...prev, { id, message, kind }]);
     window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
+      setToasts((prev) => prev.filter((tm) => tm.id !== id));
     }, kind === "bad" ? 7000 : 4000);
   }, []);
 
@@ -37,18 +37,18 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         aria-live="polite"
         className="fixed right-4 bottom-4 z-[60] flex max-w-[min(420px,calc(100vw-32px))] flex-col gap-2"
       >
-        {toasts.map((t) => (
+        {toasts.map((tm) => (
           <div
-            key={t.id}
+            key={tm.id}
             className={`rounded-[10px] border border-l-[3px] px-[15px] py-[11px] text-[0.9rem] font-semibold shadow-[0_16px_44px_rgba(0,0,0,0.48)] ${
-              t.kind === "bad"
-                ? "border-[rgba(229,100,100,0.34)] border-l-[#e56464] bg-[#3b1c1e] text-[#ffd4d4]"
-                : t.kind === "ok"
-                  ? "border-[rgba(90,196,141,0.28)] border-l-[#5ac48d] bg-[#1b3127] text-[#ccf2dd]"
-                  : "border-[#444f60] border-l-[#4ca3a8] bg-[#2b3340] text-[#edf1f6]"
+              tm.kind === "bad"
+                ? "border-[rgba(229,100,100,0.34)] border-l-(--c-e56464) bg-(--c-3b1c1e) text-(--c-ffd4d4)"
+                : tm.kind === "ok"
+                  ? "border-[rgba(90,196,141,0.28)] border-l-(--c-5ac48d) bg-(--c-1b3127) text-(--c-ccf2dd)"
+                  : "border-(--c-444f60) border-l-(--c-4ca3a8) bg-(--c-2b3340) text-(--c-edf1f6)"
             }`}
           >
-            {t.message}
+            {tm.message}
           </div>
         ))}
       </div>

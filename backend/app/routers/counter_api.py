@@ -1,4 +1,4 @@
-"""Registration counter (staff PIN). The ONLY place phone-number family lookup is allowed."""
+"""Registration counter (STAFF with the COUNTER desk). The ONLY place phone-number family lookup is allowed."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -8,9 +8,9 @@ from .. import flows
 from .. import state_machine as sm
 from ..models import BackfillBody, ConfirmBody, NoteBody
 from ..state_machine import DomainError
-from .deps import get_hub, require_staff
+from .deps import get_hub, require_desk
 
-router = APIRouter(prefix="/api/counter", dependencies=[Depends(require_staff)])
+router = APIRouter(prefix="/api/counter", dependencies=[Depends(require_desk("COUNTER"))])
 
 _MEDIA = {"wav": "audio/wav", "webm": "audio/webm", "ogg": "audio/ogg", "mp3": "audio/mpeg", "m4a": "audio/mp4"}
 
@@ -20,6 +20,12 @@ def queue(request: Request):
     hub = get_hub(request)
     with hub.tx() as conn:
         return sm.counter_queue(conn, hub.settings)
+
+
+@router.get("/cabin-queues")
+def cabin_queues(request: Request):
+    with get_hub(request).db.read() as conn:
+        return sm.cabin_queues(conn)
 
 
 @router.get("/lookup")
@@ -78,6 +84,7 @@ async def backfill(body: BackfillBody, request: Request):
     await flows._queue_changed(hub, tok["opd_code"], "backfill", token_id=tok["id"])
     return {"emergency": False, "intake_id": intake["id"], "ref_code": intake["ref_code"], "token_id": tok["id"],
             "token_number": tok["token_number"], "opd_code": tok["opd_code"], "track_slug": tok["track_slug"],
+            "doctor_id": tok["doctor_user_id"], "doctor_name": tok["doctor_name"], "room_number": tok["room_number"],
             "track_url": flows.track_url(hub, tok["track_slug"])}
 
 

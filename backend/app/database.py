@@ -81,7 +81,8 @@ CREATE TABLE IF NOT EXISTS intakes (
     service_date        TEXT NOT NULL,
     created_at          TEXT NOT NULL,
     confirmed_at        TEXT,
-    checkin_cutoff_at   TEXT
+    checkin_cutoff_at   TEXT,
+    user_id             INTEGER              -- CLIENT account that booked it (household), if logged in
 );
 CREATE INDEX IF NOT EXISTS idx_intakes_status ON intakes(status);
 CREATE INDEX IF NOT EXISTS idx_intakes_phone_day ON intakes(phone, service_date);
@@ -102,6 +103,8 @@ CREATE TABLE IF NOT EXISTS tokens (
     referral_depth      INTEGER NOT NULL DEFAULT 0,
     parent_token_id     INTEGER REFERENCES tokens(id),
     referral_note       TEXT,
+    doctor_user_id     INTEGER REFERENCES users(id),
+    doctor_name        TEXT,
     next_stop_markers   TEXT NOT NULL DEFAULT '[]',
     is_next_day_priority INTEGER NOT NULL DEFAULT 0,
     service_date        TEXT NOT NULL,
@@ -150,11 +153,11 @@ CREATE TABLE IF NOT EXISTS pharmacy_items (
 );
 CREATE INDEX IF NOT EXISTS idx_pharmacy_items_order ON pharmacy_items(order_id);
 
+-- ------------------------------------------------------------------ emergency ambulance (ported from f-santosh)
 CREATE TABLE IF NOT EXISTS emergency_ambulances (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     unit_code TEXT NOT NULL UNIQUE,
     status TEXT NOT NULL DEFAULT 'AVAILABLE',
-    eta TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS emergency_rooms (
@@ -164,26 +167,25 @@ CREATE TABLE IF NOT EXISTS emergency_rooms (
     status TEXT NOT NULL DEFAULT 'AVAILABLE',
     updated_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS emergency_doctors (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    specialty TEXT NOT NULL,
-    phone TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'AVAILABLE',
-    updated_at TEXT NOT NULL
-);
+-- on-call doctors are users (role DOCTOR, on_call=1); their AVAILABLE/ASSIGNED state is users.emergency_status
 CREATE TABLE IF NOT EXISTS emergency_cases (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     case_ref TEXT NOT NULL UNIQUE,
+    public_slug TEXT NOT NULL UNIQUE,
     token_id INTEGER REFERENCES tokens(id) ON DELETE SET NULL,
     intake_id INTEGER REFERENCES intakes(id) ON DELETE SET NULL,
+    user_id INTEGER,
     patient_name TEXT NOT NULL,
     phone TEXT NOT NULL,
     pickup_address TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'ACTIVE',
+    acknowledged_at TEXT,
     ambulance_id INTEGER REFERENCES emergency_ambulances(id) ON DELETE SET NULL,
+    trip_status TEXT,
+    eta_minutes INTEGER,
+    trip_updated_at TEXT,
     room_id INTEGER REFERENCES emergency_rooms(id) ON DELETE SET NULL,
-    doctor_id INTEGER REFERENCES emergency_doctors(id) ON DELETE SET NULL,
+    doctor_user_id INTEGER,
     whatsapp_status TEXT NOT NULL DEFAULT 'QUEUED',
     whatsapp_message_id TEXT,
     whatsapp_error TEXT,
@@ -196,7 +198,6 @@ CREATE TABLE IF NOT EXISTS emergency_cases (
 CREATE INDEX IF NOT EXISTS idx_emergency_cases_status ON emergency_cases(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_emergency_ambulances_status ON emergency_ambulances(status, id);
 CREATE INDEX IF NOT EXISTS idx_emergency_rooms_status ON emergency_rooms(status, id);
-CREATE INDEX IF NOT EXISTS idx_emergency_doctors_status ON emergency_doctors(status, id);
 
 CREATE TABLE IF NOT EXISTS web_otps (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -232,6 +233,51 @@ CREATE TABLE IF NOT EXISTS system_events (
     created_at          TEXT NOT NULL
 );
 
+-- ------------------------------------------------------------------ accounts
+CREATE TABLE IF NOT EXISTS users (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_code           TEXT NOT NULL UNIQUE,
+    role                TEXT NOT NULL CHECK (role IN ('CLIENT','DOCTOR','STAFF','ADMIN')),
+    name                TEXT NOT NULL,
+    phone               TEXT,
+    password_hash       TEXT NOT NULL,
+    opd_code            TEXT REFERENCES opd_config(code),
+    desks               TEXT NOT NULL DEFAULT '[]',
+    on_call             INTEGER NOT NULL DEFAULT 0,
+    room_number         TEXT,
+    duty_status         TEXT NOT NULL DEFAULT 'IN_OPD',
+    last_assigned_at    TEXT,
+    emergency_status    TEXT NOT NULL DEFAULT 'AVAILABLE',
+    active              INTEGER NOT NULL DEFAULT 1,
+    failed_logins       INTEGER NOT NULL DEFAULT 0,
+    locked_until        TEXT,
+    created_at          TEXT NOT NULL,
+    last_login_at       TEXT
+);
+-- one CLIENT account per phone (= one household); staff may share a phone with their own patient account
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_client_phone ON users(phone) WHERE role = 'CLIENT';
+CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone);
+
+CREATE TABLE IF NOT EXISTS user_family (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id             INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name                TEXT NOT NULL,
+    age                 INTEGER,
+    gender              TEXT,
+    created_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_family_user ON user_family(user_id);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash          TEXT NOT NULL UNIQUE,
+    user_id             INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at          TEXT NOT NULL,
+    expires_at          TEXT NOT NULL,
+    revoked             INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
 CREATE TABLE IF NOT EXISTS meta (
     key                 TEXT PRIMARY KEY,
     value               TEXT NOT NULL
@@ -248,9 +294,18 @@ OPD_SEED = [
 ]
 OPD_CODES = tuple(o[0] for o in OPD_SEED)
 
-ALL_TABLES = ("system_events", "audio_clips", "web_otps", "emergency_cases", "emergency_doctors",
-              "emergency_rooms", "emergency_ambulances", "pharmacy_items", "pharmacy_orders", "tokens",
-              "intakes", "patients", "opd_config", "meta")
+# Accounts survive a demo reset (otherwise the admin pressing "reset" would be signed out and lose staff logins).
+ACCOUNT_TABLES = ("sessions", "user_family", "users")
+ALL_TABLES = ("system_events", "audio_clips", "web_otps", "emergency_cases", "emergency_rooms",
+              "emergency_ambulances", "pharmacy_items", "pharmacy_orders", "tokens", "intakes",
+              "patients", *ACCOUNT_TABLES, "opd_config", "meta")
+
+# Columns added after the first release: CREATE TABLE IF NOT EXISTS does not add them to an existing database.
+COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
+    "intakes": {"user_id": "INTEGER"},
+    "users": {"room_number": "TEXT", "duty_status": "TEXT NOT NULL DEFAULT 'IN_OPD'", "last_assigned_at": "TEXT"},
+    "tokens": {"doctor_user_id": "INTEGER REFERENCES users(id)", "doctor_name": "TEXT"},
+}
 
 
 class Database:
@@ -296,26 +351,57 @@ class Database:
             conn = self.connect()
             try:
                 conn.executescript(SCHEMA)
+                migrate_columns(conn)
                 seed_opds(conn)
             finally:
                 conn.close()
 
-    def reset(self) -> None:
+    def reset(self, keep_accounts: bool = True) -> None:
         with self.write_lock:
             conn = self.connect()
             try:
                 conn.execute("PRAGMA foreign_keys = OFF;")
                 for t in ALL_TABLES:
+                    if keep_accounts and t in (*ACCOUNT_TABLES, "opd_config"):
+                        continue
                     conn.execute(f"DROP TABLE IF EXISTS {t}")
+                if keep_accounts:  # OPD rows are re-seeded fresh, but users.opd_code points at them
+                    conn.execute("DELETE FROM opd_config")
                 conn.execute("PRAGMA foreign_keys = ON;")
                 conn.executescript(SCHEMA)
+                migrate_columns(conn)
                 seed_opds(conn)
+                if keep_accounts:  # emergency cases were wiped: every on-call doctor is free again
+                    conn.execute("UPDATE users SET emergency_status='AVAILABLE'")
             finally:
                 conn.close()
 
     def journal_mode(self) -> str:
         with self.read() as conn:
             return conn.execute("PRAGMA journal_mode").fetchone()[0]
+
+
+def migrate_columns(conn: sqlite3.Connection) -> None:
+    for table, cols in COLUMN_MIGRATIONS.items():
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        for col, ddl in cols.items():
+            if col not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+    # Give legacy doctors a usable cabin and separate duplicate legacy rooms deterministically.
+    for opd in conn.execute("SELECT code, room_number FROM opd_config ORDER BY code").fetchall():
+        doctors = conn.execute("SELECT id, room_number FROM users WHERE role='DOCTOR' AND opd_code=? ORDER BY id",
+                               (opd["code"],)).fetchall()
+        used: set[str] = set()
+        for doctor in doctors:
+            room = doctor["room_number"] or opd["room_number"]
+            if room in used:
+                suffix = 2
+                while f"{room}-{suffix}" in used:
+                    suffix += 1
+                room = f"{room}-{suffix}"
+            used.add(room)
+            if doctor["room_number"] != room:
+                conn.execute("UPDATE users SET room_number=? WHERE id=?", (room, doctor["id"]))
 
 
 def seed_opds(conn: sqlite3.Connection) -> None:

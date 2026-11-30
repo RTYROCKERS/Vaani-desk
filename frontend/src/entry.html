@@ -8,6 +8,18 @@
   <title>OPD Hub — Vaani Desk</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+  <script>
+    /* theme + colour-vision palette before first paint (no flash): saved choice, else the device setting */
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("opd.theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", t);
+      var v = null;
+      try { v = localStorage.getItem("opd.vision"); } catch (e) {}
+      if (v === "rg" || v === "by" || v === "hc") document.documentElement.setAttribute("data-vision", v);
+    })();
+  </script>
   <script src="/js/config.js"></script>
 </head>
 <body>

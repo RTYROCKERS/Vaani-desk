@@ -19,8 +19,6 @@ PAGE_MAP: dict[str, str] = {
     "counter": "counter.html",
     "doctor": "doctor.html",
     "pharmacy": "pharmacy.html",
-    "emergency": "emergency.html",
-    "emergency-board": "emergency-board.html",
     "display": "display.html",
     "admin": "admin.html",
     "track": "track.html",
@@ -52,54 +50,25 @@ def home(request: Request):
     })
 
 
-@router.get("/kiosk")
-def kiosk_page(request: Request):
-    return _page(request, "kiosk.html")
+# Every SPA screen is the same index.html (React Router picks the page); FastAPI just serves it on clean URLs.
+SPA_ROUTES = ("kiosk", "call", "web", "counter", "doctor", "pharmacy", "display", "admin", "login", "register",
+              "forgot", "home", "control", "emergency", "emergency-board")
 
 
-@router.get("/call")
-def call_page(request: Request):
-    return _page(request, "call.html")
+def _spa(name: str):
+    def page(request: Request) -> FileResponse:
+        return _page(request, PAGE_MAP.get(name, "index.html"))
+    page.__name__ = f"{name.replace('-', '_')}_page"
+    return page
 
 
-@router.get("/web")
-def web_page(request: Request):
-    return _page(request, "web.html")
+for _name in SPA_ROUTES:
+    router.add_api_route(f"/{_name}", _spa(_name), methods=["GET"])
 
 
-@router.get("/counter")
-def counter_page(request: Request):
-    return _page(request, "counter.html")
-
-
-@router.get("/doctor")
-def doctor_page(request: Request):
-    return _page(request, "doctor.html")
-
-
-@router.get("/pharmacy")
-def pharmacy_page(request: Request):
-    return _page(request, "pharmacy.html")
-
-
-@router.get("/emergency")
-def emergency_page(request: Request):
-    return _page(request, "emergency.html")
-
-
-@router.get("/emergency-board")
-def emergency_board_page(request: Request):
-    return _page(request, "emergency-board.html")
-
-
-@router.get("/display")
-def display_page(request: Request):
-    return _page(request, "display.html")
-
-
-@router.get("/admin")
-def admin_page(request: Request):
-    return _page(request, "admin.html")
+@router.get("/emergency/case/{slug}")
+def emergency_case_page(request: Request, slug: str = FPath(..., pattern=r"^[A-Za-z0-9_-]{8,32}$")):
+    return _page(request, "index.html")
 
 
 @router.get("/track")

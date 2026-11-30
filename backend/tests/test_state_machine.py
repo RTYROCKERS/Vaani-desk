@@ -164,28 +164,26 @@ def test_same_day_duplicate_warning(client):
     assert card["duplicate_warning"] is True
 
 
-def test_web_one_booking_per_phone_per_opd_per_day(client):
-    assert web_book(client, "9876500300", "bukhar hai").json()["result"] == "PRE_BOOKED"
-    r = web_book(client, "9876500300", "khansi aur bukhar")
-    assert r.status_code == 409 and r.json()["error"]["code"] == "daily_limit"
-    # a different OPD the same day is allowed
+def test_web_allows_multiple_bookings_same_phone_same_opd(client):
+    first = web_book(client, "9876500300", "bukhar hai")
+    assert first.status_code == 200 and first.json()["result"] == "PRE_BOOKED"
+    second = web_book(client, "9876500300", "khansi aur bukhar")
+    assert second.status_code == 200 and second.json()["result"] == "PRE_BOOKED"
+    assert second.json()["ref_code"] != first.json()["ref_code"]
+    # a different OPD the same day is also allowed
     assert web_book(client, "9876500300", "ghutne mein dard").json()["opd"]["code"] == "ORTHO"
-    # next day the cap resets
-    clock.advance(days=1)
-    assert web_book(client, "9876500300", "bukhar hai").json()["result"] == "PRE_BOOKED"
 
 
-def test_web_otp_required_and_single_use(client):
-    otp = client.post("/api/web/otp/request", json={"phone": "9876500400"}).json()["demo_otp"]
-    bad = "0000" if otp != "0000" else "1111"
+def test_web_booking_needs_no_otp(client):
     body = {"phone": "9876500400", "patient_name": "X", "patient_age": 30, "complaint": "bukhar hai"}
-    assert client.post("/api/web/submit", json={**body, "otp": bad}).status_code == 400
-    assert client.post("/api/web/submit", json={**body, "otp": otp}).status_code == 200
-    assert client.post("/api/web/submit", json={**body, "otp": otp}).status_code == 400  # consumed
+    assert client.post("/api/web/submit", json=body).status_code == 200
+    # an "otp" field is no longer accepted
+    assert client.post("/api/web/submit", json={**body, "otp": "1234"}).status_code == 422
 
 
 def test_web_rejects_invalid_phone(client):
-    assert client.post("/api/web/otp/request", json={"phone": "12345"}).status_code == 422
+    body = {"phone": "12345", "patient_name": "X", "patient_age": 30, "complaint": "bukhar hai"}
+    assert client.post("/api/web/submit", json=body).status_code == 422
 
 
 # --------------------------------------------------------------------------- counter & lifecycle

@@ -4,9 +4,10 @@ import tailwindcss from "@tailwindcss/vite";
 import fs from "node:fs";
 import path from "node:path";
 
-const ROUTES = ["kiosk", "call", "web", "counter", "doctor", "pharmacy", "emergency", "emergency-board", "display", "admin", "track"];
+const ROUTES = ["kiosk", "call", "web", "counter", "doctor", "pharmacy", "display", "admin", "track",
+  "login", "register", "forgot", "home", "control", "emergency", "emergency-board"];
 
-const SPA_ROUTE_RE = /^\/($|(kiosk|call|web|counter|doctor|pharmacy|emergency|emergency-board|display|admin|track)(\/|$|\?)|[a-z]+\.html(\?|$))/;
+const SPA_ROUTE_RE = new RegExp(`^/($|(${ROUTES.join("|")})(/|$|\\?)|[a-z]+\\.html(\\?|$))`);
 
 /**
  * The app is one SPA (src/entry.html). For static hosts (GitHub Pages, nginx) every route also gets a real
