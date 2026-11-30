@@ -106,6 +106,36 @@ test("patient: register with SMS OTP (demo) → home tiles → book for a family
   await expect(page.getByTestId(`visit-${ref}`)).toContainText("Smoke Child");
 });
 
+test("register: doctor and staff sign up with an admin's ID + password; a wrong admin password is refused", async ({ page }) => {
+  await page.goto("/register");
+  await page.getByTestId("reg-kind-DOCTOR").click();
+  await page.getByTestId("reg-name").fill("Dr Smoke Register");
+  await page.getByTestId("reg-password").fill("doctorpass1");
+  await page.getByTestId("reg-opd").selectOption("PAED");
+  await page.getByTestId("reg-room").fill(`P-${Date.now() % 100000}`);
+  await page.getByTestId("reg-admin-id").fill("A0001");
+  await page.getByTestId("reg-admin-password").fill("not-the-password");
+  await page.getByTestId("reg-submit").click();
+  await expect(page.getByTestId("auth-error")).toContainText("Wrong admin ID or admin password");
+  await page.getByTestId("reg-admin-password").fill(PASSWORD);
+  await page.getByTestId("reg-submit").click();
+  await expect(page).toHaveURL(/\/doctor/); // straight to their own OPD
+
+  const staff = await page.context().browser().newContext();
+  await staff.addInitScript(() => { try { localStorage.setItem("opd.lang", "en"); } catch (e) {} });
+  const p2 = await staff.newPage();
+  await p2.goto("/register");
+  await p2.getByTestId("reg-kind-STAFF").click();
+  await p2.getByTestId("reg-name").fill("Smoke Clerk");
+  await p2.getByTestId("reg-password").fill("clerkpass1");
+  await p2.getByTestId("reg-desk-COUNTER").check();
+  await p2.getByTestId("reg-admin-id").fill("A0001");
+  await p2.getByTestId("reg-admin-password").fill(PASSWORD);
+  await p2.getByTestId("reg-submit").click();
+  await expect(p2).toHaveURL(/\/counter$/);
+  await staff.close();
+});
+
 test("admin: People tab creates a doctor who lands on their own OPD", async ({ browser, request }) => {
   const ctx = await signedIn(browser, request, "A0001");
   const page = await ctx.newPage();

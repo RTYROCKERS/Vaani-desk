@@ -269,3 +269,60 @@ def test_doctor_cannot_act_on_other_departments_token(client):
     assert client.post(f"/api/doctor/token/{tok['token_id']}/absent", headers=ortho).status_code == 403
     assert client.post(f"/api/doctor/token/{tok['token_id']}/absent", headers=auth(client, "D0001")).status_code == 200
     assert STAFF  # admin header still set for the shared helpers
+
+
+# --------------------------------------------------------------------------- doctor / staff self-registration
+
+
+def staff_body(**kw):
+    body = {"role": "DOCTOR", "name": "Dr New", "password": "doctorpass1", "opd_code": "ENT", "room_number": "31",
+            "admin_login": "A0001", "admin_password": DEMO_PASSWORD}
+    return {**body, **kw}
+
+
+def test_doctor_registers_with_admin_approval_and_lands_on_own_opd(client):
+    r = client.post("/api/auth/register/staff", json=staff_body())
+    assert r.status_code == 200, r.text
+    u = r.json()["user"]
+    assert u["role"] == "DOCTOR" and u["opd_code"] == "ENT" and u["user_code"].startswith("D")
+    assert u["room_number"] == "31"
+    tok = bearer(r.json()["token"])
+    assert client.get("/api/doctor/ENT/state", headers=tok).status_code == 200
+    assert client.get("/api/doctor/MED/state", headers=tok).status_code == 403
+    # the doctor's own login works afterwards
+    assert login(client, u["user_code"], "doctorpass1")["user"]["role"] == "DOCTOR"
+
+
+def test_staff_registers_with_desks(client):
+    r = client.post("/api/auth/register/staff", json=staff_body(role="STAFF", name="New Clerk", opd_code=None,
+                                                                room_number=None, desks=["COUNTER"]))
+    assert r.status_code == 200, r.text
+    u = r.json()["user"]
+    assert u["role"] == "STAFF" and u["desks"] == ["COUNTER"] and u["user_code"].startswith("S")
+    assert client.get("/api/counter/queue", headers=bearer(r.json()["token"])).status_code == 200
+    r = client.post("/api/auth/register/staff", json=staff_body(role="STAFF", opd_code=None, desks=[]))
+    assert r.status_code == 422 and r.json()["error"]["code"] == "desk_required"
+
+
+def test_staff_registration_refused_without_a_valid_admin(client):
+    for creds in ({"admin_password": "wrong-pass"}, {"admin_login": "D0001"}, {"admin_login": "S0001"},
+                  {"admin_login": "Z9999"}):
+        r = client.post("/api/auth/register/staff", json=staff_body(**creds))
+        assert r.status_code == 403 and r.json()["error"]["code"] == "admin_approval_failed", (creds, r.text)
+    # only patients may be created without approval; admins can't be self-registered at all
+    assert client.post("/api/auth/register/staff", json=staff_body(role="ADMIN")).status_code == 422
+    assert client.post("/api/auth/register/staff", json=staff_body(role="CLIENT")).status_code == 422
+    r = client.post("/api/auth/register/staff", json={k: v for k, v in staff_body().items() if k != "admin_password"})
+    assert r.status_code == 422
+    # staff passwords need 8+ characters
+    r = client.post("/api/auth/register/staff", json=staff_body(password="short1"))
+    assert r.status_code == 422 and r.json()["error"]["code"] == "weak_password"
+
+
+def test_guessing_the_admin_password_locks_the_admin_account(client):
+    for _ in range(5):
+        client.post("/api/auth/register/staff", json=staff_body(admin_password="guess-1234"))
+    r = client.post("/api/auth/register/staff", json=staff_body())
+    assert r.status_code == 423 and r.json()["error"]["code"] == "account_locked"
+    clock.advance(minutes=16)
+    assert client.post("/api/auth/register/staff", json=staff_body()).status_code == 200
