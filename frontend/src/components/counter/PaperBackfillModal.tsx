@@ -6,6 +6,7 @@ import type { BackfillResponse, OpdInfo } from "../../types/api";
 import { errText } from "../../utils/format";
 import { Button } from "../common/Button";
 import { Modal } from "../common/Modal";
+import { useT } from "../../i18n";
 
 interface PaperBackfillModalProps {
   open: boolean;
@@ -15,6 +16,7 @@ interface PaperBackfillModalProps {
 }
 
 export function PaperBackfillModal({ open, opds, onClose, onSuccess }: PaperBackfillModalProps) {
+  const t = useT();
   const toast = useToast();
   const [opdCode, setOpdCode] = useState(opds[0]?.code || "MED");
   const [paperToken, setPaperToken] = useState("");
@@ -76,15 +78,15 @@ export function PaperBackfillModal({ open, opds, onClose, onSuccess }: PaperBack
   };
 
   return (
-    <Modal title="Manual paper backfill" onClose={onClose}>
+    <Modal title={t("Manual paper backfill")} onClose={onClose}>
       <form onSubmit={handleSubmit} noValidate data-testid="backfill-form" className="flex flex-col gap-4">
-        <p className="text-[13px] text-[#8b949e]">
+        <p className="text-[13px] text-(--c-8b949e)">
           Enter paper tokens issued during a power or server outage (source = MANUAL).
         </p>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_140px]">
           <div>
-            <label className="mb-1.5 block text-[12.5px] font-medium text-[#8b949e]">OPD</label>
+            <label className="mb-1.5 block text-[12.5px] font-medium text-(--c-8b949e)">{t("OPD")}</label>
             <select
               name="opd_code"
               value={opdCode || opds[0]?.code || "MED"}
@@ -99,8 +101,8 @@ export function PaperBackfillModal({ open, opds, onClose, onSuccess }: PaperBack
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-[12.5px] font-medium text-[#8b949e]">
-              Paper token #
+            <label className="mb-1.5 block text-[12.5px] font-medium text-(--c-8b949e)">
+              {t("Paper token #")}
             </label>
             <input
               name="paper_token_number"
@@ -114,8 +116,8 @@ export function PaperBackfillModal({ open, opds, onClose, onSuccess }: PaperBack
         </div>
 
         <div>
-          <label className="mb-1.5 block text-[12.5px] font-medium text-[#8b949e]">
-            Patient name <span className="text-[#e05d5d]">*</span>
+          <label className="mb-1.5 block text-[12.5px] font-medium text-(--c-8b949e)">
+            Patient name <span className="text-(--c-e05d5d)">*</span>
           </label>
           <input
             name="patient_name"
@@ -133,7 +135,7 @@ export function PaperBackfillModal({ open, opds, onClose, onSuccess }: PaperBack
 
         <div className="grid grid-cols-[110px_1fr] gap-3">
           <div>
-            <label className="mb-1.5 block text-[12.5px] font-medium text-[#8b949e]">Age</label>
+            <label className="mb-1.5 block text-[12.5px] font-medium text-(--c-8b949e)">{t("Age")}</label>
             <input
               name="patient_age"
               type="number"
@@ -148,7 +150,7 @@ export function PaperBackfillModal({ open, opds, onClose, onSuccess }: PaperBack
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-[12.5px] font-medium text-[#8b949e]">Phone</label>
+            <label className="mb-1.5 block text-[12.5px] font-medium text-(--c-8b949e)">{t("Phone")}</label>
             <input
               name="phone"
               type="tel"
@@ -160,8 +162,8 @@ export function PaperBackfillModal({ open, opds, onClose, onSuccess }: PaperBack
         </div>
 
         <div>
-          <label className="mb-1.5 block text-[12.5px] font-medium text-[#8b949e]">
-            Complaint (as written on paper)
+          <label className="mb-1.5 block text-[12.5px] font-medium text-(--c-8b949e)">
+            {t("Complaint (as written on paper)")}
           </label>
           <textarea
             name="complaint"
@@ -173,15 +175,15 @@ export function PaperBackfillModal({ open, opds, onClose, onSuccess }: PaperBack
         </div>
 
         <div>
-          <label className="mb-1.5 block text-[12.5px] font-medium text-[#8b949e]">Priority</label>
+          <label className="mb-1.5 block text-[12.5px] font-medium text-(--c-8b949e)">{t("Priority")}</label>
           <select
             name="priority_reason"
             value={priorityReason}
             onChange={(e) => setPriorityReason(e.target.value)}
             className="vaani-input h-9"
           >
-            <option value="">Auto (age ≥ 60)</option>
-            <option value="NONE">None</option>
+            <option value="">{t("Auto (age ≥ 60)")}</option>
+            <option value="NONE">{t("None")}</option>
             {PRIO_OPTIONS.map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
@@ -191,7 +193,7 @@ export function PaperBackfillModal({ open, opds, onClose, onSuccess }: PaperBack
         </div>
 
         {formErr && (
-          <p className="rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3 py-2 text-[13px] text-[#f09090]">
+          <p className="rounded-lg border border-(--c-e05d5d)/30 bg-(--c-e05d5d)/10 px-3 py-2 text-[13px] text-(--c-f09090)">
             {formErr}
           </p>
         )}

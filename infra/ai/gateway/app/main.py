@@ -24,7 +24,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .engines import EngineError, GroqWhisperStt, LlmEngine, OllamaLlm, PiperTts, SttEngine, TtsEngine, WhisperStt
+from .engines import EngineError, LlmEngine, OllamaLlm, PiperTts, SttEngine, TtsEngine, WhisperStt
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("ai.gateway")
@@ -39,10 +39,6 @@ class Settings:
     whisper_model: str = os.environ.get("WHISPER_MODEL", "base")
     whisper_compute_type: str = os.environ.get("WHISPER_COMPUTE_TYPE", "int8")
     cpu_threads: int = int(os.environ.get("CPU_THREADS", "2"))
-    groq_api_key: str = os.environ.get("GROQ_API_KEY", "")
-    groq_stt_model: str = os.environ.get("GROQ_STT_MODEL", "whisper-large-v3")
-    groq_base_url: str = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
-    groq_stt_timeout_s: float = float(os.environ.get("GROQ_STT_TIMEOUT_S", "20"))
     piper_voice: str = os.environ.get("PIPER_VOICE", "hi_IN-pratham-medium")
     ollama_url: str = os.environ.get("OLLAMA_URL", "http://ollama:11434")
     ollama_model: str = os.environ.get("OLLAMA_MODEL", "qwen2.5:3b")
@@ -63,13 +59,8 @@ class Engines:
 
 
 def default_engines(s: Settings) -> Engines:
-    stt: SttEngine = (
-        GroqWhisperStt(s.groq_api_key, s.groq_stt_model, s.groq_base_url, s.groq_stt_timeout_s)
-        if s.groq_api_key.strip()
-        else WhisperStt(s.models_dir / "whisper" / s.whisper_model, s.whisper_model, s.whisper_compute_type, s.cpu_threads)
-    )
     return Engines(
-        stt=stt,
+        stt=WhisperStt(s.models_dir / "whisper" / s.whisper_model, s.whisper_model, s.whisper_compute_type, s.cpu_threads),
         tts=PiperTts(s.models_dir / "piper", s.piper_voice),
         llm=OllamaLlm(s.ollama_url, s.ollama_model, s.llm_timeout_s))
 
@@ -165,7 +156,7 @@ def create_app(settings: Settings | None = None, engines: Engines | None = None,
     async def health():
         st = {"stt": bool(eng.stt.ready), "tts": bool(eng.tts.ready), "llm": await llm_ready()}
         return {"status": "ok" if all(st.values()) else "degraded", **st,
-                "models": {"stt": getattr(eng.stt, "health_label", f"faster-whisper/{eng.stt.name}/{s.whisper_compute_type}"),
+                "models": {"stt": f"faster-whisper/{eng.stt.name}/{s.whisper_compute_type}",
                            "tts": f"piper/{eng.tts.name}", "llm": f"ollama/{eng.llm.name}"}}
 
     @app.post("/stt")

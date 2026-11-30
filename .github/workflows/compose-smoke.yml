@@ -34,15 +34,17 @@ jobs:
       - name: Main screen + API config
         run: |
           set -euo pipefail
-          curl -fsS http://localhost:8080/ | grep -q "Server Control Centre"
-          curl -fsS -o /dev/null http://localhost:8080/web.html
+          # React SPA: the shell is served for every route; Playwright below checks what actually renders
+          curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          for r in kiosk call web counter doctor display admin; do curl -fsS -o /dev/null "http://localhost:8080/$r"; curl -fsS -o /dev/null "http://localhost:8080/$r.html"; done
+          curl -fsS -o /dev/null http://localhost:8080/js/config.js
           curl -fsS http://localhost:8000/readyz
           curl -fsS http://localhost:8000/api/config | python3 -c '
           import json, sys
           f = json.load(sys.stdin)["features"]
           print(f)
           assert f == {"stt": "demo_simulation", "tts": "demo_simulation", "llm": "demo_simulation",
-                       "sms_otp": "demo_simulation", "staff_pin": "not_set_open_demo",
+                       "accounts": "demo_accounts",
                        "telephony": "browser_simulator"}, f
           '
           test "$(docker compose exec -T backend id -u)" != "0"
@@ -62,6 +64,8 @@ jobs:
 
       - name: Playwright smoke tests
         working-directory: frontend/tests
+        env:
+          BASE_URL: http://localhost:8080   # nginx serving the built React app
         run: npx playwright test --trace off
 
       - name: Compose logs on failure

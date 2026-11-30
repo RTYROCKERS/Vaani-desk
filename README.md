@@ -13,18 +13,62 @@ cd Vaani-desk
 docker compose up --build
 ```
 
-Open **http://localhost:8080** — the Server Control Centre (main screen). Every other screen is linked from it
-(`/kiosk.html`, `/call.html`, `/web.html`, `/counter.html`, `/doctor.html`, `/display.html`, `/track.html?s=…`,
-`/admin.html`). The API runs on http://localhost:8000.
+Open **http://localhost:8080** — a simple welcome screen: a big red **Emergency** (call 108 / request an
+ambulance, no login), **Log in** and **Register**. After logging in, everyone lands on **one screen for their role**
+(table below). Public screens need no login: `/kiosk`, `/call`, `/web`, `/display`, `/track/<slug>`, `/emergency`.
+The API runs on http://localhost:8000.
 
-* **No `.env` file and no keys are needed** — none are committed. Speech-to-text, text-to-speech, the LLM brief
-  and SMS OTP run as deterministic simulations, each shown with a **"key not set — demo simulation"** badge in the
-  control centre's *Feature status* panel (`GET /api/config` → `features`).
-* Staff screens are open (no PIN) in this local demo because `APP_ENV=development` and `STAFF_PIN` is empty.
-  Set `STAFF_PIN` (optionally in a root `.env`, see `.env.example`) to require a staff login; `APP_ENV=production`
-  without a PIN fails closed.
-* Synthetic demo data only. Use **Reset Demo DB** / **Inject scenario** in the control centre to drive the flow.
+* **No `.env` file and no keys are needed** — none are committed. Speech-to-text, text-to-speech and the LLM brief
+  run as deterministic simulations, each shown with a **"key not set — demo simulation"** badge in the
+  control centre’s *Feature status* panel (`GET /api/config` → `features`).
+* Everyone logs in to **one screen for their role** (see *Who uses what* below). The local demo seeds demo
+  accounts — `A0001` admin, `D0001`/`D0002` doctors, `S0001` counter, `S0002` pharmacy, `S0003` emergency desk,
+  `C0001` patient — all with password `demo1234` (shown on the login page; never created in production).
+  Emergency help (`/`, `/emergency`) never needs a login.
+
+> **Migration from `STAFF_PIN`:** the shared staff PIN is gone. Staff screens now need a personal account
+> (`Authorization: Bearer <session>` from `POST /api/auth/login`; WebSockets take `?token=`). Remove `STAFF_PIN`
+> from your `.env` / secrets and set **`ADMIN_INITIAL_PASSWORD`** (≥ 8 chars, optional `ADMIN_INITIAL_PHONE`)
+> once: on startup, if no admin exists, `A0001` is created with it. The admin then creates doctors and staff under
+> **Admin → People**. In `APP_ENV=production` there are no demo accounts.
+* Synthetic demo data only. Log in as `A0001` → control centre (`/control`): **Reset Demo DB** / **Inject scenario** drive the flow.
 * Stop with `docker compose down` (add `-v` to wipe the demo database volume).
+
+### Who uses what
+
+| Role | ID prefix | Lands on | What they do there | Say (🎤 voice, every action also has a button) |
+|---|---|---|---|---|
+| Patient household | `C0001` (one account per mobile; family members inside) | `/home` | Book a visit (for anyone in the family), My visits (live tracker), Emergency | “Book for Ravi, ear pain” · “Where is my turn?” · “Ambulance” · “Repeat” |
+| Doctor | `D0001` (own department) | `/doctor` | Call next, absent, refer, prescription; red banner when an ambulance case is assigned to them (on-call doctors) | “Call next” · “Mark absent” · “Refer to ortho” · “Pause / resume” · “Note: …” (dictates into the prescription notes) |
+| Staff — counter desk | `S0001` | `/counter` | Confirm intakes, issue tokens, paper backfill | “Confirm” · “Next” · “Priority senior / pregnant” · “Search 98765…” |
+| Staff — pharmacy desk | `S0002` | `/pharmacy` | Look up a token, dispense, delivery | “Find token 105” · “Find paracetamol” · “Mark supplied” |
+| Staff — emergency desk | `S0003` | `/emergency-board` | Ambulance requests: send ambulance + ETA, trip status, room, on-call doctor, resolve | “Send ambulance” · “On the way, 10 minutes” · “Arrived” · “Resolve” |
+| Admin | `A0001` | `/control` (+ `/admin` → analytics and **People**) | Demo controls, analytics, create / edit accounts, desks, departments, on-call, password resets | “How many waiting in ortho?” · “Average wait today” · “Any emergencies?” (spoken answers only) |
+| Anyone, no login | — | `/`, `/emergency`, `/emergency/case/<slug>` | Call 108, request an ambulance (prefilled from a red-flag screen; optional “use my location”), watch the ambulance live (spoken updates) | On `/emergency`: say the address |
+
+A staff member can hold several desks; the top bar shows a screen switcher only when someone can open more than one
+screen. Voice commands work in English, Hindi and Hinglish, with common words for the other ten languages; the
+decision is a deterministic keyword match (no LLM decides actions), anything that changes data asks for
+confirmation (button or “yes”), and two actions in one sentence or a negation (“don't call next”) do nothing.
+
+**Demo accounts** (only outside production — `DEMO_MODE` / development / test; listed on the login page):
+`A0001` admin · `D0001` Dr. Sharma (MED) · `D0002` Dr. Rao (ORTHO, on call) · `S0001` counter · `S0002` pharmacy ·
+`S0003` emergency desk · `C0001` patient (phone 9876500001) — password **`demo1234`**.
+
+**First admin in production:** set `ADMIN_INITIAL_PASSWORD` (≥ 8 characters; optionally `ADMIN_INITIAL_PHONE`) before
+the first start. On startup, if no admin exists, `A0001` is created with it (later starts ignore it). Log in as
+`A0001`, open **Admin → People** and create the doctors and staff (with their desks / department / on-call). With
+`APP_ENV=production` there are never demo accounts.
+
+| Variable | Purpose |
+|---|---|
+| `ADMIN_INITIAL_PASSWORD`, `ADMIN_INITIAL_PHONE` | First admin `A0001` (only when no admin exists) |
+| `APP_ENV`, `DEMO_MODE` | `production` = no demo logins |
+| `SESSION_HOURS_STAFF` (12), `SESSION_DAYS_CLIENT` (30) | Session lifetimes |
+
+Sessions are opaque Bearer tokens (only their SHA-256 is stored; logout revokes; a password reset signs out the other
+sessions). Passwords use scrypt with a per-user salt. Login: 10 tries per 10 min per IP + ID, 5 wrong passwords
+lock the account for 15 minutes.
 
 **Full local stack with real AI (optional, still no keys):**
 `docker compose -f docker-compose.yml -f docker-compose.ai.yml up --build`. It adds Ollama (qwen2.5:3b) and the
@@ -460,8 +504,9 @@ Every client screen shares a compact top status bar showing `Server Online` (gre
 ### 4. `/web` — Lightweight Relative Booking Portal (<100 KB)
 * Built for literate relatives booking for parents/elders on slow mobile data. Strictly text-based (skips STT/TTS completely).
 * **Anti-Tout Safeguards:**
-  * Phone number + local demo OTP verification (displays simulated 4-digit OTP in a subtle demo banner/server log so zero SMS keys are needed).
-  * Enforces **max 1 booking per phone number per OPD per day**.
+  * Phone number only — no OTP and no WhatsApp/SMS messages (the number is stored with the booking for later use).
+  * No daily cap on online bookings — a family can book several visits from one phone.
+  * The booking QR + live tracker link are shown on screen.
   * Displays check-in cutoff time after which unchecked-in bookings lapse.
 * **Red-Flag Blocker:** Submitting chest pain, stroke signs, severe bleeding, or breathing distress **never creates a booking**. Replaces screen with a high-contrast red **"Emergency Detected — Dial 108 / Go to Nearest Hospital Emergency Now"** card with a `<a href="tel:108">` call button.
 * **Privacy Rule:** Zero medical history is ever displayed on `/web`.
@@ -537,8 +582,7 @@ Every client screen shares a compact top status bar showing `Server Online` (gre
 | `POST` | `/api/kiosk/submit` | Submit kiosk intake + answers → runs raw-text red-flag/OPD rules → creates `DRAFT` or `EMERGENCY`, triggers async Ollama |
 | `POST` | `/api/call/audio` | Upload 8 kHz phone audio → STT + red-flag check → returns Hindi TTS read-back text/audio |
 | `POST` | `/api/call/dtmf` | Handle keypad `1` (confirm `PRE_BOOKED`), `2` (retry up to 2x → `ESCALATED`), `0` (immediate `ESCALATED`) |
-| `POST` | `/api/web/otp/request` | Generate local 4-digit demo OTP for phone number |
-| `POST` | `/api/web/submit` | Verify OTP + enforce 1/phone/OPD/day cap + run raw-text red-flag blocker → `PRE_BOOKED` or `108_BLOCK` |
+| `POST` | `/api/web/submit` | Phone number (no OTP) + raw-text red-flag blocker → `PRE_BOOKED` or `108_BLOCK` |
 | `GET` | `/api/counter/queue` | List `EMERGENCY`, `DRAFT`, `PRE_BOOKED`, and `ESCALATED` intakes |
 | `GET` | `/api/counter/lookup?phone=...` | **Counter-only** family lookup returning matching patients & prior summaries |
 | `POST` | `/api/counter/confirm/{intake_id}` | Clerk confirms/overrides OPD + priority → issues numeric `Token` + `track_slug` QR |

@@ -4,12 +4,25 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, HTTPException, Path as FPath, Request
+from fastapi import APIRouter, HTTPException, Request
+from fastapi import Path as FPath
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from .deps import get_hub
 
 router = APIRouter(include_in_schema=False)
+
+PAGE_MAP: dict[str, str] = {
+    "kiosk": "kiosk.html",
+    "call": "call.html",
+    "web": "web.html",
+    "counter": "counter.html",
+    "doctor": "doctor.html",
+    "pharmacy": "pharmacy.html",
+    "display": "display.html",
+    "admin": "admin.html",
+    "track": "track.html",
+}
 
 
 def _page(request: Request, filename: str) -> FileResponse:
@@ -22,16 +35,12 @@ def _page(request: Request, filename: str) -> FileResponse:
     return FileResponse(path, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
-def _spa_index(request: Request) -> FileResponse:
-    return _page(request, "index.html")
-
-
 @router.get("/")
 def home(request: Request):
     hub = get_hub(request)
     fdir = hub.settings.resolved_frontend_dir
     if fdir and (fdir / "index.html").is_file():
-        return _spa_index(request)
+        return _page(request, "index.html")
     return JSONResponse({
         "service": "OPD Intake & Flow Hub API",
         "version": hub.settings.app_version,
@@ -41,44 +50,25 @@ def home(request: Request):
     })
 
 
-@router.get("/kiosk")
-def kiosk_page(request: Request):
-    return _spa_index(request)
+# Every SPA screen is the same index.html (React Router picks the page); FastAPI just serves it on clean URLs.
+SPA_ROUTES = ("kiosk", "call", "web", "counter", "doctor", "pharmacy", "display", "admin", "login", "register",
+              "forgot", "home", "control", "emergency", "emergency-board")
 
 
-@router.get("/call")
-def call_page(request: Request):
-    return _spa_index(request)
+def _spa(name: str):
+    def page(request: Request) -> FileResponse:
+        return _page(request, PAGE_MAP.get(name, "index.html"))
+    page.__name__ = f"{name.replace('-', '_')}_page"
+    return page
 
 
-@router.get("/web")
-def web_page(request: Request):
-    return _spa_index(request)
+for _name in SPA_ROUTES:
+    router.add_api_route(f"/{_name}", _spa(_name), methods=["GET"])
 
 
-@router.get("/counter")
-def counter_page(request: Request):
-    return _spa_index(request)
-
-
-@router.get("/doctor")
-def doctor_page(request: Request):
-    return _spa_index(request)
-
-
-@router.get("/pharmacy")
-def pharmacy_page(request: Request):
-    return _spa_index(request)
-
-
-@router.get("/display")
-def display_page(request: Request):
-    return _spa_index(request)
-
-
-@router.get("/admin")
-def admin_page(request: Request):
-    return _spa_index(request)
+@router.get("/emergency/case/{slug}")
+def emergency_case_page(request: Request, slug: str = FPath(..., pattern=r"^[A-Za-z0-9_-]{8,32}$")):
+    return _page(request, "index.html")
 
 
 @router.get("/track")
@@ -86,12 +76,12 @@ def track_query_page(request: Request):
     slug = (request.query_params.get("s") or "").strip()
     if slug:
         return RedirectResponse(url=f"/track/{slug}", status_code=302)
-    return _spa_index(request)
+    return _page(request, "track.html")
 
 
 @router.get("/track/{slug}")
 def track_page(request: Request, slug: str = FPath(..., pattern=r"^[A-Za-z0-9_-]{8,32}$")):
-    return _spa_index(request)
+    return _page(request, "track.html")
 
 
 @router.get("/manifest.json")

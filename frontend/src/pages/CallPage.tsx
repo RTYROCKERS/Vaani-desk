@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EmergencyOverlay } from "../components/common/EmergencyOverlay";
+import { AmbulanceLink } from "../components/emergency/Call108";
 import { SimPill } from "../components/common/FeatureBadge";
 import { SvgIcon } from "../components/common/SvgIcon";
 import { PageShell } from "../components/layout/PageShell";
@@ -15,23 +16,24 @@ import {
   speak,
   startRecording,
   stopSpeaking,
+  prefetchSpeech,
   toWav8k,
   unlockAudio,
   type RecorderHandle,
 } from "../services/audio";
 import type { CallAudioResponse, CallDtmfResponse, PublicConfig, SpeakBlock } from "../types/api";
 import { errText } from "../utils/format";
+import { langInfo, translate, useI18n } from "../i18n";
 
-const IVR_CHOICES: Array<{ digit: string; labelHi: string; labelEn: string }> = [
-  { digit: "1", labelHi: "सही है, बुक करें", labelEn: "Confirm booking" },
-  { digit: "2", labelHi: "दोबारा बोलें", labelEn: "Speak again" },
-  { digit: "0", labelHi: "स्टाफ़ से बात करें", labelEn: "Request staff callback" },
+const IVR_CHOICES: Array<{ digit: string; labelEn: string }> = [
+  { digit: "1", labelEn: "Confirm booking" },
+  { digit: "2", labelEn: "Speak again" },
+  { digit: "0", labelEn: "Request staff callback" },
 ];
 
 const CONSENT_EN = "Your voice is kept only for treatment and deleted after 30 days.";
 const ASK_EN = "After the beep, state your problem and age, then tap Mic again.";
-const CONSENT_HI = "आपकी आवाज़ सिर्फ इलाज के लिए रखी जाएगी और 30 दिन में डिलीट हो जाएगी।";
-const ASK_HI = "बीप के बाद अपनी तकलीफ़ और उम्र बताइए, फिर माइक बटन दोबारा दबाइए।";
+// Hindi wording of CONSENT_EN / ASK_EN lives in the hi catalog
 
 interface ScreenMessage {
   id: number;
@@ -62,7 +64,12 @@ interface ActiveCallSession {
 let msgId = 1;
 
 export default function CallPage() {
-  usePageMeta("OPD Phone IVR Simulator", "call-body", "hi");
+  const { t, lang } = useI18n();
+  usePageMeta("OPD Phone IVR Simulator", "call-body");
+  // the IVR runs async: read the language through a ref (a switch mid-call applies to the next prompt)
+  const langRef = useRef(lang);
+  langRef.current = lang;
+  const tl = (key: string, vars?: Record<string, string | number | null | undefined>) => translate(langRef.current, key, vars);
   const toast = useToast();
   useWebSocket("call");
 
@@ -73,7 +80,7 @@ export default function CallPage() {
     {
       id: msgId++,
       kind: "sys",
-      text: "कॉल शुरू करने के लिए हरा बटन दबाएँ",
+      text: "Tap the green button to start the call",
       subText: "Tap Call to connect to the hospital voice helpline.",
     },
   ]);
@@ -81,7 +88,7 @@ export default function CallPage() {
   const [caller, setCaller] = useState("98765 43210");
   const [age, setAge] = useState("");
   const [consent, setConsent] = useState(true);
-  const [setupError, setSetupError] = useState<{ hi: string; en: string } | null>(null);
+  const [setupError, setSetupError] = useState<{ en: string } | null>(null);
 
   const [inCall, setInCall] = useState(false);
   const [micEnabled, setMicEnabled] = useState(false);
@@ -90,7 +97,7 @@ export default function CallPage() {
   const [outcome, setOutcome] = useState<CallOutcome | null>(null);
   const [emgModal, setEmgModal] = useState<{ visible: boolean; hi: string; en: string }>({
     visible: false,
-    hi: "यह इमरजेंसी हो सकती है। कृपया फ़ोन रखकर तुरंत 108 डायल करें या नज़दीकी इमरजेंसी जाएँ।",
+    hi: "",
     en: "This may be an emergency. Please hang up and dial 108 immediately or go to the nearest Emergency Ward.",
   });
 
@@ -108,7 +115,10 @@ export default function CallPage() {
 
   useEffect(() => {
     loadConfig()
-      .then(setCfg)
+      .then((c) => {
+        setCfg(c);
+        prefetchSpeech([c.call_opening_hi]); // the greeting is ready before the caller presses Dial
+      })
       .catch(() => setStateText("Server unreachable"));
     return () => {
       const c = callRef.current;
@@ -133,8 +143,11 @@ export default function CallPage() {
 
   const ivr = useCallback(
     async (hiText: string, enText?: string) => {
-      appendLog("ivr", `IVR: ${hiText}`, enText);
-      await speak(hiText || enText);
+      const l = langRef.current;
+      // Hindi: the server's Hindi prompt + server voice. Others: the English prompt translated, device voice.
+      const shown = l === "hi" ? hiText || enText || "" : translate(l, enText || hiText);
+      appendLog("ivr", `IVR: ${shown}`, l === "en" ? undefined : enText);
+      await speak(shown, { lang: langInfo(l).speech, server: l === "hi" });
     },
     [appendLog]
   );
@@ -195,12 +208,11 @@ export default function CallPage() {
             r.speak.text_hi || "यह इमरजेंसी हो सकती है। कृपया फ़ोन रखकर तुरंत 108 डायल करें।";
           const en =
             r.speak.text_en || "This may be an emergency. Please hang up and dial 108 immediately.";
-          appendLog("ivr", `IVR: ${hi}`, en);
           setEmgModal({ visible: true, hi, en });
           setStateText("EMERGENCY — dial 108");
           c.busy = false;
-          await speak(hi);
-          await speak(hi);
+          await ivr(hi, en);
+          if (callRef.current === c) await ivr(hi, en); // repeat once unless the caller hung up
           hangup("Call ended — directed to 108 (no OPD slot booked)");
           return;
         }
@@ -212,7 +224,14 @@ export default function CallPage() {
         setStateText("Press 1 / 2 / 0 (barge-in enabled)");
         c.busy = false;
         const [hi, en] = sayOf(r.speak);
-        await ivr(hi, en);
+        // the read-back contains the caller's own words, so non-Hindi languages use a translated template
+        const enPrompt =
+          langRef.current === "hi"
+            ? en
+            : tl("You said: {text}. If this is correct, press 1. To say it again, press 2. To talk to our staff, press 0.", {
+                text: r.transcript || "…",
+              });
+        await ivr(hi, enPrompt);
       } catch (e: unknown) {
         const err = e as { code?: string; message?: string };
         if (err.code === "simulated_outage" || err.code === "network_error") {
@@ -223,7 +242,7 @@ export default function CallPage() {
                 ? "Server too slow (speech recognition timed out)"
                 : "Server unreachable";
           await ivr(
-            "माफ़ कीजिए, सिस्टम अभी बंद है। कृपया काउंटर पर आइए या 108 डायल कीजिए।",
+            translate("hi", "Sorry, the system is currently offline. Please visit the counter or dial 108."),
             "Sorry, the system is currently offline. Please visit the counter or dial 108."
           );
           hangup(msg);
@@ -245,10 +264,7 @@ export default function CallPage() {
     if (trimmedAge) {
       const n = parseInt(trimmedAge, 10);
       if (!Number.isFinite(n) || n < 0 || n > 120) {
-        setSetupError({
-          hi: "कृपया सही उम्र (0 से 120 साल) लिखें।",
-          en: "Please enter a valid age (0–120 years) or leave it blank.",
-        });
+        setSetupError({ en: "Please enter a valid age (0–120 years) or leave it blank." });
         return;
       }
     }
@@ -284,13 +300,14 @@ export default function CallPage() {
     const openingHi =
       c?.call_opening_hi ||
       "नमस्ते, ओ पी डी सेवा में स्वागत है। अगर यह इमरजेंसी है तो कृपया अभी 108 डायल करें।";
-    const openingEn =
-      c?.call_opening_en ||
-      "Welcome to OPD service. If this is an emergency, please dial 108 immediately.";
+    const openingEn = tl("Welcome to {hospital} OPD service. If this is an emergency, please dial 108 immediately.", {
+      hospital: c?.hospital_name_hi || "",
+    });
 
     await ivr(openingHi, openingEn);
     if (callRef.current !== session || !session.intro) return;
-    await ivr(`${CONSENT_HI} ${ASK_HI}`, `${CONSENT_EN} ${ASK_EN}`);
+    const hiIntro = `${translate("hi", CONSENT_EN)} ${translate("hi", ASK_EN)}`;
+    await ivr(hiIntro, `${tl(CONSENT_EN)} ${tl(ASK_EN)}`);
     if (callRef.current !== session || !session.intro) return;
     session.intro = false;
     readyToRecord();
@@ -351,7 +368,7 @@ export default function CallPage() {
       }
       stopSpeaking();
       if (!c.expect.includes(k)) {
-        await ivr("कृपया 1, 2 या 0 दबाइए।", "Please press 1, 2, or 0.");
+        await ivr(translate("hi", "Please press 1, 2, or 0."), "Please press 1, 2, or 0.");
         return;
       }
       c.busy = true;
@@ -368,15 +385,14 @@ export default function CallPage() {
             "sys",
             `Booked ${r.ref_code} — check in at the counter before ${cutoff || "cutoff"}`
           );
-          const localTrackUrl = r.track_slug ? `/track/${r.track_slug}` : r.track_url;
-          if (localTrackUrl) {
-            appendLog("sys", "Tracker: ", undefined, localTrackUrl);
+          if (r.track_url) {
+            appendLog("sys", "Tracker: ", undefined, r.track_url);
           }
           setOutcome({
             kind: "PRE_BOOKED",
             refCode: r.ref_code,
             cutoff,
-            trackUrl: localTrackUrl,
+            trackUrl: r.track_url,
           });
           setStateText(`Booked ${r.ref_code}`);
         } else if (r.status === "ESCALATED" && r.ref_code) {
@@ -386,7 +402,15 @@ export default function CallPage() {
         c.busy = false;
         if (r.record_again) setMicEnabled(true);
         const [hi, en] = sayOf(r.speak);
-        await ivr(hi, en);
+        let enPrompt = en;
+        if (langRef.current !== "hi" && r.status === "PRE_BOOKED" && r.ref_code) {
+          const num = String(r.ref_code).split("-").pop();
+          const cut = r.checkin_cutoff_at ? String(r.checkin_cutoff_at).slice(11, 16) : "";
+          enPrompt = tl("Your reference number is {ref}. Please check in at the hospital counter before {time}.", { ref: num, time: cut });
+          const opd = (r as { suggested_opd?: { opd_name_en: string; room_number: string } | null }).suggested_opd;
+          if (opd) enPrompt += ` ${tl("Based on what you said: {dept}, room {room}.", { dept: tl(opd.opd_name_en), room: opd.room_number })}`;
+        }
+        await ivr(hi, enPrompt);
         if (r.hangup) {
           hangup("Call ended");
           return;
@@ -426,17 +450,17 @@ export default function CallPage() {
           {/* LEFT: Purposeful Call Controller (ZERO dead buttons — only Call/Mic/End + real 1/2/0 IVR actions) */}
           <aside
             data-testid="phone"
-            className="flex flex-col justify-between gap-6 rounded-2xl border border-white/[0.1] bg-[#161b22] p-6"
+            className="flex flex-col justify-between gap-6 rounded-2xl border border-(--c-ov)/[0.1] bg-(--c-161b22) p-6"
           >
             {/* Helpline Header + Timer */}
             <div className="flex flex-col items-center gap-1.5 text-center">
-              <div className="text-[16px] font-semibold tracking-tight text-[#e6edf3]">
-                SRN Aspatal OPD
+              <div className="text-[16px] font-semibold tracking-tight text-(--c-e6edf3)">
+                {t("SRN Aspatal OPD")}
               </div>
-              <div className="text-[12px] text-[#656d76]">Helpline IVR · 8 kHz narrowband</div>
+              <div className="text-[12px] text-(--c-656d76)">{t("Helpline IVR · 8 kHz narrowband")}</div>
               <div
                 data-testid="call-timer"
-                className="mt-2 font-mono text-[32px] font-semibold leading-none tracking-wider text-[#e6edf3] tabular-nums"
+                className="mt-2 font-mono text-[32px] font-semibold leading-none tracking-wider text-(--c-e6edf3) tabular-nums"
               >
                 {timerText}
               </div>
@@ -444,36 +468,36 @@ export default function CallPage() {
                 <span
                   className={`h-2 w-2 rounded-full ${
                     isRecording
-                      ? "animate-flash bg-[#e05d5d]"
+                      ? "animate-flash bg-(--c-e05d5d)"
                       : inCall
-                        ? "bg-[#46b980]"
-                        : "bg-white/20"
+                        ? "bg-(--c-46b980)"
+                        : "bg-(--c-ov)/20"
                   }`}
                 />
-                <span data-testid="call-state" className={inCall ? "text-[#5bb3b8]" : "text-[#8b949e]"}>
-                  {stateText}
+                <span data-testid="call-state" className={inCall ? "text-(--c-5bb3b8)" : "text-(--c-8b949e)"}>
+                  {t(stateText)}
                 </span>
               </div>
             </div>
 
             {/* Primary Call Dock */}
-            <div className="flex items-start justify-around border-y border-white/[0.07] py-5">
+            <div className="flex items-start justify-around border-y border-(--c-ov)/[0.07] py-5">
               <div className="flex flex-col items-center gap-1.5">
                 <button
                   type="button"
                   disabled={!micEnabled}
                   data-testid="btn-mic"
-                  aria-label="Record"
+                  aria-label={t("Record")}
                   onClick={() => void handleMic()}
                   className={`inline-flex h-14 w-14 cursor-pointer items-center justify-center rounded-full border-0 transition hover:enabled:brightness-110 active:enabled:scale-95 disabled:cursor-not-allowed disabled:opacity-30 ${
                     isRecording
-                      ? "rec animate-flash bg-[#a62020] text-white shadow-[0_0_0_8px_rgba(224,93,93,0.25)]"
-                      : "bg-[#4ca3a8] text-[#081315]"
+                      ? "rec animate-flash bg-(--c-a62020) text-white shadow-[0_0_0_8px_rgba(224,93,93,0.25)]"
+                      : "bg-(--c-4ca3a8) text-(--c-081315)"
                   }`}
                 >
                   <SvgIcon name="mic" size={22} />
                 </button>
-                <span className="text-[12px] font-medium text-[#8b949e]">
+                <span className="text-[12px] font-medium text-(--c-8b949e)">
                   {isRecording ? "Stop" : "Mic"}
                 </span>
               </div>
@@ -483,13 +507,13 @@ export default function CallPage() {
                   type="button"
                   disabled={inCall}
                   data-testid="btn-dial"
-                  aria-label="Call"
+                  aria-label={t("Call")}
                   onClick={() => void handleDial()}
-                  className="inline-flex h-14 w-14 cursor-pointer items-center justify-center rounded-full border-0 bg-[#2f8f5e] text-white transition hover:enabled:brightness-110 active:enabled:scale-95 disabled:cursor-not-allowed disabled:opacity-30"
+                  className="inline-flex h-14 w-14 cursor-pointer items-center justify-center rounded-full border-0 bg-(--c-2f8f5e) text-white transition hover:enabled:brightness-110 active:enabled:scale-95 disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   <SvgIcon name="phone" size={22} />
                 </button>
-                <span className="text-[12px] font-medium text-[#8b949e]">Call</span>
+                <span className="text-[12px] font-medium text-(--c-8b949e)">{t("Call")}</span>
               </div>
 
               <div className="flex flex-col items-center gap-1.5">
@@ -497,21 +521,21 @@ export default function CallPage() {
                   type="button"
                   disabled={!inCall}
                   data-testid="btn-hang"
-                  aria-label="Hang up"
+                  aria-label={t("Hang up")}
                   onClick={() => hangup()}
-                  className="inline-flex h-14 w-14 cursor-pointer items-center justify-center rounded-full border-0 bg-[#a62020] text-white transition hover:enabled:brightness-110 active:enabled:scale-95 disabled:cursor-not-allowed disabled:opacity-30"
+                  className="inline-flex h-14 w-14 cursor-pointer items-center justify-center rounded-full border-0 bg-(--c-a62020) text-white transition hover:enabled:brightness-110 active:enabled:scale-95 disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   <SvgIcon name="phone-off" size={22} />
                 </button>
-                <span className="text-[12px] font-medium text-[#8b949e]">End</span>
+                <span className="text-[12px] font-medium text-(--c-8b949e)">{t("End")}</span>
               </div>
             </div>
 
             {/* Real IVR DTMF Choices (ONLY 1 / 2 / 0 — every key does real work!) */}
             <div data-testid="keypad" onPointerDown={() => unlockAudio()} className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between text-[11.5px] font-semibold uppercase tracking-[0.07em] text-[#656d76]">
-                <span>IVR Response Keys</span>
-                <span className="font-mono font-normal lowercase text-[#656d76]">keys 1 · 2 · 0</span>
+              <div className="flex items-center justify-between text-[11.5px] font-semibold uppercase tracking-[0.07em] text-(--c-656d76)">
+                <span>{t("IVR Response Keys")}</span>
+                <span className="font-mono font-normal lowercase text-(--c-656d76)">{t("keys 1 · 2 · 0")}</span>
               </div>
 
               {IVR_CHOICES.map((ch) => {
@@ -524,28 +548,27 @@ export default function CallPage() {
                     data-key={ch.digit}
                     data-testid={`key-${ch.digit}`}
                     onClick={() => void handlePress(ch.digit)}
-                    className={`flex w-full cursor-pointer items-center gap-3.5 rounded-xl border px-3.5 py-3 text-left transition active:enabled:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 ${
+                    className={`flex w-full cursor-pointer items-center gap-3.5 rounded-xl border px-3.5 py-3 text-start transition active:enabled:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 ${
                       active
                         ? ch.digit === "1"
-                          ? "border-[#4ca3a8] bg-[#4ca3a8]/15 text-[#e6edf3] hover:bg-[#4ca3a8]/22"
-                          : "border-white/[0.14] bg-[#1c222b] text-[#e6edf3] hover:border-[#4ca3a8]"
-                        : "border-white/[0.06] bg-[#12171e] text-[#8b949e]"
+                          ? "border-(--c-4ca3a8) bg-(--c-4ca3a8)/15 text-(--c-e6edf3) hover:bg-(--c-4ca3a8)/22"
+                          : "border-(--c-ov)/[0.14] bg-(--c-1c222b) text-(--c-e6edf3) hover:border-(--c-4ca3a8)"
+                        : "border-(--c-ov)/[0.06] bg-(--c-12171e) text-(--c-8b949e)"
                     }`}
                   >
                     <kbd
                       className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-mono text-[15px] font-bold ${
                         active && ch.digit === "1"
-                          ? "bg-[#4ca3a8] text-[#081315]"
+                          ? "bg-(--c-4ca3a8) text-(--c-081315)"
                           : active
-                            ? "bg-white/[0.1] text-[#e6edf3]"
-                            : "bg-white/[0.05] text-[#656d76]"
+                            ? "bg-(--c-ov)/[0.1] text-(--c-e6edf3)"
+                            : "bg-(--c-ov)/[0.05] text-(--c-656d76)"
                       }`}
                     >
                       {ch.digit}
                     </kbd>
                     <span className="flex min-w-0 flex-1 flex-col gap-1">
-                      <span className="text-[14.5px] font-semibold leading-snug">{ch.labelHi}</span>
-                      <span className="text-[12px] text-[#8b949e]">{ch.labelEn}</span>
+                      <span className="text-[14.5px] font-semibold leading-snug">{t(ch.labelEn)}</span>
                     </span>
                   </button>
                 );
@@ -555,14 +578,14 @@ export default function CallPage() {
 
           {/* RIGHT: Caller Context + Spacious Bilingual Transcript + Booking Outcome */}
           <section className="flex flex-col gap-4">
-            <div className="flex flex-col gap-4 rounded-2xl border border-white/[0.08] bg-[#161b22] p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3.5">
+            <div className="flex flex-col gap-4 rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22) p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-(--c-ov)/[0.07] pb-3.5">
                 <div className="flex flex-col gap-1">
-                  <h1 className="text-[17px] font-semibold text-[#e6edf3]">
-                    फ़ोन IVR बुकिंग · Phone Helpline
+                  <h1 className="text-[17px] font-semibold text-(--c-e6edf3)">
+                    {t("Phone helpline")}
                   </h1>
-                  <p className="text-[12.5px] text-[#8b949e]">
-                    Barge-in enabled — speak or press <span className="font-mono text-[#c9d1d9]">1 / 2 / 0</span> even while IVR is talking
+                  <p className="text-[12.5px] text-(--c-8b949e)">
+                    Barge-in enabled — speak or press <span className="font-mono text-(--c-c9d1d9)">1 / 2 / 0</span> even while IVR is talking
                   </p>
                 </div>
 
@@ -581,19 +604,19 @@ export default function CallPage() {
                         key={lbl}
                         className={`inline-flex items-center gap-1.5 font-medium ${
                           done
-                            ? "text-[#5ac48d]"
+                            ? "text-(--c-5ac48d)"
                             : active
-                              ? "text-[#5bb3b8]"
-                              : "text-[#656d76]"
+                              ? "text-(--c-5bb3b8)"
+                              : "text-(--c-656d76)"
                         }`}
                       >
                         <span
                           className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono text-[11px] ${
                             done
-                              ? "bg-[#46b980]/20 text-[#5ac48d]"
+                              ? "bg-(--c-46b980)/20 text-(--c-5ac48d)"
                               : active
-                                ? "bg-[#4ca3a8] text-[#081315]"
-                                : "bg-white/[0.06] text-[#656d76]"
+                                ? "bg-(--c-4ca3a8) text-(--c-081315)"
+                                : "bg-(--c-ov)/[0.06] text-(--c-656d76)"
                           }`}
                         >
                           {done ? "✓" : num}
@@ -609,8 +632,8 @@ export default function CallPage() {
                 <div className="flex flex-col gap-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_110px]">
                     <div>
-                      <label htmlFor="caller" className="mb-1 block text-[12.5px] font-medium text-[#8b949e]">
-                        Caller number (demo)
+                      <label htmlFor="caller" className="mb-1 block text-[12.5px] font-medium text-(--c-8b949e)">
+                        {t("Caller number (demo)")}
                       </label>
                       <input
                         id="caller"
@@ -625,8 +648,8 @@ export default function CallPage() {
                       />
                     </div>
                     <div>
-                      <label htmlFor="age" className="mb-1 block text-[12.5px] font-medium text-[#8b949e]">
-                        Age (opt.)
+                      <label htmlFor="age" className="mb-1 block text-[12.5px] font-medium text-(--c-8b949e)">
+                        {t("Age (opt.)")}
                       </label>
                       <input
                         id="age"
@@ -644,50 +667,49 @@ export default function CallPage() {
                     </div>
                   </div>
 
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-[#8b949e]">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-(--c-8b949e)">
                     <input
                       type="checkbox"
                       checked={consent}
                       onChange={(e) => setConsent(e.target.checked)}
-                      className="h-4 w-4 cursor-pointer accent-[#4ca3a8]"
+                      className="h-4 w-4 cursor-pointer accent-(--c-4ca3a8)"
                     />
-                    Allow voice recording (30-day auto-delete)
+                    {t("Allow voice recording (30-day auto-delete)")}
                   </label>
 
                   {setupError && (
                     <div
                       role="alert"
-                      className="flex flex-col gap-1.5 rounded-lg border border-[#d8a648]/35 bg-[#d8a648]/10 px-3.5 py-2.5 text-[#f0ca78]"
+                      className="flex flex-col gap-1.5 rounded-lg border border-(--c-d8a648)/35 bg-(--c-d8a648)/10 px-3.5 py-2.5 text-(--c-f0ca78)"
                     >
-                      <span className="text-[13.5px] font-medium leading-[1.6]">{setupError.hi}</span>
-                      <span className="text-[12.5px] opacity-85">{setupError.en}</span>
+                      <span className="text-[13.5px] font-medium leading-[1.6]">{t(setupError.en)}</span>
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[#8b949e]">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-(--c-8b949e)">
                   <span>
-                    Caller: <strong className="font-mono text-[#e6edf3]">{caller || "Anonymous"}</strong>
+                    Caller: <strong className="font-mono text-(--c-e6edf3)">{caller || "Anonymous"}</strong>
                   </span>
                   {age.trim() && (
                     <span>
-                      Age: <strong className="text-[#e6edf3]">{age.trim()}</strong>
+                      Age: <strong className="text-(--c-e6edf3)">{age.trim()}</strong>
                     </span>
                   )}
                   <span>
-                    Recording: <strong className="text-[#e6edf3]">{consent ? "Allowed" : "Off"}</strong>
+                    Recording: <strong className="text-(--c-e6edf3)">{consent ? "Allowed" : "Off"}</strong>
                   </span>
                 </div>
               )}
             </div>
 
             {/* Live Transcript Window */}
-            <div className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#161b22]">
-              <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3">
-                <span className="text-[12px] font-semibold uppercase tracking-[0.07em] text-[#656d76]">
-                  Live IVR Transcript
+            <div className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-(--c-ov)/[0.08] bg-(--c-161b22)">
+              <div className="flex items-center justify-between border-b border-(--c-ov)/[0.06] px-5 py-3">
+                <span className="text-[12px] font-semibold uppercase tracking-[0.07em] text-(--c-656d76)">
+                  {t("Live IVR Transcript")}
                 </span>
-                <span className="text-[12px] text-[#656d76]">
+                <span className="text-[12px] text-(--c-656d76)">
                   {micSupported()
                     ? "8 kHz telephone bandpass WAV"
                     : "Demo audio mode (no mic)"}
@@ -698,34 +720,34 @@ export default function CallPage() {
                 ref={screenRef}
                 aria-live="polite"
                 data-testid="call-screen"
-                className="flex max-h-[340px] min-h-[240px] flex-1 flex-col gap-3 overflow-auto bg-[#0f1318] p-4"
+                className="flex max-h-[340px] min-h-[240px] flex-1 flex-col gap-3 overflow-auto bg-(--c-0f1318) p-4"
               >
                 {messages.map((m) => (
                   <div
                     key={m.id}
                     className={`flex max-w-[90%] flex-col gap-2 rounded-xl ${
                       m.kind === "ivr"
-                        ? "self-start border border-white/[0.06] bg-[#161b22] px-4 py-3 text-[#e6edf3]"
+                        ? "self-start border border-(--c-ov)/[0.06] bg-(--c-161b22) px-4 py-3 text-(--c-e6edf3)"
                         : m.kind === "me"
-                          ? "self-end bg-[#4ca3a8]/16 px-4 py-2.5 text-[#d5f2f4]"
-                          : "self-center px-2 py-1 text-center text-[12.5px] text-[#8b949e]"
+                          ? "self-end bg-(--c-4ca3a8)/16 px-4 py-2.5 text-(--c-d5f2f4)"
+                          : "self-center px-2 py-1 text-center text-[12.5px] text-(--c-8b949e)"
                     }`}
                   >
                     <p className={m.kind === "ivr" ? "text-[15px] leading-[1.7]" : "text-[14px] leading-relaxed"}>
-                      {m.text}
+                      {t(m.text)}
                       {m.trackUrl && (
                         <a
                           href={m.trackUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="ml-1 font-semibold text-[#5bb3b8] underline"
+                          className="ml-1 font-semibold text-(--c-5bb3b8) underline"
                         >
-                          open queue tracker
+                          {t("open queue tracker")}
                         </a>
                       )}
                     </p>
                     {m.subText && (
-                      <p className="text-[13px] leading-relaxed text-[#8b949e]">{m.subText}</p>
+                      <p className="text-[13px] leading-relaxed text-(--c-8b949e)">{t(m.subText)}</p>
                     )}
                   </div>
                 ))}
@@ -736,28 +758,28 @@ export default function CallPage() {
                 <div
                   className={`flex flex-wrap items-center justify-between gap-3 border-t px-5 py-4 ${
                     outcome.kind === "PRE_BOOKED"
-                      ? "border-[#46b980]/25 bg-[#46b980]/[0.08]"
-                      : "border-[#d8a648]/25 bg-[#d8a648]/[0.08]"
+                      ? "border-(--c-46b980)/25 bg-(--c-46b980)/[0.08]"
+                      : "border-(--c-d8a648)/25 bg-(--c-d8a648)/[0.08]"
                   }`}
                 >
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center gap-2">
                       <span
                         className={`font-mono text-[16px] font-bold ${
-                          outcome.kind === "PRE_BOOKED" ? "text-[#5ac48d]" : "text-[#e5bc69]"
+                          outcome.kind === "PRE_BOOKED" ? "text-(--c-5ac48d)" : "text-(--c-e5bc69)"
                         }`}
                       >
                         {outcome.refCode}
                       </span>
-                      <span className="text-[13px] font-medium text-[#e6edf3]">
+                      <span className="text-[13px] font-medium text-(--c-e6edf3)">
                         {outcome.kind === "PRE_BOOKED"
                           ? "Pre-Booked · Check in at Counter"
                           : "Escalated · Staff Callback Requested"}
                       </span>
                     </div>
                     {outcome.cutoff && (
-                      <span className="text-[12.5px] text-[#8b949e]">
-                        Check in before <strong className="font-mono text-[#c9d1d9]">{outcome.cutoff}</strong> today
+                      <span className="text-[12.5px] text-(--c-8b949e)">
+                        Check in before <strong className="font-mono text-(--c-c9d1d9)">{outcome.cutoff}</strong> today
                       </span>
                     )}
                   </div>
@@ -767,9 +789,9 @@ export default function CallPage() {
                       href={outcome.trackUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex h-9 items-center rounded-lg bg-[#4ca3a8] px-4 text-[13.5px] font-semibold text-[#081315] no-underline transition hover:bg-[#5bb3b8] hover:text-[#081315]"
+                      className="inline-flex h-9 items-center rounded-lg bg-(--c-4ca3a8) px-4 text-[13.5px] font-semibold text-(--c-081315) no-underline transition hover:bg-(--c-5bb3b8) hover:text-(--c-081315)"
                     >
-                      Open Tracker ↗
+                      {t("Open Tracker ↗")}
                     </a>
                   )}
                 </div>
@@ -786,26 +808,24 @@ export default function CallPage() {
 
       <EmergencyOverlay visible={emgModal.visible} testId="call-emergency">
         <h1 className="text-[clamp(1.85rem,5.5vw,2.8rem)] font-bold tracking-tight text-white">
-          DIAL 108 NOW · तुरंत 108 डायल करें
+          {t("DIAL 108 NOW")}
         </h1>
         <div className="flex max-w-[680px] flex-col gap-4">
-          <p className="text-[clamp(1.1rem,3vw,1.35rem)] leading-[1.7] text-[#fff2f2]">
-            {emgModal.hi}
-          </p>
-          <p className="text-[clamp(0.98rem,2.5vw,1.2rem)] leading-relaxed text-[#fff2f2]/90">
-            {emgModal.en}
+          <p className="text-[clamp(1.1rem,3vw,1.35rem)] leading-[1.7] text-(--c-fff2f2)">
+            {lang === "hi" && emgModal.hi ? emgModal.hi : t(emgModal.en)}
           </p>
         </div>
         <a
           href="tel:108"
-          className="inline-flex h-14 items-center justify-center rounded-xl bg-white px-7 text-[18px] font-bold text-[#8c1616] no-underline shadow-[0_8px_24px_rgba(0,0,0,0.3)]"
+          className="inline-flex h-14 items-center justify-center rounded-xl bg-white px-7 text-[18px] font-bold text-(--c-8c1616) no-underline shadow-[0_8px_24px_rgba(0,0,0,0.3)]"
         >
-          Call 108 Emergency
+          {t("Call 108 Emergency")}
         </a>
+        <AmbulanceLink phone={caller} />
         <button
           type="button"
           onClick={() => setEmgModal((m) => ({ ...m, visible: false }))}
-          className="inline-flex h-10 cursor-pointer items-center justify-center rounded-lg border border-white/40 bg-white/10 px-4 text-[14px] font-medium text-white"
+          className="inline-flex h-10 cursor-pointer items-center justify-center rounded-lg border border-(--c-ov)/40 bg-(--c-ov)/10 px-4 text-[14px] font-medium text-white"
         >
           Close
         </button>

@@ -1,52 +1,18 @@
-"""Staff pharmacy dispensing, delivery tracking and printable receipt data."""
+"""Pharmacy counter (STAFF with the PHARMACY desk): look up a token, dispense, confirm delivery. Patient side: delivery request."""
 from __future__ import annotations
 
 import json
-import sqlite3
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from .. import clock
 from ..models import DeliveryAddress, DispenseBody, PrescriptionBody
-from .deps import get_hub, require_staff
+from ..services import pharmacy
+from .deps import current_user, get_hub, not_in_outage, rate_limit, require_desk
 
-# Two routers: staff (PIN-protected) and public patient-facing endpoints
-router = APIRouter(prefix="/api/pharmacy", dependencies=[Depends(require_staff)])
-patient_router = APIRouter(prefix="/api/pharmacy")
+router = APIRouter(prefix="/api/pharmacy", dependencies=[Depends(require_desk("PHARMACY"))])
+patient_router = APIRouter(prefix="/api/pharmacy", dependencies=[Depends(not_in_outage)])
 
-
-def _order(conn: sqlite3.Connection, token_id: int) -> dict:
-    token = conn.execute("""SELECT t.*, i.patient_name, i.patient_age, i.gender, i.phone,
-        i.patient_id, i.final_opd, i.confirmed_at, p.name AS profile_name, p.phone AS profile_phone,
-        p.age AS profile_age, p.gender AS profile_gender
-        FROM tokens t JOIN intakes i ON i.id=t.intake_id LEFT JOIN patients p ON p.id=t.patient_id
-        WHERE t.id=?""", (token_id,)).fetchone()
-    if not token:
-        raise HTTPException(404, detail={"code": "invalid_token", "message": "Token not found"})
-    row = conn.execute("SELECT * FROM pharmacy_orders WHERE token_id=?", (token_id,)).fetchone()
-    items = []
-    if row:
-        items = [dict(x) for x in conn.execute("SELECT * FROM pharmacy_items WHERE order_id=? ORDER BY id", (row["id"],))]
-    return {"token": dict(token), "order": dict(row) if row else None, "items": items}
-
-
-def _public(data: dict) -> dict:
-    t, o = data["token"], data["order"]
-    addr = None
-    if o and o.get("delivery_address_json"):
-        try:
-            addr = json.loads(o["delivery_address_json"])
-        except Exception:
-            addr = None
-    return {"token": {"id": t["id"], "token_number": t["token_number"], "opd_code": t["opd_code"],
-             "patient_name": t["patient_name"] or t["profile_name"] or "", "age": t["patient_age"] if t["patient_age"] is not None else t["profile_age"],
-             "gender": t["gender"] or t["profile_gender"] or "", "phone": t["phone"] or t["profile_phone"] or "",
-             "doctor_name": o["doctor_name"] if o else "", "visit_date": t["service_date"]},
-            "status": o["status"] if o else "PENDING", "order": o,
-            "delivery_address": addr,
-            "items": data["items"], "locked": bool(o and o["status"] == "SUPPLIED")}
-
-
-# ————————————————————————————————————————— Staff endpoints ————————————————————————————————————————
 
 @router.get("/lookup")
 def lookup(request: Request, token_id: int | None = Query(None, ge=1), token_number: int | None = Query(None, ge=1),
@@ -77,41 +43,29 @@ def lookup(request: Request, token_id: int | None = Query(None, ge=1), token_num
             found = matches[0]
         if not found:
             raise HTTPException(404, detail={"code": "invalid_token", "message": "Token not found"})
-        return _public(_order(conn, found["id"]))
+        return pharmacy.staff_view(pharmacy.order(conn, found["id"]))
 
 
 @router.put("/token/{token_id}/prescription")
 def save_prescription(token_id: int, body: PrescriptionBody, request: Request):
-    hub = get_hub(request); now = clock.ts()
-    with hub.db.tx() as conn:
-        data = _order(conn, token_id)
-        if data["order"] and data["order"]["status"] != "PENDING":
-            raise HTTPException(409, detail={"code": "order_locked", "message": "Prescription cannot change after dispensing begins"})
-        if data["order"]:
-            oid = data["order"]["id"]
-            conn.execute("DELETE FROM pharmacy_items WHERE order_id=?", (oid,))
-            conn.execute("UPDATE pharmacy_orders SET doctor_name=?, updated_at=? WHERE id=?", (body.doctor_name, now, oid))
-        else:
-            cur = conn.execute("INSERT INTO pharmacy_orders(token_id,doctor_name,created_at,updated_at) VALUES(?,?,?,?)",
-                               (token_id, body.doctor_name, now, now)); oid = cur.lastrowid
-        conn.executemany("""INSERT INTO pharmacy_items(order_id,medicine_name,dosage,frequency,duration,prescribed_quantity,doctor_notes)
-            VALUES(?,?,?,?,?,?,?)""", [(oid, x.medicine_name, x.dosage, x.frequency, x.duration, x.quantity, x.doctor_notes) for x in body.items])
-        return _public(_order(conn, token_id))
+    """Pharmacist enters a paper prescription (same rules as the doctor screen)."""
+    with get_hub(request).db.tx() as conn:
+        return pharmacy.save_prescription(conn, token_id, body.doctor_name, body.items)
 
 
 @router.post("/token/{token_id}/dispense")
-def dispense(token_id: int, body: DispenseBody, request: Request):
+def dispense(token_id: int, body: DispenseBody, request: Request, user: dict = Depends(current_user)):
     hub = get_hub(request); now = clock.ts()
-    pharmacist = "Staff PIN user"
+    pharmacist = f"{user['user_code']} {user['name']}"[:100]
     with hub.db.tx() as conn:
-        data = _order(conn, token_id); order = data["order"]
+        data = pharmacy.order(conn, token_id); order = data["order"]
         if not order or not data["items"]:
             raise HTTPException(409, detail={"code": "prescription_missing", "message": "Add the doctor's prescription before dispensing"})
         if order["status"] == "SUPPLIED":
             raise HTTPException(409, detail={"code": "already_supplied", "message": "Medicines have already been supplied"})
         if order["status"] == "OUT_FOR_DELIVERY":
             raise HTTPException(409, detail={"code": "already_confirmed", "message": "Delivery order is already confirmed"})
-        if body.fulfilment == "HOME_DELIVERY" and not body.delivery_address:
+        if body.fulfilment == "HOME_DELIVERY" and not body.delivery_address and not order.get("delivery_address_json"):
             raise HTTPException(422, detail={"code": "delivery_address_required", "message": "Complete the delivery address and receiver phone"})
         existing = {x["id"]: x for x in data["items"]}
         submitted = {x.item_id: x for x in body.items}
@@ -151,83 +105,45 @@ def dispense(token_id: int, body: DispenseBody, request: Request):
              now if status == "SUPPLIED" else None, pharmacist if status == "SUPPLIED" else None, now, token_id))
         if cur.rowcount != 1:
             raise HTTPException(409, detail={"code": "already_supplied", "message": "Order was updated by another pharmacist"})
-        return _public(_order(conn, token_id))
+        return pharmacy.staff_view(pharmacy.order(conn, token_id))
 
 
 @router.post("/token/{token_id}/delivered")
-def mark_delivered(token_id: int, request: Request):
+def mark_delivered(token_id: int, request: Request, user: dict = Depends(current_user)):
     hub = get_hub(request); now = clock.ts()
     with hub.db.tx() as conn:
-        data = _order(conn, token_id); o = data["order"]
+        data = pharmacy.order(conn, token_id); o = data["order"]
         if not o or o["status"] != "OUT_FOR_DELIVERY":
             raise HTTPException(409, detail={"code": "not_out_for_delivery", "message": "Only confirmed delivery orders can be marked delivered"})
-        cur = conn.execute("UPDATE pharmacy_orders SET status='SUPPLIED',supplied_at=?,supplied_by='Staff PIN user',updated_at=? WHERE token_id=? AND status='OUT_FOR_DELIVERY'",
-                           (now, now, token_id))
+        cur = conn.execute("UPDATE pharmacy_orders SET status='SUPPLIED',supplied_at=?,supplied_by=?,updated_at=? WHERE token_id=? AND status='OUT_FOR_DELIVERY'",
+                           (now, f"{user['user_code']} {user['name']}"[:100], now, token_id))
         if cur.rowcount != 1:
             raise HTTPException(409, detail={"code": "order_changed", "message": "Delivery order changed; reload it"})
-        return _public(_order(conn, token_id))
+        return pharmacy.staff_view(pharmacy.order(conn, token_id))
 
 
-# ————————————————————————————————————————— Patient-facing (no staff PIN) ————————————————————————
 
-class _DeliveryRequestBody(DeliveryAddress):
-    """Patient-facing: request home delivery of medicines by providing delivery address."""
-    pass
+# ————————————————————————————————————————— Patient-facing (no login) ————————————————————————
 
 
-@patient_router.post("/track/{slug}/request-delivery")
-def patient_request_delivery(slug: str, body: _DeliveryRequestBody, request: Request):
-    """Patient uses their QR/tracking link to pre-register a home delivery address.
-    The pharmacy staff will still confirm the actual dispense. This just saves the preferred address
-    so the pharmacist can pre-fill it and the patient sees HOME_DELIVERY status on their token.
-    Only allowed when the order is PENDING (prescription written but not yet dispensed)."""
+@patient_router.post("/track/{slug}/request-delivery", dependencies=[Depends(rate_limit("rx-delivery", 5, 600))])
+def patient_request_delivery(slug: str, body: DeliveryAddress, request: Request):
+    """Patient pre-registers a home-delivery address from their tracker link. Only while the order is PENDING;
+    the pharmacist still confirms. The address is never echoed back on public endpoints."""
     hub = get_hub(request)
     now = clock.ts()
     with hub.db.tx() as conn:
-        # Look up token by track_slug
         token = conn.execute("SELECT id FROM tokens WHERE track_slug=?", (slug,)).fetchone()
         if not token:
             raise HTTPException(404, detail={"code": "token_not_found", "message": "Token not found"})
-        token_id = token["id"]
-        order = conn.execute("SELECT id, status FROM pharmacy_orders WHERE token_id=?", (token_id,)).fetchone()
-        if not order:
+        row = conn.execute("SELECT id, status FROM pharmacy_orders WHERE token_id=?", (token["id"],)).fetchone()
+        if not row:
             raise HTTPException(409, detail={"code": "prescription_not_ready",
                                              "message": "Doctor has not written the prescription yet. Please wait."})
-        if order["status"] != "PENDING":
+        if row["status"] != "PENDING":
             raise HTTPException(409, detail={"code": "order_locked",
-                                             "message": f"Cannot change delivery preference: order is {order['status']}"})
-        # Save the patient's preferred delivery address on the order
-        address_json = json.dumps(body.model_dump())
-        conn.execute(
-            "UPDATE pharmacy_orders SET delivery_address_json=?, fulfilment='HOME_DELIVERY', updated_at=? WHERE id=?",
-            (address_json, now, order["id"]))
-        return {"ok": True, "message": "Home delivery address saved. The pharmacist will confirm and dispatch your medicines."}
-
-
-@patient_router.get("/track/{slug}/status")
-def patient_pharmacy_status(slug: str, request: Request):
-    """Patient-facing: return pharmacy order status (no PII beyond what the tracker exposes)."""
-    hub = get_hub(request)
-    with hub.db.read() as conn:
-        token = conn.execute("SELECT id FROM tokens WHERE track_slug=?", (slug,)).fetchone()
-        if not token:
-            raise HTTPException(404, detail={"code": "token_not_found", "message": "Token not found"})
-        order = conn.execute(
-            "SELECT status, fulfilment, delivery_address_json, delivery_charge, supplied_at, grand_total "
-            "FROM pharmacy_orders WHERE token_id=?", (token["id"],)).fetchone()
-        if not order:
-            return {"status": "NONE", "message": "No prescription written yet"}
-        addr = None
-        if order["delivery_address_json"]:
-            try:
-                addr = json.loads(order["delivery_address_json"])
-            except Exception:
-                addr = None
-        return {
-            "status": order["status"],
-            "fulfilment": order["fulfilment"],
-            "delivery_charge": order["delivery_charge"],
-            "supplied_at": order["supplied_at"],
-            "grand_total": order["grand_total"],
-            "delivery_address": addr,
-        }
+                                             "message": f"Cannot change delivery preference: order is {row['status']}"})
+        conn.execute("UPDATE pharmacy_orders SET delivery_address_json=?, fulfilment='HOME_DELIVERY', updated_at=? "
+                     "WHERE id=?", (json.dumps(body.model_dump()), now, row["id"]))
+        return {"ok": True, "pharmacy": pharmacy.public_status(conn, token["id"]),
+                "message": "Home delivery address saved. The pharmacist will confirm and dispatch your medicines."}

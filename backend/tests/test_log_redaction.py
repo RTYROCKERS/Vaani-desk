@@ -1,4 +1,4 @@
-"""Logs never carry the WS staff PIN (?pin=) or tracker slugs — including uvicorn's own WebSocket lines."""
+"""Logs never carry WS session tokens (?token=), the old ?pin= or tracker slugs — incl. uvicorn WebSocket lines."""
 import logging
 
 from app.logging_setup import RedactFilter
@@ -25,3 +25,9 @@ def test_plain_messages_untouched():
     r = _rec("startup %s", "ok")
     RedactFilter().filter(r)
     assert r.getMessage() == "startup ok" and r.args == ("ok",)
+
+
+def test_ws_session_token_redacted():
+    r = _rec('%s - "WebSocket %s" [accepted]', ("172.30.10.2", 0), "/ws/doctor?token=Zx9_secretSessionToken")
+    RedactFilter().filter(r)
+    assert "secretSessionToken" not in r.getMessage() and "/ws/doctor?<redacted>" in r.getMessage()

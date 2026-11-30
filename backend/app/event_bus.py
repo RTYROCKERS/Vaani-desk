@@ -16,15 +16,28 @@ from .models import Event
 
 log = logging.getLogger("opd.bus")
 
-ROLES = ("monitor", "counter", "doctor", "display", "track", "kiosk", "call", "web", "admin")
-STAFF_ROLES = frozenset({"counter", "doctor", "admin"})
+ROLES = ("monitor", "counter", "doctor", "pharmacy", "emergency", "display", "track", "kiosk", "call", "web", "admin")
+STAFF_ROLES = frozenset({"counter", "doctor", "pharmacy", "emergency", "admin", "monitor"})
+# Which account may open each staff channel: (user roles, desk). ADMIN may open every channel.
+WS_ACCESS: dict[str, tuple[tuple[str, ...], str | None]] = {
+    "counter": (("STAFF",), "COUNTER"),
+    "pharmacy": (("STAFF",), "PHARMACY"),
+    "emergency": (("STAFF",), "EMERGENCY"),
+    "doctor": (("DOCTOR",), None),
+    "admin": (("ADMIN",), None),
+    "monitor": (("ADMIN",), None),
+}
 ALL = frozenset(ROLES)
 
 ROUTING: dict[str, frozenset[str]] = {
     "pipeline_step": frozenset({"monitor", "counter", "doctor", "admin"}),
     "event_log": frozenset({"monitor", "counter", "admin"}),
-    "queue_update": frozenset({"monitor", "counter", "doctor", "display", "track", "admin"}),
-    "emergency_alert": frozenset({"monitor", "counter", "admin"}),
+    "queue_update": frozenset({"monitor", "counter", "doctor", "pharmacy", "display", "track", "admin"}),
+    "emergency_alert": frozenset({"monitor", "counter", "emergency", "admin"}),
+    # ambulance cases: the desk, the assigned doctor (filters by doctor_user_id) and admin; the public status page
+    # only hears "something changed" (no ids) and re-fetches its own case by slug
+    "emergency_case_update": frozenset({"monitor", "emergency", "doctor", "admin"}),
+    "emergency_status": frozenset({"track"}),
     "display_announce": frozenset({"display", "monitor", "doctor"}),
     "llm_update": frozenset({"monitor", "counter", "doctor"}),
     "client_presence": frozenset({"monitor", "admin"}),

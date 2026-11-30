@@ -3,8 +3,8 @@ name: ops
 # READ-ONLY production report (Actions → ops → Run workflow). Nothing is restarted or changed.
 # Per box: compose ps, restarts/OOM, docker stats, last N log lines, memory/swap/disk, backup timer + latest backup,
 # TLS certificate expiry, ai-gateway /health + loaded model. Output is redacted (query strings, track slugs, PIN
-# values, IPs, site host) before it is printed, and a leak check counts PIN / slug / ?pin= occurrences in the RAW
-# text (raw text is never printed or uploaded). Secrets: SECRETKEY, STAFF_PIN (only for the leak check).
+# values, IPs, site host) before it is printed, and a leak check counts admin-password / slug / ?token= occurrences in the RAW
+# text (raw text is never printed or uploaded). Secrets: SECRETKEY, ADMIN_INITIAL_PASSWORD (only for the leak check).
 on:
   workflow_dispatch:
     inputs:
@@ -59,7 +59,7 @@ jobs:
 
       - name: Collect + redact + leak check
         env:
-          STAFF_PIN: ${{ secrets.STAFF_PIN }}
+          ADMIN_INITIAL_PASSWORD: ${{ secrets.ADMIN_INITIAL_PASSWORD }}
           SITE: ${{ steps.pre.outputs.site }}
           LINES: ${{ inputs.lines }}
           BOX: ${{ inputs.box }}
@@ -73,18 +73,18 @@ jobs:
               echo "::warning::$2 box: report exited non-zero (box stopped or unreachable?)"
             fi
             # leak check on the RAW text (counts only)
-            pin_hits=0; [ -n "${STAFF_PIN:-}" ] && pin_hits="$(grep -cF -- "$STAFF_PIN" "$raw" || true)"
-            q_hits="$(grep -cE '\?(pin|s)=' "$raw" || true)"
+            pin_hits=0; [ -n "${ADMIN_INITIAL_PASSWORD:-}" ] && pin_hits="$(grep -cF -- "$ADMIN_INITIAL_PASSWORD" "$raw" || true)"
+            q_hits="$(grep -cE '\?(token|pin|s)=' "$raw" || true)"
             slug_hits="$(grep -cE '/track/[A-Za-z0-9_-]{8,}' "$raw" || true)"
-            echo "LEAK CHECK ($2): lines containing the PIN=$pin_hits, '?pin=/?s=' query strings=$q_hits, /track/<slug>=$slug_hits"
+            echo "LEAK CHECK ($2): lines containing the admin password=$pin_hits, '?token=/?s=' query strings=$q_hits, /track/<slug>=$slug_hits"
             {
               echo "### $2 box"
-              echo "- lines containing the STAFF_PIN: **$pin_hits**"
-              echo "- lines with \`?pin=\` / \`?s=\` query strings: **$q_hits**"
+              echo "- lines containing the admin password: **$pin_hits**"
+              echo "- lines with \`?token=\` / \`?s=\` query strings: **$q_hits**"
               echo "- lines with \`/track/<slug>\`: **$slug_hits**"
             } >> "$GITHUB_STEP_SUMMARY"
             if [ "$pin_hits" != 0 ] || [ "$q_hits" != 0 ] || [ "$slug_hits" != 0 ]; then
-              echo "::error::$2 box logs contain a PIN, query string or track slug (shown redacted below) — fix the log redaction"
+              echo "::error::$2 box logs contain a password, query string or track slug (shown redacted below) — fix the log redaction"
               fail=1
             fi
             bash infra/ops/redact.sh "$SITE" < "$raw"

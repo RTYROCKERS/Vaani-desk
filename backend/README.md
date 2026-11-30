@@ -7,12 +7,12 @@ Boots with **zero secrets**; with no AI box configured every AI step falls back 
 cd backend
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
-python run.py                      # 0.0.0.0:8000, DEMO_MODE=true, staff auth open (development, no STAFF_PIN)
-python -m pytest                   # 205 tests
-STAFF_PIN=1234 python run.py       # staff endpoints now need header X-Staff-Pin: 1234
+python run.py                      # 0.0.0.0:8000, DEMO_MODE=true, demo logins A0001 … C0001 / demo1234
+python -m pytest
+APP_ENV=production ADMIN_INITIAL_PASSWORD='change-me-8+' python run.py   # no demo logins; creates admin A0001
 ```
 
-Docker: `docker build -t opd-backend backend && docker run -p 8000:8000 -v opd-data:/data -e STAFF_PIN=... opd-backend`
+Docker: `docker build -t opd-backend backend && docker run -p 8000:8000 -v opd-data:/data -e ADMIN_INITIAL_PASSWORD=... opd-backend`
 (non-root uid 10001, `uvicorn --host 0.0.0.0 --port 8000 --proxy-headers`, single worker — the event bus and
 rate limiter are in-process).
 
@@ -48,15 +48,22 @@ rate limiter are in-process).
 
 ## Auth model
 
-`STAFF_PIN` protects `/api/counter/*`, `/api/doctor/*`, `/api/admin/*`, `/api/demo/*` (header `X-Staff-Pin`) and
-WebSocket roles `counter`, `doctor`, `admin` (`/ws/counter?pin=...`). 10 wrong PINs per IP per 5 min → 429.
-`APP_ENV=production` without `STAFF_PIN` fails closed (503). Public: kiosk/call/web intake (rate-limited),
+Personal accounts with role codes (`C0001` patient household, `D0001` doctor, `S0001` staff, `A0001` admin):
+scrypt password hashes (per-user salt), opaque session tokens (`Authorization: Bearer …`; only the SHA-256 is
+stored; 12 h for staff/doctor/admin, 30 days for patients; logout revokes). Login: 10 tries / 10 min per IP+login,
+5 wrong passwords lock the account for 15 min. Role checks: counter → STAFF with the COUNTER desk, pharmacy →
+PHARMACY desk, emergency desk → EMERGENCY desk, `/api/doctor/*` → DOCTOR (own department only), admin /
+analytics / demo → ADMIN (ADMIN passes every check). 401 without a session, 403 for the wrong role. Staff
+WebSockets (`counter`, `pharmacy`, `emergency`, `doctor`, `admin`, `monitor`) need `?token=` or a first message
+`{"type":"auth","token":…}`. The first admin comes from `ADMIN_INITIAL_PASSWORD`; demo accounts only outside
+production. (Replaces the old shared `STAFF_PIN`.) Public: kiosk/call/web intake (rate-limited),
 display, track, config, scripts, TTS, health. WebSocket `Origin` must be in `ALLOWED_ORIGINS`.
 
 ## Endpoints
 
 Everything in README §8, plus: `GET /healthz` (liveness), `GET /readyz[?strict=1]` (DB; AI reported, required only
-with `strict`), `GET /api/config` (incl. `features`, below), `GET /api/opds`, `GET /api/scripts`, `POST /api/auth/check`, `POST /api/tts`
+with `strict`), `GET /api/config` (incl. `features`, below), `GET /api/opds`, `GET /api/scripts`, `/api/auth/*` (register, login, OTP login, forgot/reset, me, logout), `/api/me/family`,
+`/api/me/visits`, `/api/admin/users`, `POST /api/tts`
 (WAV or `204 X-TTS-Fallback: browser`), `GET /api/qr?path=/kiosk.html`, `GET /api/events/recent`,
 `GET /api/display/announcements?after=<seq>`, `GET /api/demo/scenarios`, `POST /api/admin/retention/run`.
 HTML routes from the spec are served by the static frontend instead (Session 2). Errors are always
@@ -85,8 +92,8 @@ Drives the "key not set — demo simulation" badges. Values never contain hosts,
 | Key | Values |
 |---|---|
 | `stt`, `tts`, `llm` | `live` (AI_BASE_URL set, DEMO_MODE off **and** the AI box's `/health` reports that engine up — probed at most every `AI_HEALTH_TTL_S`=30 s, `/readyz` always probes fresh) · `unavailable` (AI box configured but down / engine not loaded → template / browser fallbacks) · `demo_simulation` (DEMO_MODE on — the zero-config default; never probes) · `not_configured` (DEMO_MODE off, AI_BASE_URL empty → same fallbacks) |
-| `sms_otp` | `demo_simulation` (no SMS provider; OTP shown on screen when `DEMO_OTP_VISIBLE=true`) |
-| `staff_pin` | `set` · `not_set_open_demo` (development/test without PIN) · `not_set_locked` (production without PIN → staff APIs 503) |
+| `sms_otp` | `live` (WhatsApp configured) · `demo_simulation` (OTP shown on screen, never in production) · `not_configured` (production without WhatsApp) |
+| `accounts` | `demo_accounts` (demo logins seeded — never in production) · `ready` (an active admin exists) · `no_admin` (set `ADMIN_INITIAL_PASSWORD` and restart) |
 | `telephony` | `browser_simulator` (no SIP trunk; `/call` page) |
 
 Follows the runtime `POST /api/demo/mode` toggle. Covered by `tests/test_features.py`.

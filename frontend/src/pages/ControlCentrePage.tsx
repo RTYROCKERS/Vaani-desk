@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { appUrl } from "../utils/base";
 import { Button } from "../components/common/Button";
 import { FeatureRows } from "../components/common/FeatureBadge";
 import { Modal } from "../components/common/Modal";
@@ -10,7 +11,7 @@ import {
 } from "../components/control/LivePipelineSvg";
 import { SplitFrameDrawer } from "../components/control/SplitFrameDrawer";
 import { PageShell } from "../components/layout/PageShell";
-import { useAuth } from "../context/AuthContext";
+import { VoiceCommand } from "../components/voice/VoiceCommand";
 import { useToast } from "../context/ToastContext";
 import { usePageMeta } from "../hooks/useBodyClass";
 import { useDebouncedCallback } from "../hooks/useDebouncedCallback";
@@ -25,6 +26,7 @@ import type {
   WsEvent,
 } from "../types/api";
 import { errText, fmtMs, fmtTime } from "../utils/format";
+import { useT } from "../i18n";
 
 interface StationDef {
   role: string;
@@ -89,6 +91,24 @@ const STATIONS: StationDef[] = [
     routeLabel: "/doctor",
     unit: "Attendant",
     desc: "3-line structured brief & Call Next",
+    group: "ops",
+  },
+  {
+    role: "pharmacy",
+    path: "/pharmacy",
+    name: "Medicine Counter",
+    routeLabel: "/pharmacy",
+    unit: "Pharmacist",
+    desc: "Prescription, payment & home delivery",
+    group: "ops",
+  },
+  {
+    role: "emergency",
+    path: "/emergency-board",
+    name: "Emergency Desk",
+    routeLabel: "/emergency-board",
+    unit: "Desk PC",
+    desc: "Ambulance requests, trip status & on-call doctor",
     group: "ops",
   },
   {
@@ -168,9 +188,9 @@ function toTickerEntry(e: WsEvent): TickerEntry | null {
 }
 
 export default function ControlCentrePage() {
+  const t = useT();
   usePageMeta("OPD Hub — Control Centre", undefined, "en");
   const toast = useToast();
-  const { ensureStaff } = useAuth();
 
   const [cfg, setCfg] = useState<PublicConfig | null>(null);
   const [cfgError, setCfgError] = useState("");
@@ -226,10 +246,10 @@ export default function ControlCentrePage() {
         text: b.opd_code,
         dot:
           b.doctor_status === "IN_OPD"
-            ? "bg-[#46b980]"
+            ? "bg-(--c-46b980)"
             : b.doctor_status === "ON_BREAK"
-              ? "bg-[#d8a648]"
-              : "bg-[#656d76]",
+              ? "bg-(--c-d8a648)"
+              : "bg-(--c-656d76)",
         title: `${b.name_en}: ${b.doctor_status.replace("_", " ")}`,
       }));
     } catch {
@@ -328,7 +348,7 @@ export default function ControlCentrePage() {
       });
 
     return () => {
-      Object.values(nodeTimersRef.current).forEach((t) => t && window.clearTimeout(t));
+      Object.values(nodeTimersRef.current).forEach((tk) => tk && window.clearTimeout(tk));
     };
   }, [loadScenarios, refreshSnapshots, reloadConfig]);
 
@@ -361,7 +381,6 @@ export default function ControlCentrePage() {
 
   const staffCall = async (fn: () => Promise<void>) => {
     try {
-      await ensureStaff(cfgRef.current);
       if (!scenariosLoadedRef.current) {
         await loadScenarios();
         refreshSnapshots();
@@ -387,11 +406,11 @@ export default function ControlCentrePage() {
   const handleInject = () =>
     staffCall(async () => {
       if (!selectedScenario) {
-        toast("Choose a scenario first");
+        toast(t("Choose a scenario first"));
         return;
       }
       const r = await api<{ title: string }>(`/api/demo/inject/${selectedScenario}`, { method: "POST" });
-      toast(`Injected: ${r.title}`, "ok");
+      toast(`Injected: ${t(r.title)}`, "ok");
     });
 
   const handleOutage = () =>
@@ -422,7 +441,7 @@ export default function ControlCentrePage() {
         ? "Live local AI"
         : "Live mode (no AI box)";
 
-  const visibleTicker = tickFilter === "ALL" ? ticker : ticker.filter((t) => t.cat === tickFilter);
+  const visibleTicker = tickFilter === "ALL" ? ticker : ticker.filter((tk) => tk.cat === tickFilter);
   const intakeStations = STATIONS.filter((s) => s.group === "intake");
   const opsStations = STATIONS.filter((s) => s.group === "ops");
 
@@ -433,66 +452,66 @@ export default function ControlCentrePage() {
       <article
         key={s.role}
         data-testid={`station-${s.role}`}
-        className="group relative flex flex-col rounded-xl border border-white/[0.07] bg-[#161b22] p-5 transition hover:border-white/[0.15] hover:bg-[#191f28]"
+        className="group relative flex flex-col rounded-xl border border-(--c-ov)/[0.07] bg-(--c-161b22) p-5 transition hover:border-(--c-ov)/[0.15] hover:bg-(--c-191f28)"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             {s.path ? (
               <a
-                href={s.path}
+                href={appUrl(s.path)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#e6edf3] no-underline transition group-hover:text-[#5bb3b8]"
+                className="inline-flex items-center gap-1.5 text-[15px] font-semibold text-(--c-e6edf3) no-underline transition group-hover:text-(--c-5bb3b8)"
               >
-                <span>{s.name}</span>
+                <span>{t(s.name)}</span>
                 <span
                   aria-hidden="true"
-                  className="text-xs text-[#656d76] transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#5bb3b8]"
+                  className="text-xs text-(--c-656d76) transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-(--c-5bb3b8)"
                 >
                   ↗
                 </span>
               </a>
             ) : (
-              <span className="text-[15px] font-semibold text-[#e6edf3]">{s.name}</span>
+              <span className="text-[15px] font-semibold text-(--c-e6edf3)">{t(s.name)}</span>
             )}
-            <div className="mt-0.5 font-mono text-[12px] text-[#656d76]">{s.routeLabel}</div>
+            <div className="mt-0.5 font-mono text-[12px] text-(--c-656d76)">{s.routeLabel}</div>
           </div>
 
           {s.path && (
             <button
               type="button"
               data-testid={`qr-${s.role}`}
-              title={`Show QR code for ${s.name}`}
+              title={`Show QR code for ${t(s.name)}`}
               onClick={() => setQrStation(s)}
-              className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-transparent bg-transparent px-2 text-[12px] font-medium text-[#8b949e] transition hover:border-white/[0.1] hover:bg-white/[0.05] hover:text-[#e6edf3]"
+              className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-transparent bg-transparent px-2 text-[12px] font-medium text-(--c-8b949e) transition hover:border-(--c-ov)/[0.1] hover:bg-(--c-ov)/[0.05] hover:text-(--c-e6edf3)"
             >
               <SvgIcon name="qr" size={14} />
-              <span>QR</span>
+              <span>{t("QR")}</span>
             </button>
           )}
         </div>
 
-        <p className="mt-2.5 mb-0 text-[13.5px] leading-relaxed text-[#8b949e]">{s.desc}</p>
+        <p className="mt-2.5 mb-0 text-[13.5px] leading-relaxed text-(--c-8b949e)">{t(s.desc)}</p>
 
         {/* Live snapshot metadata — clean inline typography, no pill clutter */}
         {snapItems.length > 0 && (
-          <div className="mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-white/[0.06] pt-3 text-[12.5px] tabular-nums">
+          <div className="mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-(--c-ov)/[0.06] pt-3 text-[12.5px] tabular-nums">
             {snapItems.map((sp, i) => (
               <span
                 key={i}
-                title={sp.title}
+                title={sp.title ? t(sp.title) : undefined}
                 className={`inline-flex items-center gap-1.5 ${
                   sp.tone === "bad"
-                    ? "font-semibold text-[#e05d5d]"
+                    ? "font-semibold text-(--c-e05d5d)"
                     : sp.tone === "warn"
-                      ? "font-medium text-[#e5bc69]"
+                      ? "font-medium text-(--c-e5bc69)"
                       : sp.tone === "ok"
-                        ? "text-[#c9d1d9]"
-                        : "text-[#8b949e]"
+                        ? "text-(--c-c9d1d9)"
+                        : "text-(--c-8b949e)"
                 }`}
               >
                 {sp.dot && <span className={`inline-block h-1.5 w-1.5 rounded-full ${sp.dot}`} />}
-                {sp.text}
+                {t(sp.text)}
               </span>
             ))}
           </div>
@@ -501,13 +520,13 @@ export default function ControlCentrePage() {
         {/* Quiet presence footer */}
         <div
           data-testid={`presence-${s.role}`}
-          className="mt-auto flex items-center gap-2 pt-4 text-[12px] font-medium text-[#656d76] tabular-nums"
+          className="mt-auto flex items-center gap-2 pt-4 text-[12px] font-medium text-(--c-656d76) tabular-nums"
         >
           <span
-            className={`inline-block h-1.5 w-1.5 rounded-full ${n > 0 ? "bg-[#46b980]" : "bg-white/15"}`}
+            className={`inline-block h-1.5 w-1.5 rounded-full ${n > 0 ? "bg-(--c-46b980)" : "bg-(--c-ov)/15"}`}
           />
-          <span className={n > 0 ? "text-[#c9d1d9]" : ""}>
-            {n} {s.unit}
+          <span className={n > 0 ? "text-(--c-c9d1d9)" : ""}>
+            {n} {t(s.unit)}
             {n === 1 ? "" : "s"} online
           </span>
         </div>
@@ -516,36 +535,36 @@ export default function ControlCentrePage() {
   };
 
   return (
-    <PageShell title="Control Centre" showHome={false}>
+    <PageShell title="Control Centre" actions={<VoiceCommand page="control" />}>
       <main id="app" className="mx-auto max-w-[1320px] space-y-8 px-4 py-7 sm:px-6 sm:py-8">
         {/* 1. Clean Masthead + Integrated Ops Bar */}
         <section className="space-y-5">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-3">
-                <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-[#e6edf3] sm:text-[24px]">
+                <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-(--c-e6edf3) sm:text-[24px]">
                   OPD Intake &amp; Flow Hub — Server Control Centre
                 </h1>
                 <span
                   data-testid="mode-badge"
-                  className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#8b949e]"
+                  className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-(--c-8b949e)"
                 >
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
                       !cfg
-                        ? "bg-[#656d76]"
+                        ? "bg-(--c-656d76)"
                         : cfg.demo_mode
-                          ? "bg-[#d8a648]"
+                          ? "bg-(--c-d8a648)"
                           : cfg.ai_configured
-                            ? "bg-[#46b980]"
-                            : "bg-[#d8a648]"
+                            ? "bg-(--c-46b980)"
+                            : "bg-(--c-d8a648)"
                     }`}
                   />
                   {modeText}
                 </span>
               </div>
-              <p className="m-0 text-[14px] text-[#8b949e]">
-                Local-first intake, safety escalation, and OPD queue dispatch. Humans confirm every routing decision.
+              <p className="m-0 text-[14px] text-(--c-8b949e)">
+                {t("Local-first intake, safety escalation, and OPD queue dispatch. Humans confirm every routing decision.")}
               </p>
             </div>
 
@@ -557,11 +576,11 @@ export default function ControlCentrePage() {
           {/* Unified Simulation & Ops Bar (divided into Scenario Runner + Quiet Environment Actions) */}
           <div
             data-testid="demo-toolbar"
-            className="flex flex-wrap items-center gap-3 rounded-xl border border-white/[0.07] bg-[#161b22] px-4 py-3"
+            className="flex flex-wrap items-center gap-3 rounded-xl border border-(--c-ov)/[0.07] bg-(--c-161b22) px-4 py-3"
           >
             <div className="flex min-w-[260px] flex-1 items-center gap-2.5">
               <select
-                aria-label="Scenario"
+                aria-label={t("Scenario")}
                 data-testid="scenario-select"
                 value={selectedScenario}
                 onChange={(e) => setSelectedScenario(e.target.value)}
@@ -574,7 +593,7 @@ export default function ControlCentrePage() {
                 </option>
                 {scenarios.map((s, i) => (
                   <option key={s.id} value={s.id}>
-                    {i + 1}. {s.title}
+                    {i + 1}. {t(s.title)}
                   </option>
                 ))}
               </select>
@@ -583,7 +602,7 @@ export default function ControlCentrePage() {
               </Button>
             </div>
 
-            <div className="hidden h-5 w-px bg-white/[0.08] md:block" />
+            <div className="hidden h-5 w-px bg-(--c-ov)/[0.08] md:block" />
 
             <div className="flex flex-wrap items-center gap-1.5">
               <Button variant="ghost" size="small" data-testid="btn-mode" onClick={() => void handleMode()}>
@@ -598,7 +617,7 @@ export default function ControlCentrePage() {
                 {cfg?.outage ? "End Outage" : "Simulate Outage"}
               </Button>
               <Button variant="ghost" size="small" data-testid="btn-reset" onClick={() => void handleReset()}>
-                Reset DB
+                {t("Reset DB")}
               </Button>
             </div>
           </div>
@@ -607,17 +626,17 @@ export default function ControlCentrePage() {
         {/* 2. Connected Stations — Grouped into Intake Channels & Hospital Consoles */}
         <section aria-labelledby="st-h" className="space-y-6">
           <div className="flex items-baseline justify-between gap-4">
-            <h2 id="st-h" className="m-0 text-[15px] font-semibold tracking-[-0.01em] text-[#e6edf3]">
+            <h2 id="st-h" className="m-0 text-[15px] font-semibold tracking-[-0.01em] text-(--c-e6edf3)">
               Stations
             </h2>
-            <span className="text-[12.5px] text-[#656d76]">
-              Click any station name to open in a new tab, or scan QR from a phone or tablet
+            <span className="text-[12.5px] text-(--c-656d76)">
+              {t("Click any station name to open in a new tab, or scan QR from a phone or tablet")}
             </span>
           </div>
 
           <div className="space-y-5">
             <div className="space-y-2.5">
-              <div className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-[#656d76]">
+              <div className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-(--c-656d76)">
                 Patient Intake &amp; Tracking
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -626,8 +645,8 @@ export default function ControlCentrePage() {
             </div>
 
             <div className="space-y-2.5">
-              <div className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-[#656d76]">
-                Hospital Operations
+              <div className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-(--c-656d76)">
+                {t("Hospital Operations")}
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {opsStations.map(renderStationCard)}
@@ -642,21 +661,21 @@ export default function ControlCentrePage() {
             {/* Live Pipeline */}
             <section
               aria-labelledby="pipe-h"
-              className="rounded-xl border border-white/[0.07] bg-[#161b22] p-5 sm:p-6"
+              className="rounded-xl border border-(--c-ov)/[0.07] bg-(--c-161b22) p-5 sm:p-6"
             >
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <h2 id="pipe-h" className="m-0 text-[15px] font-semibold text-[#e6edf3]">
-                  Live pipeline
+                <h2 id="pipe-h" className="m-0 text-[15px] font-semibold text-(--c-e6edf3)">
+                  {t("Live pipeline")}
                 </h2>
-                <div className="flex items-center gap-4 text-[12px] text-[#8b949e]">
+                <div className="flex items-center gap-4 text-[12px] text-(--c-8b949e)">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-[#46b980]" /> Pass
+                    <span className="h-2 w-2 rounded-full bg-(--c-46b980)" /> Pass
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-[#d8a648]" /> Async / escalated
+                    <span className="h-2 w-2 rounded-full bg-(--c-d8a648)" /> Async / escalated
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-[#e05d5d]" /> Emergency blocked
+                    <span className="h-2 w-2 rounded-full bg-(--c-e05d5d)" /> Emergency blocked
                   </span>
                 </div>
               </div>
@@ -667,14 +686,14 @@ export default function ControlCentrePage() {
             <section
               aria-labelledby="feat-h"
               data-testid="feature-panel"
-              className="rounded-xl border border-white/[0.07] bg-[#161b22] p-5 sm:p-6"
+              className="rounded-xl border border-(--c-ov)/[0.07] bg-(--c-161b22) p-5 sm:p-6"
             >
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                <h2 id="feat-h" className="m-0 text-[15px] font-semibold text-[#e6edf3]">
-                  Runtime capabilities
+                <h2 id="feat-h" className="m-0 text-[15px] font-semibold text-(--c-e6edf3)">
+                  {t("Runtime capabilities")}
                 </h2>
                 {cfg && (
-                  <span className="font-mono text-[12px] text-[#656d76] tabular-nums">
+                  <span className="font-mono text-[12px] text-(--c-656d76) tabular-nums">
                     {(cfg.app_env || "dev").replace(/^\w/, (c) => c.toUpperCase())} ·{" "}
                     {cfg.demo_mode ? "Demo" : "Live"} · v{cfg.version}
                   </span>
@@ -682,17 +701,17 @@ export default function ControlCentrePage() {
               </div>
 
               {cfgError ? (
-                <p className="rounded-lg border border-[#e05d5d]/30 bg-[#e05d5d]/10 px-3.5 py-2.5 text-[13.5px] font-medium text-[#f09090]">
+                <p className="rounded-lg border border-(--c-e05d5d)/30 bg-(--c-e05d5d)/10 px-3.5 py-2.5 text-[13.5px] font-medium text-(--c-f09090)">
                   {cfgError}
                 </p>
               ) : !cfg ? (
-                <p className="py-2 text-[13.5px] text-[#656d76]">Loading /api/config…</p>
+                <p className="py-2 text-[13.5px] text-(--c-656d76)">{t("Loading /api/config")}…</p>
               ) : (
                 <FeatureRows features={cfg.features} />
               )}
 
-              <p className="mt-3 mb-0 text-[12.5px] text-[#656d76]">
-                No API keys are required locally — features without configured keys fall back to labelled simulations.
+              <p className="mt-3 mb-0 text-[12.5px] text-(--c-656d76)">
+                {t("No API keys are required locally — features without configured keys fall back to labelled simulations.")}
               </p>
             </section>
           </div>
@@ -700,13 +719,13 @@ export default function ControlCentrePage() {
           {/* Event Stream — Clean engineering log */}
           <section
             aria-labelledby="tick-h"
-            className="flex flex-col rounded-xl border border-white/[0.07] bg-[#161b22] p-5 sm:p-6"
+            className="flex flex-col rounded-xl border border-(--c-ov)/[0.07] bg-(--c-161b22) p-5 sm:p-6"
           >
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3">
-              <h2 id="tick-h" className="m-0 text-[15px] font-semibold text-[#e6edf3]">
-                Event stream
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-(--c-ov)/[0.07] pb-3">
+              <h2 id="tick-h" className="m-0 text-[15px] font-semibold text-(--c-e6edf3)">
+                {t("Event stream")}
               </h2>
-              <div className="flex items-center gap-1" role="tablist" aria-label="Filter events">
+              <div className="flex items-center gap-1" role="tablist" aria-label={t("Filter events")}>
                 {(
                   [
                     ["ALL", "All"],
@@ -723,8 +742,8 @@ export default function ControlCentrePage() {
                     onClick={() => setTickFilter(tf)}
                     className={`cursor-pointer rounded-md border-0 px-2.5 py-1 text-[12.5px] font-medium transition ${
                       tickFilter === tf
-                        ? "bg-white/[0.09] text-[#e6edf3]"
-                        : "bg-transparent text-[#8b949e] hover:bg-white/[0.04] hover:text-[#e6edf3]"
+                        ? "bg-(--c-ov)/[0.09] text-(--c-e6edf3)"
+                        : "bg-transparent text-(--c-8b949e) hover:bg-(--c-ov)/[0.04] hover:text-(--c-e6edf3)"
                     }`}
                   >
                     {lbl}
@@ -736,11 +755,11 @@ export default function ControlCentrePage() {
             <ol
               data-testid="ticker"
               aria-live="polite"
-              className="m-0 max-h-[580px] flex-1 list-none divide-y divide-white/[0.05] overflow-auto p-0"
+              className="m-0 max-h-[580px] flex-1 list-none divide-y divide-(--c-ov)/[0.05] overflow-auto p-0"
             >
               {visibleTicker.length === 0 ? (
-                <li className="py-10 text-center text-[13px] text-[#656d76]">
-                  No events yet. Inject a scenario or use any station to watch live flow.
+                <li className="py-10 text-center text-[13px] text-(--c-656d76)">
+                  {t("No events yet. Inject a scenario or use any station to watch live flow.")}
                 </li>
               ) : (
                 visibleTicker.map((item) => (
@@ -748,29 +767,29 @@ export default function ControlCentrePage() {
                     key={item.id}
                     className={`flex items-baseline gap-3 border-l-2 px-2.5 py-2.5 text-[13px] leading-relaxed ${
                       item.severity === "EMERGENCY"
-                        ? "border-l-[#e05d5d] bg-[#e05d5d]/[0.08] font-medium text-[#ffd4d4]"
+                        ? "border-l-(--c-e05d5d) bg-(--c-e05d5d)/[0.08] font-medium text-(--c-ffd4d4)"
                         : item.severity === "WARN"
-                          ? "border-l-[#d8a648] bg-[#d8a648]/[0.06] text-[#e6edf3]"
-                          : "border-l-transparent text-[#c9d1d9]"
+                          ? "border-l-(--c-d8a648) bg-(--c-d8a648)/[0.06] text-(--c-e6edf3)"
+                          : "border-l-transparent text-(--c-c9d1d9)"
                     }`}
                   >
-                    <time className="w-[58px] shrink-0 font-mono text-[11.5px] text-[#656d76] tabular-nums">
+                    <time className="w-[58px] shrink-0 font-mono text-[11.5px] text-(--c-656d76) tabular-nums">
                       {item.ts}
                     </time>
                     <span
                       className={`w-[58px] shrink-0 font-mono text-[10.5px] font-semibold uppercase tracking-wider ${
                         item.severity === "EMERGENCY"
-                          ? "text-[#e05d5d]"
+                          ? "text-(--c-e05d5d)"
                           : item.severity === "WARN"
-                            ? "text-[#d8a648]"
-                            : "text-[#656d76]"
+                            ? "text-(--c-d8a648)"
+                            : "text-(--c-656d76)"
                       }`}
                     >
                       {item.ch}
                     </span>
                     <span className="min-w-0 flex-1">{item.cleanMsg}</span>
                     {item.latencyLabel && (
-                      <span className="shrink-0 font-mono text-[11.5px] text-[#656d76] tabular-nums">
+                      <span className="shrink-0 font-mono text-[11.5px] text-(--c-656d76) tabular-nums">
                         {item.latencyLabel}
                       </span>
                     )}
@@ -783,17 +802,17 @@ export default function ControlCentrePage() {
       </main>
 
       {qrStation && qrStation.path && (
-        <Modal title={`Join ${qrStation.name}`} onClose={() => setQrStation(null)}>
+        <Modal title={`Join ${t(qrStation.name)}`} onClose={() => setQrStation(null)}>
           <div className="space-y-4 text-center">
             <img
-              alt={`QR code to join ${qrStation.name}`}
+              alt={`QR code to join ${t(qrStation.name)}`}
               src={`${API_BASE}/api/qr?path=${encodeURIComponent(qrStation.path)}`}
               className="mx-auto block h-auto w-[min(260px,76vw)] rounded-xl bg-white p-3"
             />
-            <p className="m-0 text-[13px] leading-relaxed text-[#8b949e]">
-              Points to <span className="font-mono text-[#c9d1d9]">{qrStation.path}</span> on{" "}
-              <span className="font-mono text-[#c9d1d9]">FRONTEND_BASE_URL</span>. For phones on the same Wi-Fi,
-              configure your machine&apos;s LAN IP in <span className="font-mono">.env</span>.
+            <p className="m-0 text-[13px] leading-relaxed text-(--c-8b949e)">
+              Points to <span className="font-mono text-(--c-c9d1d9)">{qrStation.path}</span> on{" "}
+              <span className="font-mono text-(--c-c9d1d9)">{t("FRONTEND_BASE_URL")}</span>. For phones on the same Wi-Fi,
+              configure your machine&apos;s LAN IP in <span className="font-mono">{t(".env")}</span>.
             </p>
           </div>
         </Modal>

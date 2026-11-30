@@ -4,7 +4,7 @@
 #
 # Secrets / IP-bearing values come ONLY from /opt/vaani/backend.env (mode 600, written over SSH from GitHub
 # Actions secrets/variables; required — compose refuses to start without it):
-#     STAFF_PIN=…            AI_BASE_URL=http://<AI_PRIVATE_IP>:9000
+#     AI_BASE_URL=http://<AI_PRIVATE_IP>:9000   ADMIN_INITIAL_PASSWORD=… (first admin A0001, first start only)
 # SITE_HOST (host part of API_PUBLIC_URL) is interpolated from /opt/vaani/deploy.env via --env-file.
 # Everything below in `environment:` is non-secret and reviewable here (it overrides the env file).
 name: vaani
@@ -18,7 +18,7 @@ services:
       - path: ${VAANI_ENV_FILE:-/opt/vaani/backend.env}
         required: true
     environment:
-      APP_ENV: production                    # staff screens fail closed without STAFF_PIN
+      APP_ENV: production                    # no demo logins; staff screens need a real account
       DEMO_MODE: "false"                     # use the AI box; template fallbacks if it is down
       # Pages origin + base URL of the repo that deploys (written to /opt/vaani/deploy.env by deploy-backend;
       # e.g. https://<owner>.github.io and https://<owner>.github.io/<repo>)
@@ -27,7 +27,6 @@ services:
       DATA_DIR: /data
       FORWARDED_ALLOW_IPS: 172.30.10.0/24    # trust X-Forwarded-* only from the Caddy network below
       ENABLE_DOCS: "false"
-      DEMO_OTP_VISIBLE: "true"               # no SMS provider: OTP shown on screen (labelled simulation)
       WHISPER_MODEL: base
       OLLAMA_MODEL: qwen2.5:3b
       LLM_TIMEOUT_S: "8"

@@ -1,13 +1,13 @@
-"""Superintendent analytics (staff PIN)."""
+"""Superintendent analytics (ADMIN)."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
 
 from .. import state_machine as sm
 from ..services import retention_worker
-from .deps import get_hub, require_staff
+from .deps import get_hub, require_roles
 
-router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_staff)])
+router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_roles("ADMIN"))])
 
 
 @router.get("/metrics")

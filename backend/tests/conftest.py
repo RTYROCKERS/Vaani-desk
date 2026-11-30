@@ -13,8 +13,10 @@ from app.config import Settings  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.services.ai_client import AIUnavailable  # noqa: E402
 
-PIN = "4321"
-STAFF = {"X-Staff-Pin": PIN}
+DEMO_PASSWORD = "demo1234"
+# Authorization header of the demo ADMIN (A0001) for the most recently created test client. ADMIN passes every
+# role check, so existing staff-flow tests keep using STAFF; role-specific tests use auth(client, "S0001").
+STAFF: dict[str, str] = {}
 ORIGIN = "https://rtyrockers.github.io"
 
 
@@ -54,7 +56,8 @@ class FakeAI:
 
 
 def make_settings(tmp_path, **kw):
-    base = dict(app_env="test", data_dir=tmp_path, staff_pin=PIN, retention_interval_s=0, log_json=False,
+    base = dict(app_env="test", data_dir=tmp_path, password_scrypt_n=2 ** 8, session_hours_staff=24 * 90,
+                retention_interval_s=0, log_json=False,
                 log_level="WARNING", allowed_origins=f"{ORIGIN},http://localhost:8080",
                 frontend_base_url="https://rtyrockers.github.io/Vaani-desk", demo_mode=True)
     base.update(kw)
@@ -77,6 +80,9 @@ def make_client(tmp_path):
         c = TestClient(app)
         c.__enter__()
         clients.append(c)
+        STAFF.clear()
+        if app.state.hub.settings.demo_accounts_enabled:
+            STAFF.update(auth(c, "A0001"))
         return c
 
     yield _make
@@ -105,6 +111,18 @@ def wait_for(fn, timeout=5.0, interval=0.02):
 
 
 # ----------------------------------------------------------------------------- API helpers
+
+
+def login(client, login_id, password=DEMO_PASSWORD):
+    r = client.post("/api/auth/login", json={"login": login_id, "password": password})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def auth(client, login_id, password=DEMO_PASSWORD):
+    """Authorization header for a demo account (A0001, D0001 MED, D0002 ORTHO, S0001 counter, S0002 pharmacy,
+    S0003 emergency, C0001 patient)."""
+    return {"Authorization": f"Bearer {login(client, login_id, password)['token']}"}
 
 def kiosk(client, transcript, age=40, name="Test Patient", answers=None, phone=None, **kw):
     body = {"transcript": transcript, "patient_name": name, "patient_age": age,
@@ -137,8 +155,7 @@ def walkin_token(client, transcript="bukhar hai", opd="MED", age=30, priority="N
 
 
 def web_book(client, phone, complaint, age=40, name="Web Patient", answers=None):
-    otp = client.post("/api/web/otp/request", json={"phone": phone}).json()["demo_otp"]
-    return client.post("/api/web/submit", json={"phone": phone, "otp": otp, "patient_name": name,
+    return client.post("/api/web/submit", json={"phone": phone, "patient_name": name,
                                                 "patient_age": age, "complaint": complaint,
                                                 "answers": answers or {}})
 

@@ -12,7 +12,7 @@ export function EmergencyOverlay({ visible, testId, children }: EmergencyOverlay
     <div
       role="alert"
       data-testid={testId}
-      className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-gradient-to-b from-[#9e1b1b] to-[#7d1414] p-7 text-center text-white"
+      className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-gradient-to-b from-(--c-9e1b1b) to-(--c-7d1414) p-7 text-center text-white"
     >
       {children}
     </div>

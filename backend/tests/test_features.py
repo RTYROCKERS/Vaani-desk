@@ -5,11 +5,10 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 
-from .conftest import PIN, STAFF, FakeAI
+from .conftest import STAFF, FakeAI
 
-ENV_KEYS = ("APP_ENV", "DEMO_MODE", "AI_BASE_URL", "STAFF_PIN", "ALLOWED_ORIGINS", "FRONTEND_BASE_URL",
-            "DEMO_OTP_VISIBLE")
-EXPECTED_KEYS = {"stt", "tts", "llm", "sms_otp", "staff_pin", "telephony"}
+ENV_KEYS = ("APP_ENV", "DEMO_MODE", "AI_BASE_URL", "ADMIN_INITIAL_PASSWORD", "ALLOWED_ORIGINS", "FRONTEND_BASE_URL")
+EXPECTED_KEYS = {"stt", "tts", "llm", "accounts", "telephony"}
 
 
 @pytest.fixture
@@ -28,35 +27,35 @@ def test_zero_config_features_are_all_simulation(zero_config_client):
     f = cfg["features"]
     assert set(f) == EXPECTED_KEYS
     assert f == {"stt": "demo_simulation", "tts": "demo_simulation", "llm": "demo_simulation",
-                 "sms_otp": "demo_simulation", "staff_pin": "not_set_open_demo", "telephony": "browser_simulator"}
+                 "accounts": "demo_accounts", "telephony": "browser_simulator"}
     assert cfg["app_env"] == "development" and cfg["demo_mode"] is True and cfg["ai_configured"] is False
-    assert cfg["staff_auth"] is False
+    assert {a["code"] for a in cfg["demo_accounts"]} >= {"A0001", "D0001", "D0002", "S0001", "S0002", "S0003", "C0001"}
 
 
-def test_zero_config_app_is_ready_and_staff_screens_open(zero_config_client):
+def test_zero_config_app_is_ready_and_demo_logins_work(zero_config_client):
     c = zero_config_client
     assert c.get("/healthz").json() == {"status": "ok"}
     r = c.get("/readyz")
     assert r.status_code == 200 and r.json()["status"] == "ready" and r.json()["ai"] == "disabled"
-    # open demo: staff endpoints work without a PIN
-    assert c.get("/api/counter/queue").status_code == 200
-    assert c.get("/api/demo/scenarios").status_code == 200
-    # TTS falls back to browser speech, OTP is shown on screen
+    # staff screens always need a login; the demo accounts are seeded so the demo works out of the box
+    assert c.get("/api/counter/queue").status_code == 401
+    tok = c.post("/api/auth/login", json={"login": "S0001", "password": "demo1234"}).json()["token"]
+    assert c.get("/api/counter/queue", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+    # TTS falls back to browser speech
     assert c.post("/api/tts", json={"text": "Token ek sau saat"}).status_code == 204
-    assert "demo_otp" in c.post("/api/web/otp/request", json={"phone": "9876543210"}).json()
 
 
 def test_features_never_leak_endpoint_or_secret(make_client):
     c = make_client(ai=FakeAI(), ai_base_url="http://ai-private-host.internal:9000", demo_mode=False)
     body = c.get("/api/config").text
-    assert "ai-private-host" not in body and PIN not in body
+    assert "ai-private-host" not in body and "password_hash" not in body
 
 
 def test_features_live_when_ai_configured_and_demo_off(make_client):
     f = make_client(ai=FakeAI(), ai_base_url="http://ai.internal:9000", demo_mode=False).get("/api/config").json()["features"]
     assert f["stt"] == f["tts"] == f["llm"] == "live"
-    assert f["staff_pin"] == "set"
-    assert f["sms_otp"] == "demo_simulation" and f["telephony"] == "browser_simulator"
+    assert f["accounts"] == "demo_accounts"
+    assert f["telephony"] == "browser_simulator"
 
 
 def test_features_not_configured_when_demo_off_without_ai(make_client):
@@ -71,10 +70,11 @@ def test_features_follow_runtime_mode_toggle(make_client):
     assert c.get("/api/config").json()["features"]["llm"] == "demo_simulation"
 
 
-def test_production_without_pin_reports_locked_and_fails_closed(make_client):
-    c = make_client(app_env="production", staff_pin="")
-    assert c.get("/api/config").json()["features"]["staff_pin"] == "not_set_locked"
-    assert c.get("/api/counter/queue").status_code == 503
+def test_production_without_admin_reports_locked_and_fails_closed(make_client):
+    c = make_client(app_env="production")
+    f = c.get("/api/config").json()["features"]
+    assert f["accounts"] == "no_admin"
+    assert c.get("/api/counter/queue").status_code == 401
 
 
 class PartialAI(FakeAI):

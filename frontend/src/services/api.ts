@@ -19,8 +19,7 @@ export const API_BASE = (
 
 export const WS_BASE = (CFG.WS_BASE || API_BASE.replace(/^http/, "ws")).replace(/\/+$/, "");
 
-const PIN_KEY = "opd.staffPin";
-const STAFF_RE = /^\/api\/(counter|doctor|admin|demo)\//;
+const TOKEN_KEY = "opd.session";
 
 export class ApiError extends Error {
   status: number;
@@ -35,20 +34,21 @@ export class ApiError extends Error {
   }
 }
 
-export function getPin(): string {
+/** Session token from /api/auth/login (kept in localStorage; the server stores only its SHA-256). */
+export function getToken(): string {
   try {
-    return sessionStorage.getItem(PIN_KEY) || "";
+    return localStorage.getItem(TOKEN_KEY) || "";
   } catch {
     return "";
   }
 }
 
-export function setPin(pin: string): void {
+export function setToken(token: string): void {
   try {
-    if (pin) sessionStorage.setItem(PIN_KEY, pin);
-    else sessionStorage.removeItem(PIN_KEY);
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
   } catch {
-    /* private mode */
+    /* private mode: the session lasts for this page view only */
   }
 }
 
@@ -59,13 +59,15 @@ export interface ApiOptions {
   raw?: boolean;
   timeout?: number;
   headers?: Record<string, string>;
+  /** Caller-side cancellation (e.g. a newer voice prompt supersedes this one). */
+  signal?: AbortSignal;
 }
 
 export async function api<T = unknown>(path: string, options: ApiOptions = {}): Promise<T> {
-  const { method = "GET", json, form, raw = false, timeout = 20000, headers = {} } = options;
+  const { method = "GET", json, form, raw = false, timeout = 20000, headers = {}, signal } = options;
   const h: Record<string, string> = { ...headers };
-  const pin = getPin();
-  if (pin && STAFF_RE.test(path)) h["X-Staff-Pin"] = pin;
+  const token = getToken();
+  if (token) h["Authorization"] = `Bearer ${token}`;
 
   let body: BodyInit | undefined;
   if (json !== undefined) {
@@ -77,6 +79,11 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
 
   const ctl = new AbortController();
   const timer = window.setTimeout(() => ctl.abort(), timeout);
+  const onCallerAbort = () => ctl.abort();
+  if (signal) {
+    if (signal.aborted) ctl.abort();
+    else signal.addEventListener("abort", onCallerAbort, { once: true });
+  }
 
   let res: Response;
   try {
@@ -96,6 +103,7 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
     );
   } finally {
     window.clearTimeout(timer);
+    signal?.removeEventListener("abort", onCallerAbort);
   }
 
   if (!res.ok) {
@@ -106,7 +114,8 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
       /* not JSON */
     }
     const err = (data && data.error) || {};
-    if (res.status === 401 && path !== "/api/auth/check") {
+    // an expired / revoked session sends the user back to the login screen (never for the login calls themselves)
+    if (res.status === 401 && !path.startsWith("/api/auth/")) {
       window.dispatchEvent(new CustomEvent("opd:auth-required"));
     }
     throw new ApiError(res.status, err.code, err.message || res.statusText, data);
@@ -131,7 +140,7 @@ export function loadConfig(force = false): Promise<PublicConfig> {
   return cfgPromise;
 }
 
-/** Fetch a staff-only binary (e.g. flagged audio) WITH the PIN header and return an object URL. */
+/** Fetch a staff-only binary (e.g. flagged audio) WITH the session header and return an object URL. */
 export async function fetchBlobUrl(path: string): Promise<string> {
   const res = await api<Response>(path, { raw: true });
   return URL.createObjectURL(await res.blob());

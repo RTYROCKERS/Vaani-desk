@@ -23,8 +23,8 @@ def test_web_red_flag_blocks_booking_and_shows_108(client):
     assert m["red_flags"]["by_channel"] == {"WEB": 1} and m["red_flags"]["by_source"] == {"RAW_RULES": 1}
 
 
-def test_web_red_flag_shows_108_even_with_wrong_otp(client):
-    body = {"phone": "9876501001", "otp": "0000", "patient_name": "X", "patient_age": 60,
+def test_web_red_flag_shows_108(client):
+    body = {"phone": "9876501001", "patient_name": "X", "patient_age": 60,
             "complaint": "seene mein dard ho raha hai"}
     r = client.post("/api/web/submit", json=body)
     assert r.status_code == 200 and r.json()["result"] == "108_BLOCK"
@@ -207,6 +207,7 @@ def test_tracker_shows_no_pii_no_medical_data_no_time_estimate(client):
     assert set(body) <= {"stage", "token_number", "room_number", "opd_code", "opd_name_en", "opd_name_hi",
                          "wayfinding_hi", "doctor_status", "patients_ahead", "next_stops", "referral", "service_date",
                          "checkin_cutoff_at", "pharmacy"}
+    assert body.get("pharmacy") is None  # no prescription yet
 
 
 def test_web_has_zero_history_and_no_public_phone_lookup(client):
@@ -216,9 +217,7 @@ def test_web_has_zero_history_and_no_public_phone_lookup(client):
     txt = r.text
     assert "Old Visit" not in txt and "sugar" not in txt and "visits" not in txt
     assert set(r.json()) == {"result", "booked", "ref_code", "opd", "checkin_cutoff_at", "checkin_note",
-                             "track_slug", "track_url", "qr_svg", "whatsapp_sent", "whatsapp_status"}
-    otp = client.post("/api/web/otp/request", json={"phone": "9876501200"}).text
-    assert "Old Visit" not in otp
+                             "track_slug", "track_url", "qr_svg"}
     # family lookup is counter-only
     assert client.get("/api/counter/lookup", params={"phone": "9876501200"}).status_code == 401
     for path in ("/api/web/lookup", "/api/call/lookup", "/api/web/history"):

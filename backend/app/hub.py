@@ -14,11 +14,8 @@ from .config import Settings
 from .database import Database
 from .event_bus import EventBus
 from .services.ai_client import AIGateway, AIUnavailable
-from .services.gemini_stt import GeminiSttClient
 from .services.groq_stt import GroqSttClient
-from .services.sarvam_stt import SarvamSttClient
 from .services.tts_service import TtsCache
-from .services.whatsapp import WhatsAppClient
 
 
 @dataclass
@@ -62,47 +59,18 @@ class RateLimiter:
 
 
 class Hub:
-    def __init__(self, settings: Settings, ai: Any | None = None, groq_stt: Any | None = None,
-                 sarvam_stt: Any | None = None, gemini_stt: Any | None = None,
-                 whatsapp: Any | None = None):
+    def __init__(self, settings: Settings, ai: Any | None = None, groq_stt: Any | None = None):
         self.settings = settings
         self.db = Database(settings.resolved_db_path)
         self.bus = EventBus(self.db)
         self.ai = ai or AIGateway(settings.ai_base_url, whisper_model=settings.whisper_model,
                                   ollama_model=settings.ollama_model)
-        self.gemini_stt = gemini_stt or GeminiSttClient(
-            settings.gemini_api_key,
-            model=settings.gemini_stt_model,
-            base_url=settings.gemini_base_url,
-        )
-        self.sarvam_stt = sarvam_stt or SarvamSttClient(
-            settings.sarvam_api_key,
-            model=settings.sarvam_stt_model,
-            language_code=settings.sarvam_stt_language,
-            mode=settings.sarvam_stt_mode,
-            base_url=settings.sarvam_base_url,
-        )
-        self.groq_stt = groq_stt or GroqSttClient(
-            settings.groq_api_key,
-            model=settings.groq_stt_model,
-            language=settings.groq_stt_language,
-            prompt=settings.groq_stt_prompt,
-            base_url=settings.groq_base_url,
-        )
-        self.whatsapp = whatsapp or WhatsAppClient(
-            settings.whatsapp_token,
-            settings.whatsapp_phone_number_id,
-            api_version=settings.whatsapp_api_version,
-            base_url=settings.whatsapp_base_url,
-            country_code=settings.whatsapp_country_code,
-            otp_template=settings.whatsapp_otp_template,
-            booking_template=settings.whatsapp_booking_template,
-            timeout_s=settings.whatsapp_timeout_s,
-        )
+        self.groq_stt = groq_stt or GroqSttClient(settings.groq_api_key, model=settings.groq_stt_model,
+                                                  language=settings.groq_stt_language,
+                                                  prompt=settings.groq_stt_prompt, base_url=settings.groq_base_url)
         self.runtime = Runtime(demo_mode=settings.demo_mode)
         self.limiter = RateLimiter()
         self.tts_cache = TtsCache()
-        self.otp_salt = secrets.token_bytes(16)
         self.llm = None  # set in main (LlmWorker)
 
     @contextmanager

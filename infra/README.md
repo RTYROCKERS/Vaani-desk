@@ -31,7 +31,7 @@ chain never fired), so `config.js` always points at `vars.API_PUBLIC_URL`. Full 
 | Workflow | What it does |
 |---|---|
 | `deploy-ai.yml` | preflight → SSH (key from `SECRETKEY`, known_hosts via `ssh-keyscan` + optional fingerprint pin) → AI box **through the backend box (ProxyJump)** → bootstrap → rsync `infra/ai` → `/opt/vaani/ai.env` (`AI_BIND_IP`) → `deploy.sh deploy` → gate: `curl http://<AI_PRIVATE_IP>:9000/health` **from the backend box** must report `stt`, `tts`, `llm` all true → rollback on failure |
-| `deploy-backend.yml` | preflight (STAFF_PIN present, URL format) → SSH → bootstrap → rsync `backend/` + `infra/backend` → `/opt/vaani/backend.env` (`STAFF_PIN`, `AI_BASE_URL`; umask 077, mode 600, never echoed) + `/opt/vaani/deploy.env` (`SITE_HOST`) → `deploy.sh deploy` (pre-deploy backup, tag `:previous`, build, `up --wait`, local HTTPS `/readyz`) → gate from the internet: `https://<host>/readyz` ready, `/api/config` production + `staff_pin: set`, staff API 401 without PIN, CORS for the Pages origin → AI `/health` via jump host (warning only) → rollback on failure |
+| `deploy-backend.yml` | preflight (ADMIN_INITIAL_PASSWORD format, URL format) → SSH → bootstrap → rsync `backend/` + `infra/backend` → `/opt/vaani/backend.env` (`ADMIN_INITIAL_PASSWORD`, `AI_BASE_URL`; umask 077, mode 600, never echoed) + `/opt/vaani/deploy.env` (`SITE_HOST`) → `deploy.sh deploy` (pre-deploy backup, tag `:previous`, build, `up --wait`, local HTTPS `/readyz`) → gate from the internet: `https://<host>/readyz` ready, `/api/config` production + `accounts: ready` and no demo logins, staff API 401 without a session, CORS for the Pages origin → AI `/health` via jump host (warning only) → rollback on failure |
 | `frontend-pages.yml` | builds `_site` with `config.js` from `vars.API_PUBLIC_URL` (`https://…` → `wss://…`), deploys Pages from `main` |
 | `prod-verify.yml` | **dispatch only**: `infra/verify/prod_verify.py` (health, features, CORS, staff auth, WSS, TTS→STT, kiosk→counter→doctor→display, LLM latency, tracker, web + 108, outage, PIN limit per IP) + Playwright E2E on Pages |
 | `ops.yml` | **dispatch only, read-only**: compose ps, restarts/OOM, stats, last N log lines, memory/swap/disk, backup timer + latest backup, TLS expiry, gateway health. Redacted output + PIN/slug leak check |
@@ -46,7 +46,7 @@ secrets are masked by GitHub. No step runs with `set -x`.
 | Path | Content |
 |---|---|
 | `/opt/vaani/src/` | rsynced `backend/`, `infra/backend/` (backend box) or `infra/ai/` (AI box) |
-| `/opt/vaani/backend.env` | **secrets**: `STAFF_PIN=…`, `AI_BASE_URL=http://<AI_PRIVATE_IP>:9000` — mode 600 |
+| `/opt/vaani/backend.env` | **secrets**: `ADMIN_INITIAL_PASSWORD=…` (first admin only), `AI_BASE_URL=http://<AI_PRIVATE_IP>:9000` — mode 600 |
 | `/opt/vaani/deploy.env` | `SITE_HOST=<host of API_PUBLIC_URL>` (compose interpolation for Caddy) |
 | `/opt/vaani/ai.env` | `AI_BIND_IP=<AI private IP>` (gateway publishes only on that interface) |
 | `/opt/vaani/backups/` | `hospital-YYYYmmdd-HHMMSS.db` (online, integrity-checked; 28 kept = 7 days) |
@@ -66,7 +66,7 @@ secrets are masked by GitHub. No step runs with `set -x`.
 * Fixed prod settings live in the compose `environment:` (reviewable): `APP_ENV=production`, `DEMO_MODE=false`,
   `ALLOWED_ORIGINS` / `FRONTEND_BASE_URL` = the deploying repo's Pages origin / URL (`https://<owner>.github.io[/<repo>]`,
   derived by deploy-backend and written to `/opt/vaani/deploy.env`; override with the variable `PAGES_BASE_URL`),
-  `ENABLE_DOCS=false`, `DEMO_OTP_VISIBLE=true`, `LLM_TIMEOUT_S=8`.
+  `ENABLE_DOCS=false`, `LLM_TIMEOUT_S=8`.
 
 Backups: `vaani-backup.timer` every 6 h (`systemctl list-timers vaani-backup.timer`), plus one before every
 deploy. Restore (on the box):

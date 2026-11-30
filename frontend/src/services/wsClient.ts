@@ -1,20 +1,24 @@
-import { WS_BASE, getPin } from "./api";
+import { WS_BASE, getToken } from "./api";
 import type { WsEvent, WsRole } from "../types/api";
 
-const STAFF_ROLES = new Set<WsRole>(["counter", "doctor", "admin"]);
+const STAFF_ROLES = new Set<WsRole>(["counter", "doctor", "pharmacy", "emergency", "admin", "monitor"]);
 const OFFLINE_GRACE_MS = 4000;
 
 export interface ConnectionState {
   online: boolean;
   outage: boolean;
   reconnecting: boolean;
+  /** a live socket is wanted on this page; pages without one show no online/offline state at all */
+  watching: boolean;
 }
 
 const state: ConnectionState = {
   online: false,
   outage: false,
   reconnecting: false,
+  watching: false,
 };
+let watchers = 0;
 
 let graceTimer: number | null = null;
 const listeners = new Set<(s: ConnectionState) => void>();
@@ -54,6 +58,20 @@ export interface WsHandle {
 
 export function connectWS(role: WsRole, callbacks: ConnectWsCallbacks = {}): WsHandle {
   const { onEvent, onOpen, onClose } = callbacks;
+  watchers += 1;
+  state.watching = true;
+  if (!state.online) {
+    // connecting: not "offline" yet — only after a grace period without a connection
+    state.reconnecting = true;
+    if (graceTimer !== null) window.clearTimeout(graceTimer);
+    graceTimer = window.setTimeout(() => {
+      if (!state.online) {
+        state.reconnecting = false;
+        notify();
+      }
+    }, OFFLINE_GRACE_MS);
+  }
+  notify();
   let ws: WebSocket | null = null;
   let retry = 0;
   let closed = false;
@@ -70,9 +88,9 @@ export function connectWS(role: WsRole, callbacks: ConnectWsCallbacks = {}): WsH
   const open = () => {
     if (closed) return;
     let url = `${WS_BASE}/ws/${role}`;
-    const pin = getPin();
-    if (STAFF_ROLES.has(role) && pin) {
-      url += `?pin=${encodeURIComponent(pin)}`;
+    const token = getToken();
+    if (STAFF_ROLES.has(role) && token) {
+      url += `?token=${encodeURIComponent(token)}`;
     }
     try {
       ws = new WebSocket(url);
@@ -165,6 +183,15 @@ export function connectWS(role: WsRole, callbacks: ConnectWsCallbacks = {}): WsH
 
   return {
     close() {
+      if (!closed) {
+        watchers = Math.max(0, watchers - 1);
+        if (!watchers) {
+          state.watching = false;
+          state.online = false;
+          state.reconnecting = false;
+        }
+        notify();
+      }
       closed = true;
       if (timer !== null) window.clearTimeout(timer);
       if (ping !== null) window.clearInterval(ping);

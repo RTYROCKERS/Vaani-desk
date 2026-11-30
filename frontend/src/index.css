@@ -25,8 +25,360 @@
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
+/* ---------------------------------------------------------------- themes
+   Every colour utility uses a --c-<hex> variable (named after its dark value). Dark = today's look;
+   [data-theme=light] remaps them. Solid emergency reds and on-brand ink stay identical in both. */
 :root {
   color-scheme: dark;
+  --c-ov: #ffffff; /* hairlines / overlays: white on dark */
+  --c-081315: #081315;
+  --c-0c1719: #0c1719;
+  --c-0d1117: #0d1117;
+  --c-0f1318: #0f1318;
+  --c-12171e: #12171e;
+  --c-131820: #131820;
+  --c-151a22: #151a22;
+  --c-161b22: #161b22;
+  --c-172a23: #172a23;
+  --c-191f28: #191f28;
+  --c-1b1811: #1b1811;
+  --c-1b1914: #1b1914;
+  --c-1b2028: #1b2028;
+  --c-1b212a: #1b212a;
+  --c-1b222c: #1b222c;
+  --c-1b252c: #1b252c;
+  --c-1b3127: #1b3127;
+  --c-1c222b: #1c222b;
+  --c-222a36: #222a36;
+  --c-242b36: #242b36;
+  --c-261e0c: #261e0c;
+  --c-2b3340: #2b3340;
+  --c-2f8f5e: #2f8f5e;
+  --c-3b1c1e: #3b1c1e;
+  --c-3d0000: #3d0000;
+  --c-444f60: #444f60;
+  --c-46b980: #46b980;
+  --c-4ca3a8: #4ca3a8;
+  --c-5ac48d: #5ac48d;
+  --c-5b9ad1: #5b9ad1;
+  --c-5bb3b8: #5bb3b8;
+  --c-5db5ba: #5db5ba;
+  --c-62a0d8: #62a0d8;
+  --c-656d76: #656d76;
+  --c-7a1414: #7a1414;
+  --c-7cc9cd: #7cc9cd;
+  --c-7d1414: #7d1414;
+  --c-7ea9d1: #7ea9d1;
+  --c-871919: #871919;
+  --c-8b949e: #8b949e;
+  --c-8c1616: #8c1616;
+  --c-8fd3ae: #8fd3ae;
+  --c-98a4b3: #98a4b3;
+  --c-98bde0: #98bde0;
+  --c-9ad5d8: #9ad5d8;
+  --c-9b82d6: #9b82d6;
+  --c-9e1b1b: #9e1b1b;
+  --c-a62020: #a62020;
+  --c-b5d3ec: #b5d3ec;
+  --c-be2626: #be2626;
+  --c-c7d1dc: #c7d1dc;
+  --c-c9d1d9: #c9d1d9;
+  --c-c9dcf0: #c9dcf0;
+  --c-ccf2dd: #ccf2dd;
+  --c-d5f2f4: #d5f2f4;
+  --c-d8a648: #d8a648;
+  --c-e05d5d: #e05d5d;
+  --c-e56464: #e56464;
+  --c-e5bc69: #e5bc69;
+  --c-e6edf3: #e6edf3;
+  --c-edf1f6: #edf1f6;
+  --c-f08b8b: #f08b8b;
+  --c-f09090: #f09090;
+  --c-f0b4b4: #f0b4b4;
+  --c-f0ca78: #f0ca78;
+  --c-f2cf7c: #f2cf7c;
+  --c-f4d68c: #f4d68c;
+  --c-f59b9b: #f59b9b;
+  --c-f6e8e8: #f6e8e8;
+  --c-f6f9fc: #f6f9fc;
+  --c-ffd4d4: #ffd4d4;
+  --c-ffd6d6: #ffd6d6;
+  --c-ffe066: #ffe066;
+  --c-fff2f2: #fff2f2;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --c-151a22: #f3f5f7;
+  --c-1b1811: #fdf6e3;
+  --c-1b1914: #fdf6e3;
+  --c-1b3127: #e6f4ec;
+  --c-261e0c: #fbefd5;
+  --c-2b3340: #dfe5ec;
+  --c-3b1c1e: #fbe9e9;
+  --c-444f60: #c4ccd6;
+  --c-ov: #000000;
+  --c-0d1117: #f6f8fa;
+  --c-0f1318: #f6f8fa;
+  --c-12171e: #f3f5f7;
+  --c-131820: #eef1f4;
+  --c-161b22: #ffffff;
+  --c-172a23: #e6f4ec;
+  --c-191f28: #f3f5f7;
+  --c-1b2028: #f6f8fa;
+  --c-1b212a: #ffffff;
+  --c-1b222c: #f3f5f7;
+  --c-1b252c: #eaf5f5;
+  --c-1c222b: #eef1f4;
+  --c-222a36: #e9edf1;
+  --c-242b36: #e3e8ee;
+  --c-46b980: #1a7f4b;
+  --c-4ca3a8: #2f8d92;
+  --c-5ac48d: #1a7f4b;
+  --c-5b9ad1: #2a65a0;
+  --c-5bb3b8: #1f7a7f;
+  --c-5db5ba: #1f7a7f;
+  --c-62a0d8: #2a65a0;
+  --c-656d76: #6e7781;
+  --c-7cc9cd: #1a6b70;
+  --c-7ea9d1: #2a65a0;
+  --c-8b949e: #59636e;
+  --c-8fd3ae: #17663e;
+  --c-98a4b3: #59636e;
+  --c-98bde0: #1f5f99;
+  --c-9ad5d8: #17656a;
+  --c-9b82d6: #6a4fb3;
+  --c-b5d3ec: #1f4f7f;
+  --c-c7d1dc: #3d444d;
+  --c-c9d1d9: #3d444d;
+  --c-c9dcf0: #1f4f7f;
+  --c-ccf2dd: #14532d;
+  --c-d5f2f4: #0f4f53;
+  --c-d8a648: #a86f00;
+  --c-e05d5d: #c62828;
+  --c-e56464: #c62828;
+  --c-e5bc69: #8a5a00;
+  --c-e6edf3: #1f2328;
+  --c-edf1f6: #1f2328;
+  --c-f08b8b: #b42318;
+  --c-f09090: #b42318;
+  --c-f0b4b4: #b42318;
+  --c-f0ca78: #8a5a00;
+  --c-f2cf7c: #8a5a00;
+  --c-f4d68c: #8a5a00;
+  --c-f59b9b: #b42318;
+  --c-f6f9fc: #1f2328;
+  --c-ffd4d4: #9f1d1d;
+  --c-ffd6d6: #9f1d1d;
+  --c-ffe066: #7a5c00;
+}
+
+/* ---------------------------------------------------------------- colour-vision palettes
+   [data-vision] layers on top of dark or light. Only status hues change (and, for high contrast, the
+   surfaces). Solid emergency reds keep their look: they always carry an "EMERGENCY" label too.
+   rg = red-green safe (protan/deutan): OK → blue, warning → yellow, danger → vermillion, info → purple
+   by = blue-yellow safe (tritan): OK → teal, warning → pink, info → neutral grey
+   hc = high contrast: black/white surfaces + the red-green-safe hues */
+:root[data-vision="rg"],
+:root[data-vision="hc"] {
+  /* OK / success (green → sky blue) */
+  --c-172a23: #0f2233;
+  --c-1b3127: #13304a;
+  --c-2f8f5e: #1f6fa8;
+  --c-46b980: #56b4e9;
+  --c-5ac48d: #56b4e9;
+  --c-8fd3ae: #9fd3f2;
+  --c-ccf2dd: #d6ecfa;
+  /* danger text & tints (red → vermillion) */
+  --c-3b1c1e: #3a2010;
+  --c-e05d5d: #ef7b3c;
+  --c-e56464: #ef7b3c;
+  --c-f08b8b: #f59a62;
+  --c-f09090: #f59a62;
+  --c-f0b4b4: #f7c29e;
+  --c-f59b9b: #f59a62;
+  --c-ffd4d4: #ffdcc4;
+  --c-ffd6d6: #ffdcc4;
+  /* warning (amber → yellow) */
+  --c-1b1811: #22200c;
+  --c-1b1914: #22200c;
+  --c-261e0c: #2a2708;
+  --c-d8a648: #e8d44d;
+  --c-e5bc69: #f0e442;
+  --c-f0ca78: #f5ec7a;
+  --c-f2cf7c: #f5ec7a;
+  --c-f4d68c: #f5ec7a;
+  --c-ffe066: #f0e442;
+  /* info (blue → reddish purple, so it never reads as "OK") */
+  --c-5b9ad1: #cc79a7;
+  --c-62a0d8: #cc79a7;
+  --c-7ea9d1: #d58bb5;
+  --c-98bde0: #e0a6c6;
+  --c-b5d3ec: #f0c8de;
+  --c-c9dcf0: #f0c8de;
+}
+
+:root[data-theme="light"][data-vision="rg"],
+:root[data-theme="light"][data-vision="hc"] {
+  --c-172a23: #e3f0f9;
+  --c-1b3127: #e3f0f9;
+  --c-2f8f5e: #0072b2;
+  --c-46b980: #0067a3;
+  --c-5ac48d: #0067a3;
+  --c-8fd3ae: #005a8f;
+  --c-ccf2dd: #003e63;
+  --c-3b1c1e: #fcebdf;
+  --c-e05d5d: #b54800;
+  --c-e56464: #b54800;
+  --c-f08b8b: #a34000;
+  --c-f09090: #a34000;
+  --c-f0b4b4: #a34000;
+  --c-f59b9b: #a34000;
+  --c-ffd4d4: #8a3600;
+  --c-ffd6d6: #8a3600;
+  --c-1b1811: #faf6d4;
+  --c-1b1914: #faf6d4;
+  --c-261e0c: #f6f0c0;
+  --c-d8a648: #8c7a00;
+  --c-e5bc69: #6f6100;
+  --c-f0ca78: #6f6100;
+  --c-f2cf7c: #6f6100;
+  --c-f4d68c: #6f6100;
+  --c-ffe066: #6f6100;
+  --c-5b9ad1: #a3507f;
+  --c-62a0d8: #a3507f;
+  --c-7ea9d1: #a3507f;
+  --c-98bde0: #8f456f;
+  --c-b5d3ec: #7a3a5f;
+  --c-c9dcf0: #7a3a5f;
+}
+
+:root[data-vision="by"] {
+  /* OK (green → teal/cyan) */
+  --c-172a23: #0f2a2c;
+  --c-1b3127: #133336;
+  --c-2f8f5e: #1e8a91;
+  --c-46b980: #3fc1c9;
+  --c-5ac48d: #3fc1c9;
+  --c-8fd3ae: #93dfe3;
+  --c-ccf2dd: #d3f3f5;
+  /* warning (amber → pink) */
+  --c-1b1811: #2a1420;
+  --c-1b1914: #2a1420;
+  --c-261e0c: #321624;
+  --c-d8a648: #e0609e;
+  --c-e5bc69: #f08cbd;
+  --c-f0ca78: #f5a8cf;
+  --c-f2cf7c: #f5a8cf;
+  --c-f4d68c: #f5a8cf;
+  --c-ffe066: #f08cbd;
+  /* info (blue → neutral grey) */
+  --c-5b9ad1: #a9b4c0;
+  --c-62a0d8: #a9b4c0;
+  --c-7ea9d1: #b8c2cc;
+  --c-98bde0: #c8d0d8;
+  --c-b5d3ec: #dde3e9;
+  --c-c9dcf0: #dde3e9;
+}
+
+:root[data-theme="light"][data-vision="by"] {
+  --c-172a23: #e0f4f5;
+  --c-1b3127: #e0f4f5;
+  --c-2f8f5e: #00797f;
+  --c-46b980: #00797f;
+  --c-5ac48d: #00797f;
+  --c-8fd3ae: #006066;
+  --c-ccf2dd: #004a4f;
+  --c-1b1811: #fbe6f0;
+  --c-1b1914: #fbe6f0;
+  --c-261e0c: #f8dbe9;
+  --c-d8a648: #b0306f;
+  --c-e5bc69: #962a5f;
+  --c-f0ca78: #962a5f;
+  --c-f2cf7c: #962a5f;
+  --c-f4d68c: #962a5f;
+  --c-ffe066: #962a5f;
+  --c-5b9ad1: #4f5966;
+  --c-62a0d8: #4f5966;
+  --c-7ea9d1: #4f5966;
+  --c-98bde0: #3d4650;
+  --c-b5d3ec: #3d4650;
+  --c-c9dcf0: #3d4650;
+}
+
+/* high contrast: surfaces + text (status hues come from the rg blocks above) */
+:root[data-vision="hc"] {
+  --c-0c1719: #000000;
+  --c-0d1117: #000000;
+  --c-0f1318: #000000;
+  --c-12171e: #000000;
+  --c-131820: #0a0a0a;
+  --c-151a22: #0a0a0a;
+  --c-161b22: #0a0a0a;
+  --c-191f28: #141414;
+  --c-1b2028: #141414;
+  --c-1b212a: #141414;
+  --c-1b222c: #141414;
+  --c-1b252c: #0f2526;
+  --c-1c222b: #141414;
+  --c-222a36: #1f1f1f;
+  --c-242b36: #262626;
+  --c-2b3340: #5a5a5a;
+  --c-444f60: #8a8a8a;
+  --c-e6edf3: #ffffff;
+  --c-edf1f6: #ffffff;
+  --c-f6f9fc: #ffffff;
+  --c-c9d1d9: #ffffff;
+  --c-c7d1dc: #ffffff;
+  --c-8b949e: #e0e0e0;
+  --c-98a4b3: #e0e0e0;
+  --c-656d76: #c0c0c0;
+  --c-4ca3a8: #5fd4da;
+  --c-5bb3b8: #7fe0e5;
+  --c-5db5ba: #7fe0e5;
+  --c-7cc9cd: #9ff0f3;
+  --c-9ad5d8: #9ff0f3;
+  --c-d5f2f4: #d9fbfc;
+}
+
+:root[data-theme="light"][data-vision="hc"] {
+  --c-0c1719: #ffffff;
+  --c-0d1117: #ffffff;
+  --c-0f1318: #ffffff;
+  --c-12171e: #ffffff;
+  --c-131820: #f5f5f5;
+  --c-151a22: #ffffff;
+  --c-161b22: #ffffff;
+  --c-191f28: #f5f5f5;
+  --c-1b2028: #ffffff;
+  --c-1b212a: #ffffff;
+  --c-1b222c: #f5f5f5;
+  --c-1b252c: #e6f7f7;
+  --c-1c222b: #f0f0f0;
+  --c-222a36: #ebebeb;
+  --c-242b36: #e0e0e0;
+  --c-2b3340: #8a8a8a;
+  --c-444f60: #555555;
+  --c-e6edf3: #000000;
+  --c-edf1f6: #000000;
+  --c-f6f9fc: #000000;
+  --c-c9d1d9: #000000;
+  --c-c7d1dc: #000000;
+  --c-8b949e: #1a1a1a;
+  --c-98a4b3: #1a1a1a;
+  --c-656d76: #333333;
+  --c-4ca3a8: #005a5f;
+  --c-5bb3b8: #004a4f;
+  --c-5db5ba: #004a4f;
+  --c-7cc9cd: #004a4f;
+  --c-9ad5d8: #004a4f;
+  --c-d5f2f4: #003336;
+}
+
+/* high contrast: hairlines and focus rings strong enough to see */
+:root[data-vision="hc"] :focus-visible {
+  outline: 3px solid var(--c-ffe066);
+  outline-offset: 2px;
 }
 
 @layer base {
@@ -34,8 +386,8 @@
   body {
     margin: 0;
     padding: 0;
-    background-color: #0f1318;
-    color: #e6edf3;
+    background-color: var(--c-0f1318);
+    color: var(--c-e6edf3);
     font-family: var(--font-sans);
     font-size: 15px;
     line-height: 1.55;
@@ -49,16 +401,16 @@
   }
 
   body.tv {
-    background-color: #0d1117;
+    background-color: var(--c-0d1117);
   }
 
   a {
-    color: #5bb3b8;
+    color: var(--c-5bb3b8);
     text-underline-offset: 3px;
   }
 
   a:hover {
-    color: #7cc9cd;
+    color: var(--c-7cc9cd);
   }
 
   button,
@@ -73,7 +425,7 @@
   textarea:focus-visible,
   button:focus-visible,
   a:focus-visible {
-    outline: 2px solid #4ca3a8;
+    outline: 2px solid var(--c-4ca3a8);
     outline-offset: 2px;
   }
 }
@@ -110,10 +462,10 @@
 
 @keyframes callFlash {
   from {
-    background-color: #161b22;
+    background-color: var(--c-161b22);
   }
   to {
-    background-color: #172a23;
+    background-color: var(--c-172a23);
   }
 }
 
@@ -126,15 +478,15 @@
 }
 
 .animate-call-flash {
-  border-color: #46b980 !important;
+  border-color: var(--c-46b980) !important;
   box-shadow: 0 0 0 2px rgba(70, 185, 128, 0.3), 0 12px 32px rgba(0, 0, 0, 0.4);
   animation: callFlash 0.75s ease-in-out 6 alternate;
 }
 
 /* Pipeline SVG node states — restrained dark-slate craft */
 .pipe-node rect {
-  fill: #1b212a;
-  stroke: rgba(255, 255, 255, 0.11);
+  fill: var(--c-1b212a);
+  stroke: color-mix(in srgb, var(--c-ov) 11%, transparent);
   stroke-width: 1.25;
   transition: fill 0.25s ease, stroke 0.25s ease;
 }
@@ -142,39 +494,39 @@
   text-anchor: middle;
   font-size: 12.5px;
   font-weight: 600;
-  fill: #e6edf3;
+  fill: var(--c-e6edf3);
 }
 .pipe-node text.sub {
   font-weight: 500;
   font-size: 11px;
-  fill: #8b949e;
+  fill: var(--c-8b949e);
 }
 .pipe-node text.lat {
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-size: 10.5px;
   font-weight: 500;
-  fill: #656d76;
+  fill: var(--c-656d76);
 }
 .pipe-node.pass rect {
   fill: rgba(70, 185, 128, 0.12);
-  stroke: #46b980;
+  stroke: var(--c-46b980);
 }
 .pipe-node.pass text.lat {
-  fill: #46b980;
+  fill: var(--c-46b980);
 }
 .pipe-node.async rect {
   fill: rgba(216, 166, 72, 0.12);
-  stroke: #d8a648;
+  stroke: var(--c-d8a648);
 }
 .pipe-node.async text.lat {
-  fill: #d8a648;
+  fill: var(--c-d8a648);
 }
 .pipe-node.block rect {
   fill: rgba(224, 93, 93, 0.16);
-  stroke: #e05d5d;
+  stroke: var(--c-e05d5d);
 }
 .pipe-node.block text {
-  fill: #ffd6d6;
+  fill: var(--c-ffd6d6);
 }
 .pipe-node.pulse rect {
   animation: pipePulse 0.75s ease-out 2;
@@ -184,22 +536,22 @@
 .vaani-input {
   width: 100%;
   padding: 8px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid color-mix(in srgb, var(--c-ov) 12%, transparent);
   border-radius: 8px;
-  background: #12171e;
-  color: #e6edf3;
+  background: var(--c-12171e);
+  color: var(--c-e6edf3);
   font-size: 0.9rem;
   transition: border-color 0.15s, background-color 0.15s;
 }
 .vaani-input::placeholder {
-  color: #656d76;
+  color: var(--c-656d76);
 }
 .vaani-input:hover {
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: color-mix(in srgb, var(--c-ov) 20%, transparent);
 }
 .vaani-input:focus {
-  border-color: #4ca3a8;
-  background: #0f1318;
+  border-color: var(--c-4ca3a8);
+  background: var(--c-0f1318);
 }
 
 @media (prefers-reduced-motion: reduce) {

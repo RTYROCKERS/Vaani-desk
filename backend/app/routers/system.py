@@ -4,9 +4,9 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from .. import state_machine as sm
-from ..models import PinCheck, TtsBody
-from ..services import qr_service, question_scripts, tts_service
-from .deps import check_pin, client_ip, get_hub, rate_limit
+from ..models import TtsBody
+from ..services import accounts, qr_service, question_scripts, tts_service
+from .deps import get_hub, rate_limit
 
 router = APIRouter()
 
@@ -61,21 +61,25 @@ def feature_status(hub, ai_health: dict[str, bool] | None = None) -> dict[str, s
     demo_simulation   — DEMO_MODE (or no provider exists): deterministic simulation, nothing fails
     not_configured    — DEMO_MODE is off but AI_BASE_URL is empty: falls back to the same simulation
     Values never contain URLs, hosts or secrets."""
-    s = hub.settings
     if hub.runtime.demo_mode:
         ai = dict.fromkeys(("stt", "tts", "llm"), "demo_simulation")
     elif not hub.ai.enabled:
         ai = dict.fromkeys(("stt", "tts", "llm"), "not_configured")
     else:
         ai = {k: "live" if (ai_health or {}).get(k) else "unavailable" for k in ("stt", "tts", "llm")}
-    if not hub.runtime.demo_mode and (hub.gemini_stt.enabled or hub.sarvam_stt.enabled or hub.groq_stt.enabled):
-        ai["stt"] = "live"
-    if s.staff_pin:
-        pin = "set"
-    else:
-        pin = "not_set_locked" if s.is_production else "not_set_open_demo"
-    otp_status = "live" if hub.whatsapp.enabled else "demo_simulation"
-    return {**ai, "sms_otp": otp_status, "staff_pin": pin, "telephony": "browser_simulator"}
+    if not hub.runtime.demo_mode and hub.groq_stt.enabled:
+        ai["stt"] = "live"   # Groq cloud STT configured (AI-box Whisper stays as fallback)
+    return {**ai, "accounts": accounts_status(hub), "telephony": "browser_simulator"}
+
+
+def accounts_status(hub) -> str:
+    """demo_accounts — demo logins exist (never in production); ready — an active admin exists;
+    no_admin — nobody can log in yet: set ADMIN_INITIAL_PASSWORD and restart."""
+    if hub.settings.demo_accounts_enabled:
+        return "demo_accounts"
+    with hub.db.read() as conn:
+        has_admin = conn.execute("SELECT 1 FROM users WHERE role='ADMIN' AND active=1").fetchone()
+    return "ready" if has_admin else "no_admin"
 
 
 @router.get("/api/config")
@@ -86,7 +90,7 @@ async def public_config(request: Request):
         opds = [sm.opd_public(o) for o in sm.list_opds(conn)]
     return {"demo_mode": hub.runtime.demo_mode, "outage": hub.runtime.outage, "ai_configured": hub.ai.enabled,
             "features": feature_status(hub, ai_health), "app_env": hub.settings.app_env,
-            "staff_auth": hub.settings.staff_auth_enabled, "demo_otp_visible": hub.settings.demo_otp_visible,
+            "demo_accounts": accounts.demo_accounts_hint(hub.settings),
             "hospital_name_hi": hub.settings.hospital_name_hi, "retention_days": hub.settings.retention_days,
             "opds": opds, "version": hub.settings.app_version,
             "call_opening": question_scripts.PROMPTS["call_opening"].format(hospital=hub.settings.hospital_name_hi),
@@ -103,12 +107,6 @@ def opds(request: Request):
 @router.get("/api/scripts")
 def scripts(opd: str | None = Query(None, pattern=r"^(MED|ORTHO|ENT|GYN|PAED)$")):
     return question_scripts.get_script(opd)
-
-
-@router.post("/api/auth/check")
-def auth_check(body: PinCheck, request: Request):
-    check_pin(get_hub(request), body.pin, client_ip(request))
-    return {"ok": True}
 
 
 @router.post("/api/tts", dependencies=[Depends(rate_limit("tts", 60, 60))])
