@@ -20,7 +20,7 @@ from . import clock, logging_setup
 from .config import Settings, get_settings
 from .hub import Hub
 from .routers import admin_api, auth_api, counter_api, demo_api, display_api, doctor_api, emergency_api, intake_api, pages, pharmacy_api, system, voice_api, ws
-from .services import accounts, emergency, retention_worker
+from .services import accounts, emergency, retention_worker, traffic
 from .services.llm_worker import LlmWorker
 from .state_machine import DomainError
 
@@ -63,6 +63,9 @@ def create_app(settings: Settings | None = None, ai: Any | None = None, sms: Any
         tasks = []
         if settings.retention_interval_s > 0:
             tasks.append(asyncio.create_task(retention_worker.loop(hub)))
+        with hub.db.read() as conn:  # demo traffic keeps running across restarts / redeploys
+            if traffic.running(conn):
+                traffic.ensure_task(hub)
         log.info("startup", extra={"env": settings.app_env, "demo_mode": hub.runtime.demo_mode,
                                    "ai_configured": hub.ai.enabled, "db": str(settings.resolved_db_path),
                                    "journal_mode": hub.db.journal_mode(), "recovered_briefs": len(pending)})
@@ -73,6 +76,8 @@ def create_app(settings: Settings | None = None, ai: Any | None = None, sms: Any
                 t.cancel()
             for t in list(hub.llm.tasks):
                 t.cancel()
+            if getattr(hub, "traffic_task", None):
+                hub.traffic_task.cancel()
             if hasattr(hub.ai, "close"):
                 await hub.ai.close()
             if hasattr(hub.groq_stt, "close"):

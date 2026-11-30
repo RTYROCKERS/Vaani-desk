@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DemoTrafficBar } from "../components/admin/DemoTrafficBar";
 import { appUrl } from "../utils/base";
 import { Button } from "../components/common/Button";
 import { FeatureRows } from "../components/common/FeatureBadge";
@@ -621,6 +622,8 @@ export default function ControlCentrePage() {
               </Button>
             </div>
           </div>
+
+          <DemoTrafficBar />
         </section>
 
         {/* 2. Connected Stations — Grouped into Intake Channels & Hospital Consoles */}

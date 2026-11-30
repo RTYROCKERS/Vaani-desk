@@ -82,7 +82,8 @@ def public_user(u: dict[str, Any]) -> dict[str, Any]:
     return {"id": u["id"], "user_code": u["user_code"], "role": u["role"], "name": u["name"],
             "phone": u["phone"], "opd_code": u["opd_code"], "desks": _desks(u.get("desks")),
             "room_number": u.get("room_number"), "duty_status": u.get("duty_status", "IN_OPD"),
-            "on_call": bool(u["on_call"]), "active": bool(u["active"]), "created_at": u["created_at"],
+            "on_call": bool(u["on_call"]), "active": bool(u["active"]), "is_bot": bool(u.get("is_bot")),
+            "created_at": u["created_at"],
             "last_login_at": u["last_login_at"]}
 
 

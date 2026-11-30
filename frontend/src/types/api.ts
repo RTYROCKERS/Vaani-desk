@@ -536,6 +536,8 @@ export interface User {
   desks: Desk[];
   on_call: boolean;
   active: boolean;
+  /** synthetic demo-traffic account (no login possible) */
+  is_bot?: boolean;
   created_at?: string;
   last_login_at?: string | null;
   family?: FamilyMember[];

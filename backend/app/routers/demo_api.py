@@ -1,4 +1,4 @@
-"""Demo toolbar endpoints (ADMIN): reset, inject scenario, simulate outage, toggle demo mode."""
+"""Demo toolbar endpoints (ADMIN): reset, inject scenario, simulate outage, toggle demo mode, demo traffic."""
 from __future__ import annotations
 
 import shutil
@@ -6,7 +6,7 @@ import shutil
 from fastapi import APIRouter, Depends, Path, Request
 
 from ..models import ModeBody, OutageBody
-from ..services import demo, emergency
+from ..services import demo, emergency, traffic
 from .deps import get_hub, require_roles
 
 router = APIRouter(prefix="/api/demo", dependencies=[Depends(require_roles("ADMIN"))])
@@ -36,6 +36,39 @@ async def reset(request: Request, seed: bool = True):
     await hub.bus.publish("queue_update", "SYSTEM", "QUEUE", "queue update: reset", payload={"opd_code": None, "kind": "reset"},
                           persist=False)
     return {"ok": True, **out}
+
+
+@router.get("/traffic")
+def traffic_status(request: Request):
+    with get_hub(request).db.read() as conn:
+        return traffic.status(conn)
+
+
+@router.post("/traffic/start")
+async def traffic_start(request: Request):
+    """Bot doctors, staff and patients keep every screen busy; real users always go first (services/traffic.py)."""
+    hub = get_hub(request)
+    out = traffic.start(hub)
+    await hub.bus.publish("event_log", "SYSTEM", "QUEUE", "Demo traffic started (bot doctors, staff and patients)")
+    return out
+
+
+@router.post("/traffic/stop")
+async def traffic_stop(request: Request):
+    hub = get_hub(request)
+    out = traffic.stop(hub)
+    await hub.bus.publish("event_log", "SYSTEM", "QUEUE", "Demo traffic stopped")
+    return out
+
+
+@router.post("/traffic/clear")
+async def traffic_clear(request: Request):
+    hub = get_hub(request)
+    out = traffic.clear(hub)
+    await hub.bus.publish("event_log", "SYSTEM", "QUEUE", "Demo traffic removed (all bot data deleted)")
+    await hub.bus.publish("queue_update", "SYSTEM", "QUEUE", "queue update: demo traffic removed",
+                          payload={"opd_code": None, "kind": "reset"}, persist=False)
+    return out
 
 
 @router.post("/inject/{scenario_id}")

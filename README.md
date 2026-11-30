@@ -42,6 +42,13 @@ The API runs on http://localhost:8000.
   links point to `localhost`. Give the computer a fixed IP so printed QR codes keep working. The production deploy
   (GitHub Pages) sets both values itself.
 * Synthetic demo data only. Log in as `A0001` → control centre (`/control`): **Reset Demo DB** / **Inject scenario** drive the flow.
+* **Demo traffic (for a demo video or a live judge session):** log in as an admin → Control Centre → **Start demo
+  traffic**. Bot doctors (3 cabins per department), counter / pharmacy / emergency staff and a steady stream of bot
+  patients keep every screen busy: job scheduling across cabins, queues, prescriptions, ambulance calls. Real users
+  are never slowed down: real patients are always called before bot patients, bot patients only go to bot doctors,
+  a real walk-in nobody confirms within 45 s is confirmed automatically, bots never touch real emergencies, and bot
+  patients have no phone number so no SMS is ever sent for them. Bots can't log in, show a "demo bot" tag in
+  Admin → People, keep running across restarts, and **Remove demo data** deletes all of it (real data stays).
 * Stop with `docker compose down` (add `-v` to wipe the demo database volume).
 
 ### Who uses what

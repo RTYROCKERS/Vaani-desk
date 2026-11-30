@@ -136,6 +136,21 @@ test("register: doctor and staff sign up with an admin's ID + password; a wrong 
   await staff.close();
 });
 
+test("control centre: demo traffic starts with bot doctors and staff, then is removed", async ({ browser, request }) => {
+  const ctx = await signedIn(browser, request, "A0001");
+  const page = await ctx.newPage();
+  await page.goto("/control");
+  await expect(page.getByTestId("demo-traffic")).toContainText("Demo traffic");
+  await page.getByTestId("btn-traffic").click();
+  await expect(page.getByTestId("demo-traffic-status")).toContainText("15 bot doctors · 6 bot staff");
+  await expect(page.getByTestId("btn-traffic")).toHaveText("Stop demo traffic");
+  page.once("dialog", (d) => d.accept());
+  await page.getByTestId("btn-traffic-clear").click();
+  await expect(page.getByTestId("demo-traffic-status")).toContainText("0 bot doctors · 0 bot staff");
+  await expect(page.getByTestId("btn-traffic")).toHaveText("Start demo traffic");
+  await ctx.close();
+});
+
 test("admin: People tab creates a doctor who lands on their own OPD", async ({ browser, request }) => {
   const ctx = await signedIn(browser, request, "A0001");
   const page = await ctx.newPage();
