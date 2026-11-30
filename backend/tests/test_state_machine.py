@@ -174,16 +174,18 @@ def test_web_allows_multiple_bookings_same_phone_same_opd(client):
     assert web_book(client, "9876500300", "ghutne mein dard").json()["opd"]["code"] == "ORTHO"
 
 
-def test_web_booking_needs_no_otp(client):
+def test_web_otp_required_and_single_use(client):
+    otp = client.post("/api/web/otp/request", json={"phone": "9876500400"}).json()["demo_otp"]
+    bad = "0000" if otp != "0000" else "1111"
     body = {"phone": "9876500400", "patient_name": "X", "patient_age": 30, "complaint": "bukhar hai"}
-    assert client.post("/api/web/submit", json=body).status_code == 200
-    # an "otp" field is no longer accepted
-    assert client.post("/api/web/submit", json={**body, "otp": "1234"}).status_code == 422
+    assert client.post("/api/web/submit", json=body).status_code == 400  # no OTP
+    assert client.post("/api/web/submit", json={**body, "otp": bad}).status_code == 400
+    assert client.post("/api/web/submit", json={**body, "otp": otp}).status_code == 200
+    assert client.post("/api/web/submit", json={**body, "otp": otp}).status_code == 400  # consumed
 
 
 def test_web_rejects_invalid_phone(client):
-    body = {"phone": "12345", "patient_name": "X", "patient_age": 30, "complaint": "bukhar hai"}
-    assert client.post("/api/web/submit", json=body).status_code == 422
+    assert client.post("/api/web/otp/request", json={"phone": "12345"}).status_code == 422
 
 
 # --------------------------------------------------------------------------- counter & lifecycle

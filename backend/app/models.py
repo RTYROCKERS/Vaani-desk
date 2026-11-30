@@ -39,8 +39,16 @@ class CallDtmf(_Body):
     digit: str = Field(..., pattern=r"^[0-9]$")
 
 
+class OtpRequest(_Body):
+    phone: str = Field(..., max_length=20)
+
+
+Otp = Field(..., pattern=r"^\d{4}$")
+
+
 class WebSubmit(_Body):
     phone: str = Field(..., max_length=20)
+    otp: str | None = Field(None, pattern=r"^\d{4}$")   # not needed when a patient account is logged in
     patient_name: str = Field(..., min_length=1, max_length=80)
     patient_age: int = Field(..., ge=0, le=120)
     gender: Gender | None = None
@@ -189,6 +197,7 @@ Desk = Literal["COUNTER", "PHARMACY", "EMERGENCY"]
 
 class RegisterBody(_Body):
     phone: str = Field(..., max_length=20)
+    otp: str = Otp
     name: str = Field(..., min_length=1, max_length=80)
     password: str = Field(..., min_length=1, max_length=128)
 
@@ -196,6 +205,12 @@ class RegisterBody(_Body):
 class LoginBody(_Body):
     login: str = Field(..., min_length=1, max_length=40)      # user code (C0001 / D0002 …) or phone
     password: str = Field(..., min_length=1, max_length=128)
+
+
+class ResetBody(_Body):
+    phone: str = Field(..., max_length=20)
+    otp: str = Otp
+    new_password: str = Field(..., min_length=1, max_length=128)
 
 
 class UserCreate(_Body):

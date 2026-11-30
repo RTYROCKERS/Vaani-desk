@@ -37,8 +37,7 @@ def test_room_must_be_unique_per_profession_and_completion_reduces_cabin_queue(c
     duplicate = add_doctor(client, name="Duplicate cabin", room="12")
     assert duplicate.status_code == 409
 
-    created = add_doctor(client, name="Dr Second Ortho")
-    doctor = created.json()
+    assert add_doctor(client, name="Dr Second Ortho").status_code == 200
     intake = kiosk(client, "ghutne mein dard", name="Queue Patient")
     confirmed = client.post(f"/api/counter/confirm/{intake_id(client, intake['ref_code'])}", headers=STAFF,
                             json={"priority_reason": "NONE"}).json()

@@ -194,7 +194,16 @@ CREATE INDEX IF NOT EXISTS idx_emergency_cases_status ON emergency_cases(status,
 CREATE INDEX IF NOT EXISTS idx_emergency_ambulances_status ON emergency_ambulances(status, id);
 CREATE INDEX IF NOT EXISTS idx_emergency_rooms_status ON emergency_rooms(status, id);
 
-DROP TABLE IF EXISTS web_otps;  -- WhatsApp OTP was removed; drop the old table on existing databases
+CREATE TABLE IF NOT EXISTS web_otps (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone               TEXT NOT NULL,
+    otp_hash            TEXT NOT NULL,
+    verified            INTEGER NOT NULL DEFAULT 0,
+    attempts            INTEGER NOT NULL DEFAULT 0,
+    expires_at          TEXT NOT NULL,
+    created_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_otps_phone ON web_otps(phone);
 
 CREATE TABLE IF NOT EXISTS audio_clips (
     ref                 TEXT PRIMARY KEY,
@@ -282,7 +291,7 @@ OPD_CODES = tuple(o[0] for o in OPD_SEED)
 
 # Accounts survive a demo reset (otherwise the admin pressing "reset" would be signed out and lose staff logins).
 ACCOUNT_TABLES = ("sessions", "user_family", "users")
-ALL_TABLES = ("system_events", "audio_clips", "emergency_cases", "emergency_rooms",
+ALL_TABLES = ("system_events", "audio_clips", "web_otps", "emergency_cases", "emergency_rooms",
               "emergency_ambulances", "pharmacy_items", "pharmacy_orders", "tokens", "intakes",
               "patients", *ACCOUNT_TABLES, "opd_config", "meta")
 
