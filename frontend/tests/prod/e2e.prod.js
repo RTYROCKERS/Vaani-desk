@@ -5,7 +5,15 @@ const API = (process.env.API_URL || "").replace(/\/$/, "");
 const LOGIN = process.env.VERIFY_LOGIN || "A0001";
 const PASSWORD = process.env.VERIFY_PASSWORD || "";
 const AI_DOWN_OK = process.env.ALLOW_AI_DOWN === "true";
-const randPhone = () => `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
+// Production never shows a demo OTP, and "Send OTP" texts the number for real: the /web test runs only with
+// VERIFY_PHONE (your own number) and then checks the 108 path; the booking itself needs an on-screen demo OTP.
+const VERIFY_PHONE = process.env.VERIFY_PHONE || "";
+async function demoOtp(page) {
+  await page.getByTestId("web-otp-btn").click();
+  const text = (await page.getByTestId("otp-banner").textContent({ timeout: 10000 }).catch(() => "")) || "";
+  const m = text.match(/(\d{4})\s*$/);
+  return m ? m[1] : null;
+}
 let TOKEN = "";
 // an ADMIN session (passes every role check), injected like a real login would store it
 const withSession = async (page) => page.addInitScript((t) => { localStorage.setItem("opd.session", t); }, TOKEN);
@@ -99,23 +107,28 @@ test("kiosk → counter confirm → doctor call next → display + brief", async
 });
 
 test("web booking → tracker page (zero PII), and 108 blocker", async ({ page }) => {
+  test.skip(!VERIFY_PHONE, "set VERIFY_PHONE (your own number): Send OTP sends a real SMS");
   await page.goto("./web.html");
-  await page.getByTestId("web-phone").fill(randPhone());
-  await page.getByTestId("web-phone-next").click();
-  await page.getByTestId("web-name").fill("Prod E2E Web");
-  await page.getByTestId("web-age").fill("30");
-  await page.getByTestId("web-complaint").fill("kaan mein dard hai do din se");
-  await page.getByTestId("web-submit").click();
-  await expect(page.getByTestId("web-success")).toBeVisible();
-  const href = await page.getByTestId("web-track-link").getAttribute("href");
-  expect(href).toMatch(/track\.html\?s=/);
-  await page.goto("./track.html?s=" + new URL(href).searchParams.get("s"));
-  await expect(page.getByTestId("track-card")).toBeVisible();
-  await expect(page.getByTestId("track-card")).not.toContainText("Prod E2E Web");
+  await page.getByTestId("web-phone").fill(VERIFY_PHONE);
+  const otp = await demoOtp(page);
+  if (otp) {
+    await page.getByTestId("web-otp").fill(otp);
+    await page.getByTestId("web-name").fill("Prod E2E Web");
+    await page.getByTestId("web-age").fill("30");
+    await page.getByTestId("web-complaint").fill("kaan mein dard hai do din se");
+    await page.getByTestId("web-submit").click();
+    await expect(page.getByTestId("web-success")).toBeVisible();
+    const href = await page.getByTestId("web-track-link").getAttribute("href");
+    expect(href).toMatch(/track\.html\?s=/);
+    await page.goto("./track.html?s=" + new URL(href).searchParams.get("s"));
+    await expect(page.getByTestId("track-card")).toBeVisible();
+    await expect(page.getByTestId("track-card")).not.toContainText("Prod E2E Web");
+  }
 
   await page.goto("./web.html");
-  await page.getByTestId("web-phone").fill(randPhone());
-  await page.getByTestId("web-phone-next").click();
+  await page.getByTestId("web-phone").fill(VERIFY_PHONE);
+  const otp2 = await demoOtp(page);
+  await page.getByTestId("web-otp").fill(otp2 || "0000"); // a red flag is blocked to 108 even with a bad OTP
   await page.getByTestId("web-name").fill("Prod E2E Web");
   await page.getByTestId("web-age").fill("58");
   await page.getByTestId("web-complaint").fill("Papa ko chest me bhaari pan, saans phool rahi hai");

@@ -60,6 +60,7 @@ Settings → Secrets and variables → Actions.
 | `SECRETKEY` | secret | deploy-ai, deploy-backend, ops | Private key (.pem) of the AWS key pair on both boxes |
 | `ADMIN_INITIAL_PASSWORD` | secret | deploy-backend (→ `/opt/vaani/backend.env`), ops (leak check only) | Creates admin `A0001` on startup **only when no admin exists**; ≥ 8 chars, no spaces/quotes/`$`/`\`. Optional `ADMIN_INITIAL_PHONE` (secret) sets A0001's phone number. |
 | `VERIFY_PASSWORD` (+ variable `VERIFY_LOGIN`, default `A0001`) | secret | prod-verify | Password of an ADMIN account used by the live checks |
+| `TEXTBEE_API_KEY` (+ optional `TEXTBEE_DEVICE_ID`) | secret | deploy-backend (→ `/opt/vaani/backend.env`) | TextBee SMS gateway key. Sends the 4-digit OTP (`/web` booking, registration, password reset) and booking / token / ambulance SMS. **Needed in production**: production never shows the OTP on screen, so without it nobody can register or book on `/web`. |
 | `GROQ_API_KEY` | secret (optional) | deploy-backend (→ `/opt/vaani/backend.env`) | Groq Whisper API key. Set: speech-to-text tries Groq first (8 s timeout) and falls back to faster-whisper on the AI box. Unset: AI box only. Patient audio is sent to Groq when set. |
 | `BACKEND_HOST` | variable | deploy-*, ops | Backend Elastic IP |
 | `AI_PRIVATE_IP` | variable | deploy-*, ops | AI box **private** IP |
@@ -72,7 +73,7 @@ On the boxes (written by the workflows, never committed):
 
 | File | Content | Mode |
 |---|---|---|
-| `/opt/vaani/backend.env` | `ADMIN_INITIAL_PASSWORD` (+ optional phone, Groq key), `AI_BASE_URL=http://<AI_PRIVATE_IP>:9000` | 600 |
+| `/opt/vaani/backend.env` | `ADMIN_INITIAL_PASSWORD` (+ TextBee SMS key, optional phone, Groq key), `AI_BASE_URL=http://<AI_PRIVATE_IP>:9000` | 600 |
 | `/opt/vaani/deploy.env` | `SITE_HOST=<host of API_PUBLIC_URL>` | 600 |
 | `/opt/vaani/ai.env` | `AI_BIND_IP=<AI private IP>` | 600 |
 
