@@ -70,7 +70,7 @@ def cases_for_doctor(conn: sqlite3.Connection, user_id: int) -> list[dict[str, A
 def on_call_doctors(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return [dict(r) for r in conn.execute(
         "SELECT id, user_code, name, opd_code, emergency_status AS status FROM users "
-        "WHERE role='DOCTOR' AND on_call=1 AND active=1 ORDER BY user_code")]
+        "WHERE role='DOCTOR' AND on_call=1 AND active=1 AND is_bot=0 ORDER BY user_code")]
 
 
 def resources(conn: sqlite3.Connection) -> dict[str, list[dict[str, Any]]]:
@@ -236,7 +236,7 @@ def assign_doctor(conn: sqlite3.Connection, case_id: int, doctor_user_id: int | 
         if not doctor:
             raise DomainError("doctor_not_on_call", "That doctor is not on call", 404)
     else:
-        doctor = conn.execute(base + " AND emergency_status='AVAILABLE' ORDER BY user_code LIMIT 1").fetchone()
+        doctor = conn.execute(base + " AND emergency_status='AVAILABLE' AND is_bot=0 ORDER BY user_code LIMIT 1").fetchone()
         if not doctor:
             raise DomainError("no_doctor_available", "No on-call doctor is free", 409)
     if doctor["emergency_status"] != "AVAILABLE" and doctor["id"] != case["doctor_user_id"]:
@@ -269,7 +269,7 @@ def staff_view(case: dict[str, Any]) -> dict[str, Any]:
     keys = ("id", "case_ref", "public_slug", "status", "patient_name", "phone", "pickup_address", "acknowledged_at",
             "ambulance_id", "ambulance_code", "trip_status", "eta_minutes", "trip_updated_at", "room_id",
             "room_code", "room_type", "room_status", "doctor_user_id", "doctor_code", "doctor_name", "doctor_opd",
-            "created_at", "updated_at", "resolved_at")
+            "is_bot", "created_at", "updated_at", "resolved_at")
     return {k: case.get(k) for k in keys}
 
 

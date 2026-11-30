@@ -226,6 +226,9 @@ export function PeopleTab() {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span dir="ltr" className="font-mono text-[14px] font-semibold text-(--c-e6edf3)">{u.user_code}</span>
               <span className="text-[15px] text-(--c-e6edf3)">{u.name}</span>
+              {u.is_bot && (
+                <span className="rounded-full border border-(--c-d8a648)/30 px-2 text-[11.5px] text-(--c-e5bc69)">{t("demo bot")}</span>
+              )}
               <span className="text-[13px] text-(--c-8b949e)">
                 {t(ROLE_LABEL[u.role])}
                 {u.opd_code ? ` · ${u.opd_code}` : ""}

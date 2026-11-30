@@ -297,9 +297,13 @@ ALL_TABLES = ("system_events", "audio_clips", "web_otps", "emergency_cases", "em
 
 # Columns added after the first release: CREATE TABLE IF NOT EXISTS does not add them to an existing database.
 COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
-    "intakes": {"user_id": "INTEGER"},
-    "users": {"room_number": "TEXT", "duty_status": "TEXT NOT NULL DEFAULT 'IN_OPD'", "last_assigned_at": "TEXT"},
-    "tokens": {"doctor_user_id": "INTEGER REFERENCES users(id)", "doctor_name": "TEXT"},
+    "intakes": {"user_id": "INTEGER", "is_bot": "INTEGER NOT NULL DEFAULT 0"},
+    "users": {"room_number": "TEXT", "duty_status": "TEXT NOT NULL DEFAULT 'IN_OPD'", "last_assigned_at": "TEXT",
+              "is_bot": "INTEGER NOT NULL DEFAULT 0"},
+    "tokens": {"doctor_user_id": "INTEGER REFERENCES users(id)", "doctor_name": "TEXT",
+               "is_bot": "INTEGER NOT NULL DEFAULT 0"},
+    # is_bot = synthetic demo traffic (services/traffic.py): never mixed into real patients' turn order
+    "emergency_cases": {"is_bot": "INTEGER NOT NULL DEFAULT 0"},
 }
 
 
