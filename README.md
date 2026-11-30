@@ -68,7 +68,9 @@ confirmation (button or “yes”), and two actions in one sentence or a negatio
 **First admin in production:** set `ADMIN_INITIAL_PASSWORD` (≥ 8 characters; optionally `ADMIN_INITIAL_PHONE`) before
 the first start. On startup, if no admin exists, `A0001` is created with it (later starts ignore it). Log in as
 `A0001`, open **Admin → People** and create the doctors and staff (with their desks / department / on-call). With
-`APP_ENV=production` there are never demo accounts.
+`APP_ENV=production` there are never demo accounts. Doctors and staff can also register themselves on **Register → Doctor / Staff**:
+they fill in their details and an admin approves on the spot by typing the admin's own ID and password (wrong
+attempts count towards that admin's lockout: 5 wrong passwords lock it for 15 minutes). Admins can't self-register.
 
 | Variable | Purpose |
 |---|---|

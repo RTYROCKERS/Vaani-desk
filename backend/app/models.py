@@ -213,6 +213,19 @@ class ResetBody(_Body):
     new_password: str = Field(..., min_length=1, max_length=128)
 
 
+class StaffRegisterBody(_Body):
+    """Self-registration of a doctor / staff member, approved on the spot with an admin's ID + password."""
+    role: Literal["DOCTOR", "STAFF"]
+    name: str = Field(..., min_length=1, max_length=80)
+    password: str = Field(..., min_length=1, max_length=128)
+    phone: str | None = Field(None, max_length=20)
+    opd_code: OpdCode | None = None
+    room_number: str | None = Field(None, min_length=1, max_length=20)
+    desks: list[Desk] = Field(default_factory=list, max_length=3)
+    admin_login: str = Field(..., min_length=1, max_length=40)
+    admin_password: str = Field(..., min_length=1, max_length=128)
+
+
 class UserCreate(_Body):
     role: Role
     name: str = Field(..., min_length=1, max_length=80)
